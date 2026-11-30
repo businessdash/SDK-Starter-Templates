@@ -50,6 +50,35 @@ defmodule BdStarter.Bd.Resources.Notifications do
       )
 
   @doc """
+  Which order and shipping updates (`order.shipped`, `order.out_for_delivery`,
+  `order.delivered`, `order.exception`, `order.return_label_created`) reach the
+  customer by in-app, email, SMS or webhook, and the address, number and
+  webhook they go to.
+
+  Read `"smsEvents"` with `"phoneVerified"`: texts go out only to a verified
+  number. Always this site's business, so there is no `org_id`.
+  """
+  def shipping_preferences(client, token),
+    do: Client.get(client, "notifications/preferences", [], headers(token, nil))
+
+  @doc """
+  A sparse change: pass only the keys that move.
+
+  Event maps (`"inAppEvents"`, `"emailEvents"`, `"smsEvents"`,
+  `"webhookEvents"`) merge key by key. `"emailAddress"`, `"phoneNumber"`,
+  `"webhookUrl"` and `"webhookSigningSecret"` take a string, or `nil` to clear;
+  a key left out keeps what's saved. A new phone number needs
+  `start_verification/5` before texts go to it.
+
+      update_shipping_preferences(client, token, %{
+        "smsEvents" => %{"order.shipped" => true},
+        "webhookUrl" => nil
+      })
+  """
+  def update_shipping_preferences(client, token, changes) when is_map(changes),
+    do: Client.patch(client, "notifications/preferences", changes, headers(token, nil))
+
+  @doc """
   Send a verification link or OTP to `destination`.
 
   `kind` is `"email"` or `"phone"`.

@@ -365,7 +365,8 @@ public struct PortalResource: Sendable {
     let sessionToken: String
     let organizationID: String?
 
-    private var headers: [String: String] {
+    // Internal, not private: NotificationPreferences.swift extends this.
+    var headers: [String: String] {
         var out = ["X-BD-Session-Token": sessionToken]
         if let organizationID { out["X-BD-Customer-Portal-Org"] = organizationID }
         return out

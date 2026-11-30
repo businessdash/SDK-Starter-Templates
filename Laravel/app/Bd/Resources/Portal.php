@@ -105,10 +105,23 @@ class Portal
         return $this->client->get('customer-portal/notification-preferences', [], $this->headers());
     }
 
-    /** @param array<string, mixed> $input */
+    /**
+     * Merge a sparse change into this company's matrix:
+     * `['marketing' => ['sms' => false]]` flips only that. Returns the MERGED
+     * matrix; render that, not what you sent.
+     *
+     * Also takes the body already wrapped (`['preferences' => [...]]`), which
+     * is what this method used to require, so older callers keep working.
+     *
+     * @param  array<string, mixed>  $input
+     */
     public function updateNotificationPreferences(array $input): array
     {
-        return $this->client->post('customer-portal/notification-preferences', $input, $this->headers());
+        return $this->client->post(
+            'customer-portal/notification-preferences',
+            ['preferences' => $input['preferences'] ?? $input],
+            $this->headers()
+        );
     }
 
     /** @return array<string, string> */

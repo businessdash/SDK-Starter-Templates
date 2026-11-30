@@ -72,6 +72,39 @@ class Notifications
     }
 
     /**
+     * Which order and shipping updates (`order.shipped`,
+     * `order.out_for_delivery`, `order.delivered`, `order.exception`,
+     * `order.return_label_created`) reach the customer by in-app, email, SMS
+     * or webhook, and the address, number and webhook they go to.
+     *
+     * Read `smsEvents` with `phoneVerified`: texts go out only to a verified
+     * number. Always this site's business, whatever `$organizationId` this
+     * resource was built with.
+     *
+     * @return array<string, mixed>
+     */
+    public function getShippingNotificationPreferences(): array
+    {
+        return $this->client->get('notifications/preferences', [], $this->headers());
+    }
+
+    /**
+     * A sparse change: pass only the keys that move. Event maps
+     * (`inAppEvents`, `emailEvents`, `smsEvents`, `webhookEvents`) merge key
+     * by key. `emailAddress`, `phoneNumber`, `webhookUrl` and
+     * `webhookSigningSecret` take a string, or `null` to clear; a key left
+     * out keeps what's saved. A new phone number needs
+     * `startPhoneVerification()` before texts go to it.
+     *
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed> `['ok' => true]`
+     */
+    public function updateShippingNotificationPreferences(array $changes): array
+    {
+        return $this->client->patch('notifications/preferences', $changes, $this->headers());
+    }
+
+    /**
      * Send a verification link ($kind = "email") or a 6-digit OTP
      * ($kind = "phone") to $destination.
      *

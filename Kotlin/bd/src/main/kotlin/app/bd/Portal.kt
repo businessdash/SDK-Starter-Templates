@@ -2,6 +2,11 @@ package app.bd
 
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 /**
  * The customer portal, and the notification settings that hang off it.
@@ -108,6 +113,65 @@ public class PortalResource internal constructor(
         mapOf("preferences" to preferences),
         headers,
     )
+
+    // ── Order and shipping updates ────────────────────────────────────────
+
+    /**
+     * Which order and shipping updates (`order.shipped`,
+     * `order.out_for_delivery`, `order.delivered`, `order.exception`,
+     * `order.return_label_created`) reach the customer by in-app, email, SMS
+     * or webhook, and the address, number and webhook they go to.
+     *
+     * Read `smsEvents` with `phoneVerified`: texts go out only to a verified
+     * number. Always this site's business, whatever [organizationId] the
+     * portal was opened with.
+     */
+    public suspend fun shippingNotificationPreferences(): JsonElement =
+        client.get("notifications/preferences", emptyMap(), headers)
+
+    /**
+     * A sparse change: pass only what moves. Event maps merge key by key. For
+     * the address, number, URL and secret, [SettingChange.Set] replaces and
+     * [SettingChange.Clear] removes; `null` leaves it as saved. A new phone
+     * number needs [startPhoneVerification] before texts go to it.
+     */
+    public suspend fun updateShippingNotificationPreferences(
+        inAppEvents: Map<String, Boolean>? = null,
+        emailEvents: Map<String, Boolean>? = null,
+        smsEvents: Map<String, Boolean>? = null,
+        webhookEvents: Map<String, Boolean>? = null,
+        emailAddress: SettingChange? = null,
+        phoneNumber: SettingChange? = null,
+        webhookUrl: SettingChange? = null,
+        webhookSigningSecret: SettingChange? = null,
+    ): JsonElement = client.patch(
+        "notifications/preferences",
+        // A JsonObject, not a Map: the body mixes event maps, strings and
+        // explicit nulls, and only JSON keeps the null that clears a field.
+        buildJsonObject {
+            events("inAppEvents", inAppEvents)
+            events("emailEvents", emailEvents)
+            events("smsEvents", smsEvents)
+            events("webhookEvents", webhookEvents)
+            change("emailAddress", emailAddress)
+            change("phoneNumber", phoneNumber)
+            change("webhookUrl", webhookUrl)
+            change("webhookSigningSecret", webhookSigningSecret)
+        },
+        headers,
+    )
+
+    private fun JsonObjectBuilder.events(key: String, events: Map<String, Boolean>?) {
+        if (events != null) put(key, JsonObject(events.mapValues { (_, on) -> JsonPrimitive(on) }))
+    }
+
+    private fun JsonObjectBuilder.change(key: String, change: SettingChange?) {
+        when (change) {
+            null -> Unit
+            is SettingChange.Set -> put(key, JsonPrimitive(change.value))
+            SettingChange.Clear -> put(key, JsonNull)
+        }
+    }
 
     /**
      * Send a verification link (`kind = "email"`, 15-minute TTL) or a 6-digit
@@ -256,3 +320,12 @@ public fun BdClient.portal(
     sessionToken: String,
     organizationId: String? = null,
 ): PortalResource = PortalResource(this, sessionToken, organizationId)
+
+/**
+ * For a saved address, number, URL or secret: set a new value, or clear it.
+ * Leaving the argument `null` keeps what's saved.
+ */
+public sealed interface SettingChange {
+    public data class Set(val value: String) : SettingChange
+    public data object Clear : SettingChange
+}

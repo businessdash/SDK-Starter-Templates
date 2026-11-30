@@ -97,16 +97,32 @@ extension Socials {
 // MARK: - Verifying a notification destination
 
 public struct StartVerificationResponse: Decodable, Sendable {
-    /// Whether a link/OTP was actually sent. False when already verified.
-    public let sent: Bool?
-    public let alreadyVerified: Bool?
-    /// Seconds until the token expires — 15 min for email, 5 for a phone OTP.
-    public let expiresInSeconds: Int?
+    public let ok: Bool
+    /// What was sent, worded for the customer ("We sent a code to …").
+    public let message: String
+    /// `"link"` for email (15-minute link), `"otp"` for phone (6-digit code,
+    /// 5 minutes).
+    public let flow: String
+
+    @available(*, deprecated, message: "The server never sent this. Use `ok`.")
+    public var sent: Bool? { ok }
+    @available(*, deprecated, message: "The server never sent this; it is always nil.")
+    public var alreadyVerified: Bool? { nil }
+    @available(*, deprecated, message: "The server never sent this; it is always nil. Email links last 15 minutes, phone codes 5.")
+    public var expiresInSeconds: Int? { nil }
 }
 
 public struct ConfirmVerificationResponse: Decodable, Sendable {
-    public let verified: Bool?
-    public let kind: String?
+    public let ok: Bool
+    /// `"email"` or `"phone"`.
+    public let verifiedKind: String
+    /// The address or number that is now verified.
+    public let destination: String
+
+    @available(*, deprecated, message: "The server never sent this. Use `ok`.")
+    public var verified: Bool? { ok }
+    @available(*, deprecated, renamed: "verifiedKind")
+    public var kind: String? { verifiedKind }
 }
 
 /// Email and SMS destinations the customer wants shipping notifications sent
@@ -119,7 +135,10 @@ public struct VerificationResource: Sendable {
     let client: BdClient
     let sessionToken: String
 
-    private var headers: [String: String] { ["X-Bd-Customer-Session": sessionToken] }
+    // The platform reads `X-BD-Session-Token`. This used to send
+    // `X-Bd-Customer-Session`, which the server never looked at, so every call
+    // here was answered "sign in first".
+    private var headers: [String: String] { ["X-BD-Session-Token": sessionToken] }
 
     /// Send a verification link (email, 15-minute TTL) or a 6-digit OTP
     /// (phone, 5-minute TTL) to `destination`.

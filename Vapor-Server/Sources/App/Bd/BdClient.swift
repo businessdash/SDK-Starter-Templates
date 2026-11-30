@@ -81,6 +81,18 @@ struct BdClient: Sendable {
         return try decode(response, path: path)
     }
 
+    func patch<Body: Content, T: Decodable & Sendable>(
+        _ path: String,
+        body: Body,
+        as type: T.Type = T.self,
+        headers extra: [(String, String)] = []
+    ) async throws -> T {
+        let response = try await http.send(.PATCH, headers: headers(extra), to: URI(string: baseURL + "/" + path)) {
+            try $0.content.encode(body, as: .json)
+        }
+        return try decode(response, path: path)
+    }
+
     /// One call, once, with BD's answer as sent (status and body) — for the
     /// sign-in routes, where BD's own refusal (wrong password, expired code)
     /// is passed on to the screen as is. Throws only when BD can't be reached.

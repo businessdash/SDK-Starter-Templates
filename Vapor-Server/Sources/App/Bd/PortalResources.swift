@@ -131,6 +131,31 @@ struct PortalResource: Sendable {
         )
     }
 
+    // MARK: Order and shipping updates
+
+    /// Which order and shipping updates (`order.shipped`,
+    /// `order.out_for_delivery`, `order.delivered`, `order.exception`,
+    /// `order.return_label_created`) reach the customer by in-app, email, SMS
+    /// or webhook, and the address, number and webhook they go to.
+    ///
+    /// Read `smsEvents` with `phoneVerified`: texts go out only to a verified
+    /// number. Always this site's business, whatever `organizationId` the
+    /// portal was opened with.
+    func shippingNotificationPreferences() async throws -> JSONValue {
+        try await client.get("notifications/preferences", headers: extraHeaders)
+    }
+
+    /// A sparse change: send only what moves. Event maps (`inAppEvents`,
+    /// `emailEvents`, `smsEvents`, `webhookEvents`) merge key by key;
+    /// `emailAddress`, `phoneNumber`, `webhookUrl` and `webhookSigningSecret`
+    /// take a string, or `.null` to clear. A new phone number needs
+    /// `startPhoneVerification` before texts go to it.
+    func updateShippingNotificationPreferences(
+        _ changes: [String: JSONValue]
+    ) async throws -> JSONValue {
+        try await client.patch("notifications/preferences", body: changes, headers: extraHeaders)
+    }
+
     /// Send a verification link (`kind: "email"`, 15-minute TTL) or a 6-digit
     /// OTP (`kind: "phone"`, 5 minutes).
     ///

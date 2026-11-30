@@ -111,6 +111,49 @@ class PortalResource {
         headers: _headers,
       );
 
+  // ── Order and shipping updates ──────────────────────────────────────────
+
+  /// Which order and shipping updates (`order.shipped`,
+  /// `order.out_for_delivery`, `order.delivered`, `order.exception`,
+  /// `order.return_label_created`) reach the customer by in-app, email, SMS
+  /// or webhook, and the address, number and webhook they go to.
+  ///
+  /// Read `smsEvents` with `phoneVerified`: texts go out only to a verified
+  /// number. Always this site's business, whatever [organizationId] the
+  /// portal was opened with.
+  Future<Map<String, dynamic>> shippingNotificationPreferences() =>
+      _client.get('notifications/preferences', headers: _headers);
+
+  /// A sparse change: pass only what moves. Event maps merge key by key. For
+  /// the address, number, URL and secret, [SettingChange.set] replaces and
+  /// [SettingChange.clear] removes; leaving one out keeps what's saved. A new
+  /// phone number needs [startVerification] before texts go to it.
+  Future<Map<String, dynamic>> updateShippingNotificationPreferences({
+    Map<String, bool>? inAppEvents,
+    Map<String, bool>? emailEvents,
+    Map<String, bool>? smsEvents,
+    Map<String, bool>? webhookEvents,
+    SettingChange? emailAddress,
+    SettingChange? phoneNumber,
+    SettingChange? webhookUrl,
+    SettingChange? webhookSigningSecret,
+  }) =>
+      _client.patch(
+        'notifications/preferences',
+        body: {
+          if (inAppEvents != null) 'inAppEvents': inAppEvents,
+          if (emailEvents != null) 'emailEvents': emailEvents,
+          if (smsEvents != null) 'smsEvents': smsEvents,
+          if (webhookEvents != null) 'webhookEvents': webhookEvents,
+          if (emailAddress != null) 'emailAddress': emailAddress.value,
+          if (phoneNumber != null) 'phoneNumber': phoneNumber.value,
+          if (webhookUrl != null) 'webhookUrl': webhookUrl.value,
+          if (webhookSigningSecret != null)
+            'webhookSigningSecret': webhookSigningSecret.value,
+        },
+        headers: _headers,
+      );
+
   /// Send a verification link (`kind: 'email'`, 15-minute TTL) or a 6-digit
   /// OTP (`kind: 'phone'`, 5 minutes) to [destination].
   ///
@@ -231,4 +274,17 @@ extension BdPortal on BdClient {
   /// per company.
   PortalResource portal(String sessionToken, {String? organizationId}) =>
       PortalResource(this, sessionToken, organizationId: organizationId);
+}
+
+/// For a saved address, number, URL or secret: [SettingChange.set] replaces
+/// it and [SettingChange.clear] removes it. Leaving the argument out keeps
+/// what's saved.
+final class SettingChange {
+  const SettingChange.set(String this.value);
+  const SettingChange._clear() : value = null;
+
+  static const SettingChange clear = SettingChange._clear();
+
+  /// What goes on the wire: the new value, or null to clear.
+  final String? value;
 }

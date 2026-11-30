@@ -16,6 +16,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Transport for the BD Package API.
@@ -125,7 +126,10 @@ public class BdClient(
 
                 if (body != null) {
                     contentType(ContentType.Application.Json)
-                    setBody(body)
+                    // A JsonElement goes through its own serializer. Typed as
+                    // Any, Ktor guesses at runtime, reads a JsonObject as a
+                    // Map, and fails on its JsonPrimitive values.
+                    if (body is JsonElement) setBody<JsonElement>(body) else setBody(body)
                 }
             }
         } catch (error: CancellationException) {
