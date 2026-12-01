@@ -227,12 +227,14 @@ defmodule BdStarter.Bd do
     )
   end
 
-  def todos do
-    cached("data-model:todos", ["bd:data-model"], &DataModel.all(&1, "todos"), [])
+  # The todos use row-level security: each customer reads only their own, so
+  # these read AS the customer and are never cached across visitors.
+  def todos(session_token) do
+    uncached(&DataModel.all(&1, "todos", session_token: session_token), [])
   end
 
-  def todo_images do
-    cached("data-model:todoImages", ["bd:data-model"], &DataModel.all(&1, "todoImages"), [])
+  def todo_images(session_token) do
+    uncached(&DataModel.all(&1, "todoImages", session_token: session_token), [])
   end
 
   # ── Uncached (per-visitor) ────────────────────────────────────────────────

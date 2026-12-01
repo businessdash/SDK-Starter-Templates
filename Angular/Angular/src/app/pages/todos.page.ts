@@ -9,8 +9,10 @@ import { bdApi, type TodosPayload } from "../lib/bd-api.client";
  * is a RELATION back to `todos`).
  *
  * READ: `GET /api/bd/todos` lists both collections server-side via the
- * SDK's `dataModel.listRecords({ object })` and joins images to todos
- * through the `todo` RELATION field.
+ * SDK's `dataModel.withSession(token).listRecords({ object })` and joins
+ * images to todos through the `todo` RELATION field. Row-level security
+ * keeps each signed-in customer to their own todos; signed-out visitors are
+ * asked to sign in.
  * WRITE: `POST /api/bd/todos` submits the generated "Todo Form" (slug
  * `todo-form`) via `bd.forms.submit` — forms are the SDK's documented
  * create path for custom collections; there is no direct row-write surface.
@@ -27,29 +29,38 @@ import { bdApi, type TodosPayload } from "../lib/bd-api.client";
 				your BD custom database.
 			</p>
 
-			<form class="card todo-form" [formGroup]="todoForm" (ngSubmit)="addTodo()">
-				<label for="todo-title"><strong>Title</strong></label>
-				<input
-					id="todo-title"
-					formControlName="title"
-					placeholder="What needs doing?"
-				/>
-				<label for="todo-notes"><strong>Notes (optional)</strong></label>
-				<textarea id="todo-notes" formControlName="notes" rows="2"></textarea>
-				<button
-					class="btn btn--primary"
-					[disabled]="submitting() || todoForm.invalid"
-					type="submit"
-				>
-					{{ submitting() ? "Adding…" : "Add todo" }}
-				</button>
-				@if (message(); as msg) {
-					<p class="muted" [class.todo-form__error]="failed()">{{ msg }}</p>
-				}
-			</form>
+			@if (payload()?.signedOut) {
+				<p class="muted">
+					Your todos are private to you.
+					<a routerLink="/my-account">Sign in</a> to see and add yours.
+				</p>
+			} @else {
+				<form class="card todo-form" [formGroup]="todoForm" (ngSubmit)="addTodo()">
+					<label for="todo-title"><strong>Title</strong></label>
+					<input
+						id="todo-title"
+						formControlName="title"
+						placeholder="What needs doing?"
+					/>
+					<label for="todo-notes"><strong>Notes (optional)</strong></label>
+					<textarea id="todo-notes" formControlName="notes" rows="2"></textarea>
+					<button
+						class="btn btn--primary"
+						[disabled]="submitting() || todoForm.invalid"
+						type="submit"
+					>
+						{{ submitting() ? "Adding…" : "Add todo" }}
+					</button>
+					@if (message(); as msg) {
+						<p class="muted" [class.todo-form__error]="failed()">{{ msg }}</p>
+					}
+				</form>
+			}
 
 			@if (!payload()) {
 				<p class="muted">Loading…</p>
+			} @else if (payload()!.signedOut) {
+				<!-- The sign-in prompt above stands in for the list. -->
 			} @else if (!payload()!.available) {
 				<p class="muted">
 					{{

@@ -104,7 +104,7 @@ public class DataModelEndpoints internal constructor(private val api: BdApi) {
      * `GET sites/{siteId}/data-model/records`
      */
     public suspend fun listRecords(query: Map<String, String?> = emptyMap()): JsonElement =
-        api.send(HttpMethod.Get, "sites/${api.siteSegment}/data-model/records", query = query, headers = listOf())
+        api.send(HttpMethod.Get, "sites/${api.siteSegment}/data-model/records", query = query, headers = listOf(BdApiHeader.Session))
 }
 
 /** `analytics` in the JS SDK. */
@@ -810,7 +810,7 @@ public class ChatbotEndpoints internal constructor(private val api: BdApi) {
      * `POST forms/{slug}`
      */
     public suspend fun submitForm(slug: String, body: JsonObject = JsonObject(emptyMap())): JsonElement =
-        api.send(HttpMethod.Post, "forms/${api.segment(slug)}", body = body, headers = listOf())
+        api.send(HttpMethod.Post, "forms/${api.segment(slug)}", body = body, headers = listOf(BdApiHeader.Session))
 
     /**
      * The records a Live form's `collection_select` field offers, from one of
@@ -819,7 +819,7 @@ public class ChatbotEndpoints internal constructor(private val api: BdApi) {
      * `GET forms/{slug}/collection-options`
      */
     public suspend fun getFormCollectionOptions(slug: String, query: Map<String, String?> = emptyMap()): JsonElement =
-        api.send(HttpMethod.Get, "forms/${api.segment(slug)}/collection-options", query = query, headers = listOf())
+        api.send(HttpMethod.Get, "forms/${api.segment(slug)}/collection-options", query = query, headers = listOf(BdApiHeader.Session))
 
     /**
      * Fetch a form the AI chatbot recommended via a `show_form` UI action.

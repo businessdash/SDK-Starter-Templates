@@ -2,8 +2,10 @@
  * /todos — the relational custom-collections demo (`bd.data-model.config.ts`).
  *
  * READ: `bd.todos.list()` → `GET /api/bd/todos`, which lists both
- * collections via the SDK's `dataModel.listRecords({ object })` and joins
- * images to todos through the `todo` RELATION field.
+ * collections via the SDK's `dataModel.withSession(token).listRecords` and
+ * joins images to todos through the `todo` RELATION field. Row-level
+ * security keeps each signed-in customer to their own todos; signed-out
+ * visitors are asked to sign in.
  * WRITE: `bd.forms.submit("todo-form", …)` — submitting the generated
  * "Todo Form" is the SDK's documented create path for custom collections;
  * there is no direct row-write surface.
@@ -25,8 +27,10 @@ export default async function render(root) {
 	);
 
 	const listRegion = el("div", { class: "todo-list-region" }, []);
-	root.append(createForm(listRegion), listRegion);
-	await renderList(listRegion);
+	root.append(listRegion);
+	const payload = await renderList(listRegion);
+	// Signed out: the todos are each customer's own, so there's nothing to add to.
+	if (!payload || !payload.signedOut) root.insertBefore(createForm(listRegion), listRegion);
 }
 
 function createForm(listRegion) {
@@ -93,10 +97,21 @@ function createForm(listRegion) {
 	return form;
 }
 
+/** Renders the list into `region` and returns what the server sent (null on error). */
 async function renderList(region) {
 	region.replaceChildren();
 	try {
 		const payload = await bd.todos.list();
+		if (payload.signedOut) {
+			region.append(
+				el("p", { class: "muted" }, [
+					"Your todos are private to you. ",
+					el("a", { href: "/my-account" }, ["Sign in"]),
+					" to see and add yours.",
+				]),
+			);
+			return payload;
+		}
 		if (!payload.available) {
 			region.append(
 				empty(
@@ -104,11 +119,11 @@ async function renderList(region) {
 						"Todos aren't readable yet — sync + promote bd.data-model.config.ts and check your key's scopes.",
 				),
 			);
-			return;
+			return payload;
 		}
 		if (!payload.todos.length) {
 			region.append(empty("No todos yet — add the first one."));
-			return;
+			return payload;
 		}
 		region.append(
 			el(
@@ -121,8 +136,10 @@ async function renderList(region) {
 				payload.todos.map(todoCard),
 			),
 		);
+		return payload;
 	} catch (err) {
 		region.append(errBox(err));
+		return null;
 	}
 }
 

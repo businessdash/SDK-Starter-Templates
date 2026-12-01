@@ -20,7 +20,15 @@ defmodule BdStarter.Bd.Resources.Forms do
       |> put_if(:referrer, opts[:referrer])
       |> put_if(:dryRun, opts[:dry_run])
 
-    Client.post(client, "forms/#{enc(slug)}", body)
+    # `session_token:` — the signed-in customer: rows the form adds to a table
+    # with an owner policy (row-level security) become theirs.
+    headers =
+      case opts[:session_token] do
+        nil -> []
+        token -> [{"x-bd-session-token", token}]
+      end
+
+    Client.post(client, "forms/#{enc(slug)}", body, headers)
   end
 
   defp put_if(map, _key, nil), do: map

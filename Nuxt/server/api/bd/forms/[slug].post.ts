@@ -27,6 +27,9 @@ export default defineEventHandler(async (event) => {
 		return await bd.forms.submit(slug, body.data, {
 			submitterEmail: body.submitterEmail,
 			submitterName: body.submitterName,
+			// The signed-in customer, if any: rows this form adds to a table with
+			// an owner policy (the todos) become theirs.
+			sessionToken: getCookie(event, "bd_session"),
 		});
 	} catch (err) {
 		throw createError({

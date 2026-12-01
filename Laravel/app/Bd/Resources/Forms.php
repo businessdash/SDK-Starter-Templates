@@ -37,6 +37,9 @@ class Forms
         bool $dryRun = false,
         ?string $source = null,
         ?string $referrer = null,
+        // The signed-in customer's `bd_session` token: rows the form adds to a
+        // table with an owner policy (row-level security) become theirs.
+        ?string $sessionToken = null,
     ): array {
         return $this->client->post('forms/'.rawurlencode($slug), array_filter([
             'data' => $data,
@@ -45,6 +48,6 @@ class Forms
             'dryRun' => $dryRun ?: null,
             'source' => $source,
             'referrer' => $referrer,
-        ], static fn ($v) => $v !== null));
+        ], static fn ($v) => $v !== null), $sessionToken ? ['X-BD-Session-Token' => $sessionToken] : []);
     }
 }

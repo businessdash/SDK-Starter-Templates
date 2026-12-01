@@ -22,38 +22,46 @@
 		</p>
 	</div>
 
-	<form
-		class="bd-card todo-form"
-		method="POST"
-		use:enhance={() => {
-			submitting = true;
-			return async ({ update }) => {
-				submitting = false;
-				await update();
-			};
-		}}
-	>
-		<label class="todo-form__label" for="todo-title">Title</label>
-		<input
-			id="todo-title"
-			name="title"
-			class="todo-form__input"
-			placeholder="What needs doing?"
-			required
-		/>
-		<label class="todo-form__label" for="todo-notes">Notes (optional)</label>
-		<textarea id="todo-notes" name="notes" class="todo-form__input" rows="2"></textarea>
-		<button class="todo-form__btn" disabled={submitting} type="submit">
-			{submitting ? 'Adding…' : 'Add todo'}
-		</button>
-		{#if form && 'message' in form && form.message}
-			<p class="todo-form__msg todo-form__msg--error">{form.message}</p>
-		{:else if form?.added}
-			<p class="todo-form__msg">Added.</p>
-		{/if}
-	</form>
+	{#if data.signedOut}
+		<div class="bd-empty">
+			Your todos are private to you. <a href="/my-account">Sign in</a> to see and add yours.
+		</div>
+	{:else}
+		<form
+			class="bd-card todo-form"
+			method="POST"
+			use:enhance={() => {
+				submitting = true;
+				return async ({ update }) => {
+					submitting = false;
+					await update();
+				};
+			}}
+		>
+			<label class="todo-form__label" for="todo-title">Title</label>
+			<input
+				id="todo-title"
+				name="title"
+				class="todo-form__input"
+				placeholder="What needs doing?"
+				required
+			/>
+			<label class="todo-form__label" for="todo-notes">Notes (optional)</label>
+			<textarea id="todo-notes" name="notes" class="todo-form__input" rows="2"></textarea>
+			<button class="todo-form__btn" disabled={submitting} type="submit">
+				{submitting ? 'Adding…' : 'Add todo'}
+			</button>
+			{#if form && 'message' in form && form.message}
+				<p class="todo-form__msg todo-form__msg--error">{form.message}</p>
+			{:else if form?.added}
+				<p class="todo-form__msg">Added.</p>
+			{/if}
+		</form>
+	{/if}
 
-	{#if !data.available}
+	{#if data.signedOut}
+		<!-- The sign-in prompt above stands in for the list. -->
+	{:else if !data.available}
 		<div class="bd-empty">
 			{data.reason ??
 				"Todos aren't readable yet — sync + promote bd.data-model.config.ts and check your key's scopes."}

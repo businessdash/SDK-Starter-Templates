@@ -62,6 +62,8 @@ export type TodosResult =
 	| { status: "unconfigured" }
 	/** Plan gate, missing `metadata:read_records` scope, or model not promoted. */
 	| { status: "unavailable" }
+	/** Nobody signed in: the todos are each customer's own (row-level security). */
+	| { status: "signedOut" }
 	| { status: "ok"; todos: TodoWithImages[] };
 
 async function getJson<T>(path: string): Promise<T> {

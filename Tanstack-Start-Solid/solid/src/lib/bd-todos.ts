@@ -40,6 +40,8 @@ export type TodosResult =
 	| { status: "unconfigured" }
 	/** Plan gate, missing `metadata:read_records` scope, or model not promoted. */
 	| { status: "unavailable" }
+	/** Nobody signed in: the todos are each customer's own (row-level security). */
+	| { status: "signedOut" }
 	| { status: "ok"; todos: TodoWithImages[] };
 
 let cachedDev:
@@ -69,15 +71,24 @@ function getBdDev(): {
  * failure (403 scope, 404 unpromoted model, network) collapses to
  * `"unavailable"` — the page renders a setup notice instead of crashing.
  */
-export async function listTodosWithImages(): Promise<TodosResult> {
+export async function listTodosWithImages(
+	/** The signed-in customer's `bd_session` token, or null. The tables'
+	 *  row-level security returns only that customer's own rows. */
+	sessionToken: string | null,
+): Promise<TodosResult> {
 	const dev = getBdDev();
 	if (!dev) return { status: "unconfigured" };
+	if (!sessionToken) return { status: "signedOut" };
 
 	try {
-		const site = dev.client.site(dev.siteId);
+		// Read AS the customer: without the session, the secret key would read
+		// every customer's todos.
+		const dataModel = dev.client
+			.site(dev.siteId)
+			.dataModel.withSession(sessionToken);
 		const [todosPage, imagesPage] = await Promise.all([
-			site.dataModel.listRecords({ object: TODOS_OBJECT_ID, limit: 50 }),
-			site.dataModel.listRecords({ object: TODO_IMAGES_OBJECT_ID, limit: 200 }),
+			dataModel.listRecords({ object: TODOS_OBJECT_ID, limit: 50 }),
+			dataModel.listRecords({ object: TODO_IMAGES_OBJECT_ID, limit: 200 }),
 		]);
 		if (!todosPage.available || !imagesPage.available) {
 			return { status: "unavailable" };

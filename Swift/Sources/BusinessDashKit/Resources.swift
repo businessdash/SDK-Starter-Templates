@@ -301,9 +301,19 @@ public struct FormsResource: Sendable {
         try await client.get("forms/\(BdClient.escape(slug))")
     }
 
+    /// Pass the signed-in customer's `sessionToken` so rows the form adds to a
+    /// table with an owner policy (row-level security) become theirs.
     @discardableResult
-    public func submit(slug: String, input: FormSubmitInput) async throws -> FormSubmitResult {
-        try await client.post("forms/\(BdClient.escape(slug))", body: input)
+    public func submit(
+        slug: String,
+        input: FormSubmitInput,
+        sessionToken: String? = nil
+    ) async throws -> FormSubmitResult {
+        try await client.post(
+            "forms/\(BdClient.escape(slug))",
+            body: input,
+            headers: sessionToken.map { ["X-BD-Session-Token": $0] } ?? [:]
+        )
     }
 }
 
@@ -318,17 +328,23 @@ public struct FormsResource: Sendable {
 ///
 /// `object` is the object's `universalIdentifier`, NOT its display name: the
 /// name can be renamed in the dashboard without breaking this code.
+///
+/// Row-level security: pass the signed-in customer's `sessionToken` and the
+/// table's `rlsPolicies` decide which rows they get (in the starter, only the
+/// todos they added). Tables marked `authenticated` need it.
 public struct DataModelResource: Sendable {
     let client: BdClient
 
     public func records(
         object: String,
         limit: Int? = nil,
-        cursor: String? = nil
+        cursor: String? = nil,
+        sessionToken: String? = nil
     ) async throws -> DataModelRecordsResponse {
         try await client.get(
             client.sitePath("data-model/records"),
-            query: ["object": object, "limit": limit.map(String.init), "cursor": cursor]
+            query: ["object": object, "limit": limit.map(String.init), "cursor": cursor],
+            headers: sessionToken.map { ["X-BD-Session-Token": $0] } ?? [:]
         )
     }
 
@@ -336,13 +352,19 @@ public struct DataModelResource: Sendable {
     ///
     /// Bounded at 50 pages so a malformed cursor can't spin forever, and
     /// cancellation-aware so backing out of a screen stops the paging.
-    public func allRecords(object: String, pageSize: Int = 200) async throws -> [DataModelRecord] {
+    public func allRecords(
+        object: String,
+        pageSize: Int = 200,
+        sessionToken: String? = nil
+    ) async throws -> [DataModelRecord] {
         var all: [DataModelRecord] = []
         var cursor: String?
 
         for _ in 0..<50 {
             try Task.checkCancellation()
-            let page = try await records(object: object, limit: pageSize, cursor: cursor)
+            let page = try await records(
+                object: object, limit: pageSize, cursor: cursor, sessionToken: sessionToken
+            )
             all.append(contentsOf: page.records)
             guard let next = page.nextCursor else { break }
             cursor = next

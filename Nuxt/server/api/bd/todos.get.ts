@@ -14,10 +14,12 @@ import {
  * `[{ recordId, object }]`, not an embedded row), so the join is: list both
  * objects, then group images by the todo record they point at.
  *
- * Needs `metadata:read_records` on the secret key + the org's custom-objects
- * entitlement; both objects stay `private` (default), so ONLY this server can
- * read them. Degrades to `{ available: false }` so the page can render a
- * setup notice instead of crashing.
+ * Both tables use row-level security (`rlsPolicies` in the config): each
+ * signed-in customer reads only their own todos, so the read goes out with
+ * their session (`withSession`). Signed out → `{ signedOut: true }`, and the
+ * page asks them to sign in. Needs `metadata:read_records` on the secret key
+ * + the org's custom-objects entitlement; degrades to `{ available: false }`
+ * so the page can render a setup notice instead of crashing.
  */
 
 export type TodoImage = { url: string; alt: string | null; label: string | null };
@@ -33,6 +35,8 @@ export type TodoItem = {
 
 export type TodosPayload = {
 	available: boolean;
+	/** Nobody signed in: the todos are each customer's own. */
+	signedOut?: boolean;
 	reason: string | null;
 	todos: TodoItem[];
 };
@@ -41,7 +45,7 @@ function asOptionalText(value: unknown): string | null {
 	return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-export default defineEventHandler(async (): Promise<TodosPayload> => {
+export default defineEventHandler(async (event): Promise<TodosPayload> => {
 	const cfg = getBdBaseConfig();
 	if (!cfg) {
 		return {
@@ -51,12 +55,19 @@ export default defineEventHandler(async (): Promise<TodosPayload> => {
 		};
 	}
 
+	const session = await getCustomerSession(event).catch(() => null);
+	if (!session) {
+		return { available: false, signedOut: true, reason: null, todos: [] };
+	}
+
+	// Read AS the customer: without the session, the secret key would read
+	// every customer's todos.
 	const dataModel = createBdApiClient({
 		apiKey: cfg.apiKey,
 		baseUrl: cfg.baseUrl,
 	})
 		.site(cfg.siteId)
-		.dataModel;
+		.dataModel.withSession(session.token);
 
 	try {
 		const [todosRes, imagesRes] = await Promise.all([

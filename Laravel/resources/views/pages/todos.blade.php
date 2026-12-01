@@ -13,6 +13,12 @@
         <p class="notice">{{ session('todo_status') }}</p>
     @endif
 
+    @if ($signedOut)
+        <p class="muted">
+            Your todos are private to you. <a href="{{ route('portal') }}">Sign in</a>
+            to see and add yours.
+        </p>
+    @else
     <form method="POST" action="{{ route('todos.store') }}">
         @csrf
         <input type="text" name="title" required placeholder="What needs doing?">
@@ -42,4 +48,5 @@
             @endif
         </p>
     @endforelse
+    @endif
 @endsection

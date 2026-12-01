@@ -104,12 +104,16 @@ export function getBd(): BdClient | null {
  * (`listRecords({ object })`). Needs `metadata:read_records` on the key;
  * null when env is unset.
  */
-export function getBdDataModel() {
+/**
+ * Custom-database reader AS a signed-in customer (`withSession`): tables with
+ * row-level security (the todos) return only that customer's own rows.
+ */
+export function getBdDataModel(sessionToken: string) {
 	const env = getBdEnv();
 	if (!env) return null;
 	return createBdApiClient({ apiKey: env.apiKey, baseUrl: env.baseUrl })
 		.site(env.siteId)
-		.dataModel;
+		.dataModel.withSession(sessionToken);
 }
 
 /**

@@ -12,7 +12,7 @@ import type { RequestHandler } from './$types';
  * server-side before persisting — a missing required field returns
  * a 400 from this route.
  */
-export const POST: RequestHandler = async ({ params, request }) => {
+export const POST: RequestHandler = async ({ params, request, cookies }) => {
 	if (!bd) {
 		throw error(503, 'BD not configured. See .env.example.');
 	}
@@ -26,7 +26,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		};
 		const result = await bd.forms.submit(slug, body.data, {
 			submitterEmail: body.submitterEmail,
-			submitterName: body.submitterName
+			submitterName: body.submitterName,
+			// The signed-in customer, if any: rows this form adds to a table with
+			// an owner policy (the todos) become theirs.
+			sessionToken: cookies.get('bd_session')
 		});
 		return Response.json(result);
 	} catch (err) {

@@ -18,6 +18,10 @@
  *      data-model client, writes go through forms — there is no direct
  *      row-write API for consumers.
  *
+ * Both tables use row-level security: signed-in customers read only the
+ * rows they added (`rlsPolicies` below), so the page reads with the
+ * customer's session and asks visitors to sign in. Needs SDK 0.9.99+.
+ *
  * Reading records needs the `metadata:read_records` scope on your secret key
  * plus the org's custom-objects entitlement — the page degrades to a notice
  * when either is missing.
@@ -31,6 +35,18 @@ export const todos = collection("todos", {
 	labelIdentifierFieldName: "title",
 	description:
 		"Starter demo — a minimal todo list in the org's custom database.",
+	// Row-level security: each signed-in customer reads only their own
+	// todos. The form sets `owner` from their session (it never asks
+	// for it), and your team still sees every row in the dashboard.
+	visibility: "authenticated",
+	rlsPolicies: [
+		{
+			name: "own todos",
+			roles: ["customer"],
+			actions: ["read"],
+			using: { owner: "owner" },
+		},
+	],
 	fields: {
 		title: bd
 			.text()
@@ -47,6 +63,10 @@ export const todos = collection("todos", {
 			.formElement("long_text")
 			.optional()
 			.helper("Optional details."),
+		owner: bd
+			.text()
+			.optional()
+			.helper("The signed-in customer who added it. Set by BusinessDash."),
 	},
 });
 
@@ -54,6 +74,18 @@ export const todos = collection("todos", {
 export const todoImages = collection("todoImages", {
 	labelIdentifierFieldName: "url",
 	description: "Starter demo — images attached to a todo.",
+	// Row-level security: each signed-in customer reads only their own
+	// todo images. The form sets `owner` from their session (it never asks
+	// for it), and your team still sees every row in the dashboard.
+	visibility: "authenticated",
+	rlsPolicies: [
+		{
+			name: "own todo images",
+			roles: ["customer"],
+			actions: ["read"],
+			using: { owner: "owner" },
+		},
+	],
 	fields: {
 		todo: bd
 			.relation()
@@ -71,6 +103,10 @@ export const todoImages = collection("todoImages", {
 			.formElement("short_text")
 			.optional()
 			.helper("Short caption."),
+		owner: bd
+			.text()
+			.optional()
+			.helper("The signed-in customer who added it. Set by BusinessDash."),
 	},
 });
 

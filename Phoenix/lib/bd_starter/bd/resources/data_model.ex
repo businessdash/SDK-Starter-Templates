@@ -12,15 +12,20 @@ defmodule BdStarter.Bd.Resources.DataModel do
 
   `object` is the object's `universalIdentifier`, NOT its display name: the
   name can be renamed in the dashboard without breaking this code.
+
+  Row-level security: pass `session_token:` (the signed-in customer's
+  `bd_session` cookie) to read AS them, and a table's `rlsPolicies` decide
+  which rows they get. Without it, your secret key reads every row.
   """
 
   alias BdStarter.Bd.Client
 
   def list(client, object, opts \\ []) do
-    Client.get(client, Client.site_path(client, "data-model/records"),
-      object: object,
-      limit: opts[:limit],
-      cursor: opts[:cursor]
+    Client.get(
+      client,
+      Client.site_path(client, "data-model/records"),
+      [object: object, limit: opts[:limit], cursor: opts[:cursor]],
+      session(opts[:session_token])
     )
   end
 
@@ -30,24 +35,33 @@ defmodule BdStarter.Bd.Resources.DataModel do
   Bounded at 50 pages so a malformed cursor can't spin forever — a read path
   that never terminates is worse than one that returns a short answer.
   """
-  def all(client, object, page_size \\ 200) do
-    {:ok, collect(client, object, page_size, nil, [], 0)}
+  def all(client, object, opts \\ []) do
+    {:ok, collect(client, object, opts, nil, [], 0)}
   end
 
-  defp collect(_client, _object, _size, _cursor, acc, page) when page >= 50, do: acc
+  defp collect(_client, _object, _opts, _cursor, acc, page) when page >= 50, do: acc
 
-  defp collect(client, object, size, cursor, acc, page) do
-    case list(client, object, limit: size, cursor: cursor) do
+  defp collect(client, object, opts, cursor, acc, page) do
+    list_opts = [
+      limit: Keyword.get(opts, :page_size, 200),
+      cursor: cursor,
+      session_token: opts[:session_token]
+    ]
+
+    case list(client, object, list_opts) do
       {:ok, %{"records" => records} = body} ->
         acc = acc ++ records
 
         case body["nextCursor"] do
           nil -> acc
-          next -> collect(client, object, size, next, acc, page + 1)
+          next -> collect(client, object, opts, next, acc, page + 1)
         end
 
       _ ->
         acc
     end
   end
+
+  defp session(nil), do: []
+  defp session(token), do: [{"x-bd-session-token", token}]
 end

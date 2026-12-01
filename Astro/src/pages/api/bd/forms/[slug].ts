@@ -38,7 +38,7 @@ export const GET: APIRoute = async ({ params }) => {
  * a missing required field returns a 400 from this route — no DB
  * write happens.
  */
-export const POST: APIRoute = async ({ params, request }) => {
+export const POST: APIRoute = async ({ params, request, cookies }) => {
 	if (!bd) {
 		return Response.json(
 			{ error: "BD not configured. See .env.example." },
@@ -62,6 +62,9 @@ export const POST: APIRoute = async ({ params, request }) => {
 		const result = await bd.forms.submit(slug, body.data, {
 			submitterEmail: body.submitterEmail,
 			submitterName: body.submitterName,
+			// The signed-in customer, if any: rows this form adds to a table with
+			// an owner policy (the todos) become theirs.
+			sessionToken: cookies.get("bd_session")?.value,
 			dryRun: body.dryRun,
 			source: body.source,
 			referrer: body.referrer,

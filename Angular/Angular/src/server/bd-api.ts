@@ -902,7 +902,11 @@ export function mountBdApi(app: Express): void {
 		// forms.submit never throws for an expected failure — it resolves to a
 		// FormSubmitResult. Pass it straight back so the component can render
 		// success or the exact field-level problem inline.
+		const sessionToken = readCookie(req, SESSION_COOKIE);
 		const result = await bd.forms.submit(slug, body.data ?? {}, {
+			// The signed-in customer, if any: rows this form adds to a table with
+			// an owner policy (the todos) become theirs.
+			...(sessionToken ? { sessionToken } : {}),
 			...(body.submitterEmail ? { submitterEmail: body.submitterEmail } : {}),
 			...(body.submitterName ? { submitterName: body.submitterName } : {}),
 			...(body.dryRun ? { dryRun: true } : {}),
@@ -927,8 +931,17 @@ export function mountBdApi(app: Express): void {
 	// WRITE: POST submits the generated "Todo Form" via `bd.forms.submit` —
 	// forms are the SDK's documented create path for custom collections;
 	// there is no direct row-write surface.
-	app.get("/api/bd/todos", async (_req, res) => {
-		const dataModel = getBdDataModel();
+	//
+	// Both tables use row-level security: each signed-in customer reads only
+	// their own todos (the read carries their session) and owns the ones the
+	// form adds. Signed out → `{ signedOut: true }`.
+	app.get("/api/bd/todos", async (req, res) => {
+		const session = await readSession(readCookie(req, SESSION_COOKIE)).catch(() => null);
+		if (!session) {
+			res.json({ available: false, signedOut: true, reason: null, todos: [] });
+			return;
+		}
+		const dataModel = getBdDataModel(session.token);
 		if (!dataModel) {
 			res.json({
 				available: false,
@@ -1012,10 +1025,13 @@ export function mountBdApi(app: Express): void {
 		}
 		// Keyed by each field's output key — `validateFormSubmission` accepts
 		// output keys (preferred) or legacy field ids.
-		const result = await bd.forms.submit(TODO_FORM_SLUG, {
-			title,
-			...(notes ? { notes } : {}),
-		});
+		const sessionToken = readCookie(req, SESSION_COOKIE);
+		const result = await bd.forms.submit(
+			TODO_FORM_SLUG,
+			{ title, ...(notes ? { notes } : {}) },
+			// The signed-in customer owns the new todo (row-level security).
+			sessionToken ? { sessionToken } : {},
+		);
 		if (!result.ok) {
 			res.status(result.status >= 400 ? result.status : 400).json({
 				ok: false,

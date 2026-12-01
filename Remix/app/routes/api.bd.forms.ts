@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
+import { readSessionToken } from "~/lib/bd-portal.server";
 import { getBd } from "~/lib/bd.server";
 
 /**
@@ -44,6 +45,9 @@ export async function action({ request }: ActionFunctionArgs) {
 	const result = await bd.forms.submit(body.slug, body.data, {
 		submitterEmail: body.submitterEmail,
 		submitterName: body.submitterName,
+		// The signed-in customer, if any: rows this form adds to a table with an
+		// owner policy (the todos) become theirs.
+		sessionToken: readSessionToken(request) ?? undefined,
 		dryRun: body.dryRun,
 		source: body.source,
 		referrer: body.referrer,

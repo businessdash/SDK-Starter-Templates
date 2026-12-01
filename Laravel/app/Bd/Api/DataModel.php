@@ -22,6 +22,6 @@ final class DataModel
      */
     public function listRecords(array $query = []): array
     {
-        return $this->api->send('GET', 'sites/'.$this->api->siteSegment().'/data-model/records', query: $query);
+        return $this->api->send('GET', 'sites/'.$this->api->siteSegment().'/data-model/records', query: $query, headers: ['session']);
     }
 }

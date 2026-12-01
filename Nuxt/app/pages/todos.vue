@@ -80,7 +80,11 @@ useHead({ title: "Todos — Your Business" });
 					</p>
 				</div>
 
-				<form class="bd-card todo-form" @submit.prevent="addTodo">
+				<div v-if="data?.signedOut" class="bd-empty">
+					Your todos are private to you.
+					<NuxtLink to="/my-account">Sign in</NuxtLink> to see and add yours.
+				</div>
+				<form v-else class="bd-card todo-form" @submit.prevent="addTodo">
 					<label class="todo-form__label" for="todo-title">Title</label>
 					<input
 						id="todo-title"
@@ -104,37 +108,39 @@ useHead({ title: "Todos — Your Business" });
 					</p>
 				</form>
 
-				<div v-if="!data || !data.available" class="bd-empty">
-					{{
-						data?.reason ??
-						"Todos aren't readable yet — sync + promote bd.data-model.config.ts and check your key's scopes."
-					}}
-				</div>
-				<div v-else-if="data.todos.length === 0" class="bd-empty">
-					No todos yet — add the first one.
-				</div>
-				<ul v-else class="todo-list">
-					<li v-for="todo in data.todos" :key="todo.id" class="bd-card todo-item">
-						<div class="todo-item__head">
-							<span class="todo-item__mark">{{ todo.done ? "✓" : "○" }}</span>
-							<strong :class="todo.done ? 'todo-item__title todo-item__title--done' : 'todo-item__title'">
-								{{ todo.title }}
-							</strong>
-						</div>
-						<p v-if="todo.notes" class="todo-item__notes">{{ todo.notes }}</p>
-						<div v-if="todo.images.length" class="todo-item__images">
-							<figure v-for="(image, i) in todo.images" :key="i" class="todo-item__figure">
-								<img
-									:alt="image.alt ?? image.label ?? todo.title"
-									class="todo-item__img"
-									loading="lazy"
-									:src="image.url"
-								/>
-								<figcaption v-if="image.label">{{ image.label }}</figcaption>
-							</figure>
-						</div>
-					</li>
-				</ul>
+				<template v-if="!data?.signedOut">
+					<div v-if="!data || !data.available" class="bd-empty">
+						{{
+							data?.reason ??
+							"Todos aren't readable yet — sync + promote bd.data-model.config.ts and check your key's scopes."
+						}}
+					</div>
+					<div v-else-if="data.todos.length === 0" class="bd-empty">
+						No todos yet — add the first one.
+					</div>
+					<ul v-else class="todo-list">
+						<li v-for="todo in data.todos" :key="todo.id" class="bd-card todo-item">
+							<div class="todo-item__head">
+								<span class="todo-item__mark">{{ todo.done ? "✓" : "○" }}</span>
+								<strong :class="todo.done ? 'todo-item__title todo-item__title--done' : 'todo-item__title'">
+									{{ todo.title }}
+								</strong>
+							</div>
+							<p v-if="todo.notes" class="todo-item__notes">{{ todo.notes }}</p>
+							<div v-if="todo.images.length" class="todo-item__images">
+								<figure v-for="(image, i) in todo.images" :key="i" class="todo-item__figure">
+									<img
+										:alt="image.alt ?? image.label ?? todo.title"
+										class="todo-item__img"
+										loading="lazy"
+										:src="image.url"
+									/>
+									<figcaption v-if="image.label">{{ image.label }}</figcaption>
+								</figure>
+							</div>
+						</li>
+					</ul>
+				</template>
 			</section>
 		</main>
 		<BdFooter />

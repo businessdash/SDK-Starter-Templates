@@ -40,6 +40,12 @@ export function Todos() {
 					(see <code>.env.example</code>) to run this demo.
 				</p>
 			) : null}
+			{data?.status === "signedOut" ? (
+				<p className="muted">
+					Your todos are private to you. <a href="/my-account">Sign in</a> to
+					see and add yours.
+				</p>
+			) : null}
 			{data?.status === "unavailable" ? (
 				<p className="muted">
 					The todos model isn't readable yet. Run{" "}
@@ -117,7 +123,7 @@ export function Todos() {
 				)
 			) : null}
 
-			{data && data.status !== "unconfigured" ? (
+			{data && data.status !== "unconfigured" && data.status !== "signedOut" ? (
 				<section className="bd-section bd-section--narrow" id="add-todo">
 					<h2 className="bd-section__title">Add a todo</h2>
 					{/* The generated `todo-form` is a normal published form once it's

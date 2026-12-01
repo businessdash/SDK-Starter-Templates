@@ -523,6 +523,9 @@ const routes: Record<string, Route> = {
 				const result = await bd.forms.submit(body.slug, body.data, {
 					submitterEmail: body.submitterEmail,
 					submitterName: body.submitterName,
+					// The signed-in customer, if any: rows this form adds to a table
+					// with an owner policy (the todos) become theirs.
+					sessionToken: getCookie(req, SESSION_COOKIE) ?? undefined,
 					dryRun: body.dryRun,
 					source: body.source,
 					referrer: body.referrer,
@@ -918,14 +921,18 @@ const routes: Record<string, Route> = {
 	// images joined on, read via `dataModel.listRecords`. Relations come back as
 	// LINKS (`{ recordId, object }`), not embedded rows — the join happens here.
 	// Creates go through the generated `todo-form` via the existing forms proxy.
+	// Both tables use row-level security: each signed-in customer reads only
+	// their own todos, so the read carries their session.
 	"GET /api/bd/todos": {
-		handler: async () => {
+		handler: async (req) => {
 			if (!bdDev || !siteId) return jsonResponse({ status: "unconfigured" });
+			const session = await getSession(req);
+			if (!session) return jsonResponse({ status: "signedOut" });
 			try {
-				const site = bdDev.site(siteId);
+				const dataModel = bdDev.site(siteId).dataModel.withSession(session.token);
 				const [todosPage, imagesPage] = await Promise.all([
-					site.dataModel.listRecords({ object: TODOS_OBJECT_ID, limit: 50 }),
-					site.dataModel.listRecords({ object: TODO_IMAGES_OBJECT_ID, limit: 200 }),
+					dataModel.listRecords({ object: TODOS_OBJECT_ID, limit: 50 }),
+					dataModel.listRecords({ object: TODO_IMAGES_OBJECT_ID, limit: 200 }),
 				]);
 				if (!todosPage.available || !imagesPage.available) {
 					return jsonResponse({ status: "unavailable" });

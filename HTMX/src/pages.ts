@@ -265,6 +265,10 @@ export async function submitReviewFragment(req: Request): Promise<string> {
 // WRITE: submitting the generated "Todo Form" (slug `todo-form`) via
 // `bd.forms.submit(...)` — forms are the SDK's documented create path for
 // custom collections; there is no direct row-write surface.
+//
+// Both tables use row-level security: each signed-in customer reads only
+// their own todos (the read carries their session) and owns the ones they
+// add. Signed-out visitors are asked to sign in.
 
 type TodoImage = { url: string; alt: string | null; label: string | null };
 type TodoItem = {
@@ -279,10 +283,10 @@ function asOptionalText(value: unknown): string | null {
 	return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-async function readTodos(): Promise<
+async function readTodos(sessionToken: string): Promise<
 	{ available: true; todos: TodoItem[] } | { available: false; reason: string }
 > {
-	const dataModel = getBdDataModel();
+	const dataModel = getBdDataModel(sessionToken);
 	if (!dataModel) {
 		return { available: false, reason: "BD isn't configured — see .env.example." };
 	}
@@ -347,10 +351,19 @@ function todoCard(todo: TodoItem): Raw {
 }
 
 /** The swappable region: create form + list. `hx-post` re-renders it whole. */
-async function todosRegion(message?: { text: string; error: boolean }): Promise<Raw> {
+async function todosRegion(
+	sessionCookie: string | null,
+	message?: { text: string; error: boolean },
+): Promise<Raw> {
+	const session = await getSession(sessionCookie);
+	if (!session) {
+		return html`<div id="todos-region">
+			<p class="muted">Your todos are private to you. <a href="/my-account">Sign in</a> to see and add yours.</p>
+		</div>`;
+	}
 	let listBlock: Raw;
 	try {
-		const result = await readTodos();
+		const result = await readTodos(session.token);
 		if (!result.available) listBlock = html`<p class="muted">${result.reason}</p>`;
 		else if (result.todos.length === 0)
 			listBlock = html`<p class="muted">No todos yet — add the first one.</p>`;
@@ -372,7 +385,7 @@ async function todosRegion(message?: { text: string; error: boolean }): Promise<
 	</div>`;
 }
 
-export async function todosPage(origin: string): Promise<string> {
+export async function todosPage(origin: string, sessionCookie: string | null): Promise<string> {
 	return page({
 		origin,
 		title: "Todos",
@@ -385,34 +398,39 @@ export async function todosPage(origin: string): Promise<string> {
 					your BD custom database.
 				</p>
 			</header>
-			${await todosRegion()}`,
+			${await todosRegion(sessionCookie)}`,
 	});
 }
 
 /** POST /todos — create via the generated "Todo Form", re-render the region. */
 export async function todosCreateFragment(req: Request): Promise<string> {
+	const sessionCookie = getCookie(req, SESSION_COOKIE);
 	const bd = getBd();
 	if (!bd) {
-		return render(await todosRegion({ text: "BD isn't configured — see .env.example.", error: true }));
+		return render(
+			await todosRegion(sessionCookie, { text: "BD isn't configured — see .env.example.", error: true }),
+		);
 	}
 	const form = await req.formData();
 	const title = String(form.get("title") ?? "").trim();
 	const notes = String(form.get("notes") ?? "").trim();
 	if (!title) {
-		return render(await todosRegion({ text: "Title is required.", error: true }));
+		return render(await todosRegion(sessionCookie, { text: "Title is required.", error: true }));
 	}
 	// Keyed by each field's output key — `validateFormSubmission` accepts
 	// output keys (preferred) or legacy field ids.
-	const result = await bd.forms.submit(TODO_FORM_SLUG, {
-		title,
-		...(notes ? { notes } : {}),
-	});
+	const result = await bd.forms.submit(
+		TODO_FORM_SLUG,
+		{ title, ...(notes ? { notes } : {}) },
+		// The signed-in customer owns the new todo (row-level security).
+		sessionCookie ? { sessionToken: sessionCookie } : {},
+	);
 	if (!result.ok) {
 		const text =
 			result.reason === "not_found"
 				? `Couldn't add that todo — is the generated "Todo Form" Live?`
 				: result.message;
-		return render(await todosRegion({ text, error: true }));
+		return render(await todosRegion(sessionCookie, { text, error: true }));
 	}
-	return render(await todosRegion({ text: "Added.", error: false }));
+	return render(await todosRegion(sessionCookie, { text: "Added.", error: false }));
 }

@@ -413,7 +413,8 @@ const server = Bun.serve({
 			// [/bd:blog]
 			if (pathname === "/reviews") return htmlResponse(await reviewsPage(url, getCookie(req, SESSION_COOKIE)));
 			if (pathname === "/updates") return htmlResponse(await updatesPage(url.origin));
-			if (pathname === "/todos") return htmlResponse(await todosPage(url.origin));
+			if (pathname === "/todos")
+				return htmlResponse(await todosPage(url.origin, getCookie(req, SESSION_COOKIE)));
 			if (pathname === "/services") return htmlResponse(await servicesPage(url.origin));
 			if (svcMatch) return htmlResponse(await serviceAreaPage(url.origin, decodeURIComponent(svcMatch[1]!), decodeURIComponent(svcMatch[2]!)));
 			if (pathname === "/my-account") {

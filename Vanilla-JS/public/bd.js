@@ -394,7 +394,10 @@ export const bd = {
 		 * `bd.forms.submit("todo-form", …)` — forms are the SDK's documented
 		 * create path for custom collections.
 		 *
-		 * @returns {Promise<{ available: boolean; reason: string | null; todos: Array<{ id: string; title: string; done: boolean; notes: string | null; createdAt: string; images: Array<{ url: string; alt: string | null; label: string | null }> }> }>}
+		 * Row-level security: the server reads as the signed-in customer, who
+		 * sees only their own todos; `signedOut` is true when nobody is.
+		 *
+		 * @returns {Promise<{ available: boolean; signedOut?: boolean; reason: string | null; todos: Array<{ id: string; title: string; done: boolean; notes: string | null; createdAt: string; images: Array<{ url: string; alt: string | null; label: string | null }> }> }>}
 		 */
 		async list() {
 			return await getJson("/api/bd/todos");

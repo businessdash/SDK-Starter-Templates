@@ -188,7 +188,7 @@ struct DataModelEndpoints: Sendable {
     ///
     /// `GET sites/{siteId}/data-model/records`
     func listRecords(query: [String: String?] = [:]) async throws -> JSONValue {
-        try await api.send(.GET, "sites/\(api.siteSegment)/data-model/records", query: query, headers: [])
+        try await api.send(.GET, "sites/\(api.siteSegment)/data-model/records", query: query, headers: [.session])
     }
 }
 
@@ -1124,7 +1124,7 @@ struct ChatbotEndpoints: Sendable {
     ///
     /// `POST forms/{slug}`
     func submitForm(slug: String, body: JSONValue = .object([:])) async throws -> JSONValue {
-        try await api.send(.POST, "forms/\(BdAPI.segment(slug))", body: body, headers: [])
+        try await api.send(.POST, "forms/\(BdAPI.segment(slug))", body: body, headers: [.session])
     }
 
     /// The records a Live form's `collection_select` field offers, from one of
@@ -1132,7 +1132,7 @@ struct ChatbotEndpoints: Sendable {
     ///
     /// `GET forms/{slug}/collection-options`
     func getFormCollectionOptions(slug: String, query: [String: String?] = [:]) async throws -> JSONValue {
-        try await api.send(.GET, "forms/\(BdAPI.segment(slug))/collection-options", query: query, headers: [])
+        try await api.send(.GET, "forms/\(BdAPI.segment(slug))/collection-options", query: query, headers: [.session])
     }
 
     /// Fetch a form the AI chatbot recommended via a `show_form` UI action.

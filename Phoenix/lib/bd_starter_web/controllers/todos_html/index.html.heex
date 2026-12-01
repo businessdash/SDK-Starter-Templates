@@ -7,7 +7,11 @@
   Reads come from the data-model API; the create goes through the generated form.
 </p>
 
-<form method="post" action={~p"/todos"}>
+<p :if={@signed_out} class="muted">
+  Your todos are private to you. <a href={~p"/my-account"}>Sign in</a> to see and add yours.
+</p>
+
+<form :if={not @signed_out} method="post" action={~p"/todos"}>
   <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
   <input type="text" name="title" required placeholder="What needs doing?" />
   <input type="text" name="notes" placeholder="Notes (optional)" />
@@ -28,7 +32,7 @@
   </li>
 </ul>
 
-<p :if={@todos == []} class="muted">
+<p :if={@todos == [] and not @signed_out} class="muted">
   <span :if={@configured}>
     No todos yet. Run <code>npm run sync-data-model</code>, promote the model in
     the dashboard, then set the generated "Todo Form" Live.

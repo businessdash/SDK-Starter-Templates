@@ -237,12 +237,17 @@ public suspend fun BdClient.formSchema(slug: String): FormSchema =
  * Also the documented CREATE path for a custom collection — point a form's
  * output at the collection and post here. There is deliberately no direct
  * row-insert API, which keeps validation on the platform.
+ *
+ * Pass the signed-in customer's [sessionToken] so rows the form adds to a
+ * table with an owner policy (row-level security) become theirs.
  */
 public suspend fun BdClient.submitForm(
     slug: String,
     data: Map<String, String>,
     submitterEmail: String? = null,
+    sessionToken: String? = null,
 ): FormSubmitResult = post(
     "forms/${slug.encodeURLPathPart()}",
     FormSubmitInput(data, submitterEmail),
+    headers = sessionToken?.let { mapOf("X-BD-Session-Token" to it) } ?: emptyMap(),
 )

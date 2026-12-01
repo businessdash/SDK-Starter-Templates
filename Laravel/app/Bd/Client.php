@@ -239,9 +239,14 @@ class Client
         return new Followers($this);
     }
 
-    public function dataModel(): DataModel
+    /**
+     * The custom database. Pass the signed-in customer's `bd_session` token to
+     * read AS them: tables with row-level security (the todos) then return
+     * only their own rows.
+     */
+    public function dataModel(?string $sessionToken = null): DataModel
     {
-        return new DataModel($this);
+        return new DataModel($this, $sessionToken);
     }
 
     /** Session-scoped customer portal. `$organizationId` pins the org. */

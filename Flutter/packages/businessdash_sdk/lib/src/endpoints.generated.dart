@@ -150,7 +150,7 @@ class DataModelEndpoints {
   ///
   /// `GET sites/{siteId}/data-model/records`
   Future<Map<String, dynamic>> listRecords({Map<String, String?> query = const {}}) =>
-      _api._send('GET', 'sites/${_api._siteSegment}/data-model/records', query: query);
+      _api._send('GET', 'sites/${_api._siteSegment}/data-model/records', query: query, headers: const [_H.session]);
 }
 
 /// `analytics` in the JS SDK.
@@ -737,14 +737,14 @@ class ChatbotEndpoints {
   ///
   /// `POST forms/{slug}`
   Future<Map<String, dynamic>> submitForm(String slug, {Object? body}) =>
-      _api._send('POST', 'forms/${_segment(slug)}', body: body ?? const <String, Object?>{});
+      _api._send('POST', 'forms/${_segment(slug)}', body: body ?? const <String, Object?>{}, headers: const [_H.session]);
 
   /// The records a Live form's `collection_select` field offers, from one of
   /// the org's custom collections.
   ///
   /// `GET forms/{slug}/collection-options`
   Future<Map<String, dynamic>> getFormCollectionOptions(String slug, {Map<String, String?> query = const {}}) =>
-      _api._send('GET', 'forms/${_segment(slug)}/collection-options', query: query);
+      _api._send('GET', 'forms/${_segment(slug)}/collection-options', query: query, headers: const [_H.session]);
 
   /// Fetch a form the AI chatbot recommended via a `show_form` UI action.
   ///

@@ -1,8 +1,10 @@
 import type { FormSchema as SdkFormSchema } from "@businessdash/sdk";
 import { TRPCError } from "@trpc/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { createTRPCRouter, publicProcedure } from "@/server/api/trpc";
 import { getBd } from "@/server/lib/bd";
+import { getCustomerSession } from "@/server/lib/bd-portal";
 import { listTodosWithImages } from "@/server/lib/bd-todos";
 import { TODO_FORM_SLUG } from "../../../../bd.data-model.config";
 
@@ -333,6 +335,9 @@ export const bdRouter = createTRPCRouter({
 				return await bd.forms.submit(input.slug, input.data, {
 					submitterEmail: input.submitterEmail,
 					submitterName: input.submitterName,
+					// The signed-in customer, if any: rows this form adds to a table
+					// with an owner policy (the todos) become theirs.
+					sessionToken: (await cookies()).get("bd_session")?.value,
 				});
 			} catch (err) {
 				throw new TRPCError({
@@ -350,8 +355,11 @@ export const bdRouter = createTRPCRouter({
 	 */
 	todos: publicProcedure.query(async () => {
 		const bd = getBd();
+		// The todos use row-level security: each customer reads only their own,
+		// so the read goes out with their session.
+		const session = await getCustomerSession().catch(() => null);
 		const [result, formSchema] = await Promise.all([
-			listTodosWithImages(),
+			listTodosWithImages(session?.token ?? null),
 			bd
 				? (bd.forms
 						.schema(TODO_FORM_SLUG)

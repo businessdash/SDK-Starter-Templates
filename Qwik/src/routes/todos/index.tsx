@@ -9,6 +9,7 @@ import type { FormSchema, FormSubmitResult } from "@businessdash/sdk/forms";
 
 import { TODO_FORM_SLUG } from "../../../bd.data-model.config";
 import { getBd } from "../../lib/bd";
+import { getCustomerSession } from "../../lib/bd-portal";
 import { listTodosWithImages } from "../../lib/bd-todos";
 
 /**
@@ -16,8 +17,10 @@ import { listTodosWithImages } from "../../lib/bd-todos";
  * in `bd.data-model.config.ts` — `todos`, and `todoImages` pointing at a
  * todo via a required RELATION field. This page:
  *
- *   - LISTS todos (with any images joined on) in `routeLoader$` via
- *     `dataModel.listRecords` (see `src/lib/bd-todos.ts`) — the documented
+ *   - LISTS the signed-in customer's todos (with any images joined on) in
+ *     `routeLoader$` via `dataModel.withSession(token).listRecords` (see
+ *     `src/lib/bd-todos.ts`); row-level security keeps each customer to their
+ *     own rows, and signed-out visitors are asked to sign in. The documented
  *     read path.
  *   - CREATES a todo by submitting the generated `todo-form` through a
  *     `server$` RPC — the documented write path (there is no direct
@@ -27,10 +30,13 @@ import { listTodosWithImages } from "../../lib/bd-todos";
  * setup notices instead of failing.
  */
 
-export const useTodosData = routeLoader$(async () => {
+export const useTodosData = routeLoader$(async ({ cookie }) => {
 	const bd = getBd();
+	// The todos use row-level security: each customer reads only their own,
+	// so the read goes out with their session.
+	const session = await getCustomerSession(cookie);
 	const [result, formSchema] = await Promise.all([
-		listTodosWithImages(),
+		listTodosWithImages(session?.token ?? null),
 		bd
 			? (bd.forms
 					.schema(TODO_FORM_SLUG)
@@ -57,6 +63,9 @@ const submitTodoForm = server$(async function (
 	}
 	return await bd.forms.submit(TODO_FORM_SLUG, payload, {
 		source: "qwik-starter",
+		// The signed-in customer: the new todo is owned by them (row-level
+		// security), so they can read it back.
+		sessionToken: this.cookie.get("bd_session")?.value,
 	});
 });
 
@@ -83,6 +92,11 @@ export default component$(() => {
 					<div class="bd-empty">
 						BD isn't configured — set the env vars in <code>.env.local</code>{" "}
 						(see <code>.env.example</code>) to run this demo.
+					</div>
+				) : result.status === "signedOut" ? (
+					<div class="bd-empty">
+						Your todos are private to you. <a href="/my-account">Sign in</a>{" "}
+						to see and add yours.
 					</div>
 				) : result.status === "unavailable" ? (
 					<div class="bd-empty">
@@ -156,7 +170,7 @@ export default component$(() => {
 				)}
 			</section>
 
-			{result.status !== "unconfigured" ? (
+			{result.status !== "unconfigured" && result.status !== "signedOut" ? (
 				<section class="bd-section bd-section--narrow" id="add-todo">
 					<div class="bd-section__lead">
 						<h2 class="bd-section__title">Add a todo</h2>

@@ -342,6 +342,8 @@ export type TodoItem = {
 };
 export type TodosPayload = {
 	available: boolean;
+	/** Nobody signed in: the todos are each customer's own (row-level security). */
+	signedOut?: boolean;
 	reason: string | null;
 	todos: TodoItem[];
 };

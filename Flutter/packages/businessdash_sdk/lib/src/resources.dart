@@ -282,16 +282,20 @@ extension BdResources on BdClient {
   /// Also the documented CREATE path for a custom collection — point a form's
   /// output at the collection and post here. There is deliberately no direct
   /// row-insert API, which keeps validation on the platform.
+  ///
+  /// Pass the signed-in customer's [sessionToken] so rows the form adds to a
+  /// table with an owner policy (row-level security) become theirs.
   Future<bool> submitForm(
     String slug, {
     required Map<String, String> data,
     String? submitterEmail,
+    String? sessionToken,
   }) async {
     final body = await post('forms/${Uri.encodeComponent(slug)}', body: {
       'data': data,
       if (submitterEmail != null) 'submitterEmail': submitterEmail,
       'source': 'flutter-app',
-    });
+    }, headers: _session(sessionToken));
     return body['ok'] as bool? ?? false;
   }
 
@@ -302,8 +306,12 @@ extension BdResources on BdClient {
   ///
   /// Reads need `metadata:read_records` on the key, and a publishable token
   /// only ever sees objects marked `public`.
+  ///
+  /// Row-level security: pass the signed-in customer's [sessionToken] and the
+  /// table's `rlsPolicies` decide which rows they get (in the starter, only
+  /// the todos they added). Tables marked `authenticated` need it.
   Future<List<DataModelRecord>> records(String object,
-      {int limit = 200}) async {
+      {int limit = 200, String? sessionToken}) async {
     final all = <DataModelRecord>[];
     String? cursor;
 
@@ -313,7 +321,7 @@ extension BdResources on BdClient {
         'object': object,
         'limit': '$limit',
         'cursor': cursor,
-      });
+      }, headers: _session(sessionToken));
 
       all.addAll(((body['records'] as List?) ?? [])
           .map((r) => DataModelRecord.fromJson(r as Map<String, dynamic>)));

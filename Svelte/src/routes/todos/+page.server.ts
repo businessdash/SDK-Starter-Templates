@@ -4,6 +4,7 @@ import { createBdApiClient } from '@businessdash/sdk';
 import { BD_API_KEY, BD_SITE_ID, BD_PACKAGE_API_BASE_URL } from '$app/env/private';
 import { PUBLIC_BD_SITE_ID, PUBLIC_BD_PACKAGE_API_BASE_URL } from '$app/env/public';
 import { bd } from '#lib/server/bd.ts';
+import { getCustomerSession } from '#lib/server/bd-portal.ts';
 
 import type { Actions, PageServerLoad } from './$types';
 
@@ -26,9 +27,11 @@ import {
  * via `bd.forms.submit(...)` — forms are the SDK's documented create path
  * for custom collections; there is no direct row-write surface.
  *
- * Needs `metadata:read_records` on the secret key + the org's custom-objects
- * entitlement; both objects stay `private` (default), so only this server
- * can read them.
+ * Both tables use row-level security (`rlsPolicies` in the config): each
+ * signed-in customer reads only their own todos, so the read goes out with
+ * their session (`withSession`), and the form stamps them as the owner.
+ * Signed-out visitors are asked to sign in. Needs `metadata:read_records` on
+ * the secret key + the org's custom-objects entitlement.
  */
 
 export type TodoImage = { url: string; alt: string | null; label: string | null };
@@ -48,22 +51,34 @@ function normalizeBaseUrl(input: string): string {
 	return `${next}/api/package/v1`;
 }
 
-function getDataModel() {
+function getDataModel(sessionToken: string) {
 	const apiKey = BD_API_KEY;
 	const siteId = PUBLIC_BD_SITE_ID ?? BD_SITE_ID;
 	const rawBaseUrl = PUBLIC_BD_PACKAGE_API_BASE_URL ?? BD_PACKAGE_API_BASE_URL;
 
 	if (!apiKey || !siteId || !rawBaseUrl) return null;
-	return createBdApiClient({ apiKey, baseUrl: normalizeBaseUrl(rawBaseUrl) }).site(siteId)
-		.dataModel;
+	// Read AS the customer: without the session, the secret key would read
+	// every customer's todos.
+	return createBdApiClient({ apiKey, baseUrl: normalizeBaseUrl(rawBaseUrl) })
+		.site(siteId)
+		.dataModel.withSession(sessionToken);
 }
 
 function asOptionalText(value: unknown): string | null {
 	return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-export const load: PageServerLoad = async () => {
-	const dataModel = getDataModel();
+export const load: PageServerLoad = async ({ cookies }) => {
+	const session = await getCustomerSession(cookies.get('bd_session')).catch(() => null);
+	if (!session) {
+		return {
+			available: false as const,
+			signedOut: true as const,
+			reason: null,
+			todos: [] as TodoItem[]
+		};
+	}
+	const dataModel = getDataModel(session.token);
 	if (!dataModel) {
 		return {
 			available: false as const,
@@ -126,7 +141,7 @@ export const load: PageServerLoad = async () => {
 
 export const actions: Actions = {
 	/** Create a todo by submitting the generated "Todo Form". */
-	default: async ({ request }) => {
+	default: async ({ request, cookies }) => {
 		if (!bd) {
 			return fail(503, { message: "BD isn't configured — see .env.example." });
 		}
@@ -138,7 +153,12 @@ export const actions: Actions = {
 		}
 		// Keyed by each field's output key — `validateFormSubmission` accepts
 		// output keys (preferred) or legacy field ids.
-		const result = await bd.forms.submit(TODO_FORM_SLUG, { title, ...(notes ? { notes } : {}) });
+		// The signed-in customer owns the new todo (row-level security).
+		const result = await bd.forms.submit(
+			TODO_FORM_SLUG,
+			{ title, ...(notes ? { notes } : {}) },
+			{ sessionToken: cookies.get('bd_session') }
+		);
 
 		if (!result.ok) {
 			return fail(result.status >= 400 ? result.status : 400, {

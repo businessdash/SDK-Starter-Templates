@@ -1309,7 +1309,9 @@ export async function buildProductFeedRedirectResponse(): Promise<Response> {
 /* ────────────────────────────────────────────────────────────────────
  * Custom-collections demo (todos + todoImages)
  *
- * READ: `dataModel.listRecords` (join in `lib/bd-todos.ts`). WRITE: the
+ * READ: `dataModel.withSession(token).listRecords` (join in
+ * `lib/bd-todos.ts`); row-level security keeps each signed-in customer to
+ * their own todos, and the form stamps them as the owner. WRITE: the
  * generated `todo-form` — custom-collection rows are created by submitting
  * the form's `create_records` action; there is no direct row-write API for
  * consumers. The form schema is `null` until the model is promoted and
@@ -1327,8 +1329,9 @@ export const getTodosData = createServerFn({
 	strict: SDK_OUTPUT,
 }).handler(async (): Promise<TodosData> => {
 	const bd = getBd();
+	const session = await readCustomerSession();
 	const [result, formSchema] = await Promise.all([
-		listTodosWithImages(),
+		listTodosWithImages(session?.token ?? null),
 		bd
 			? (bd.forms
 					.schema(TODO_FORM_SLUG)
@@ -1348,5 +1351,8 @@ export const submitTodoForm = createServerFn({
 		if (!bd) throw new Error("BD not configured.");
 		return await bd.forms.submit(TODO_FORM_SLUG, data.values, {
 			source: "tanstack-start-starter",
+			// The signed-in customer: the new todo is owned by them (row-level
+			// security), so they can read it back.
+			sessionToken: getCookie(SESSION_COOKIE) ?? undefined,
 		});
 	});

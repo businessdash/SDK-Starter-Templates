@@ -18,6 +18,10 @@
  *      aren't a consumer surface (`sync-records` seeds from the CLI; forms
  *      create at runtime).
  *
+ * Both tables use row-level security: signed-in customers read only the
+ * rows they added (`rlsPolicies` below), so the page reads with the
+ * customer's session and asks visitors to sign in. Needs SDK 0.9.99+.
+ *
  * Reading records needs the `metadata:read_records` scope on your secret key
  * plus the org's custom-objects entitlement — the page degrades to a notice
  * when either is missing.
@@ -29,6 +33,18 @@ import { collection } from '@businessdash/sdk/collections';
 export const todos = collection('todos', {
 	labelIdentifierFieldName: 'title',
 	description: "Starter demo — a minimal todo list in the org's custom database.",
+	// Row-level security: each signed-in customer reads only their own
+	// todos. The form sets `owner` from their session (it never asks
+	// for it), and your team still sees every row in the dashboard.
+	visibility: 'authenticated',
+	rlsPolicies: [
+		{
+			name: 'own todos',
+			roles: ['customer'],
+			actions: ['read'],
+			using: { owner: 'owner' },
+		},
+	],
 	fields: {
 		title: bd.text().formElement('short_text').required().helper('What needs doing.'),
 		done: bd
@@ -36,18 +52,38 @@ export const todos = collection('todos', {
 			.formElement('yes_no_toggle')
 			.default(false)
 			.helper("Flip on when it's finished."),
-		notes: bd.text().formElement('long_text').optional().helper('Optional details.')
+		notes: bd.text().formElement('long_text').optional().helper('Optional details.'),
+		owner: bd
+			.text()
+			.optional()
+			.helper('The signed-in customer who added it. Set by BusinessDash.')
 	}
 });
 
 export const todoImages = collection('todoImages', {
 	labelIdentifierFieldName: 'url',
 	description: 'Starter demo — images attached to a todo via a RELATION field.',
+	// Row-level security: each signed-in customer reads only their own
+	// todo images. The form sets `owner` from their session (it never asks
+	// for it), and your team still sees every row in the dashboard.
+	visibility: 'authenticated',
+	rlsPolicies: [
+		{
+			name: 'own todo images',
+			roles: ['customer'],
+			actions: ['read'],
+			using: { owner: 'owner' },
+		},
+	],
 	fields: {
 		todo: bd.relation().references('todos').onDelete('CASCADE').required(),
 		url: bd.text().formElement('url').required().helper('Where the image lives.'),
 		alt: bd.text().formElement('short_text').optional().helper('Accessible description.'),
-		label: bd.text().formElement('short_text').optional().helper('Short caption.')
+		label: bd.text().formElement('short_text').optional().helper('Short caption.'),
+		owner: bd
+			.text()
+			.optional()
+			.helper('The signed-in customer who added it. Set by BusinessDash.')
 	}
 });
 

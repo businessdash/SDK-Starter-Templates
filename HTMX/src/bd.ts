@@ -75,13 +75,15 @@ export const ANALYTICS_PUBLIC = {
  * Custom-database reader for the Todos demo — the SDK's documented READ path
  * for custom collections is `createBdApiClient(...).site(id).dataModel`
  * (`listRecords({ object })`). Needs `metadata:read_records` on the key;
- * null when env isn't configured.
+ * null when env isn't configured. Reads AS the signed-in customer
+ * (`withSession`), so tables with row-level security (the todos) return only
+ * that customer's own rows.
  */
-export function getBdDataModel() {
+export function getBdDataModel(sessionToken: string) {
 	if (!apiKey || !siteId || !packageBase) return null;
 	return createBdApiClient({ apiKey, baseUrl: packageBase })
 		.site(siteId)
-		.dataModel;
+		.dataModel.withSession(sessionToken);
 }
 
 /** True when a thrown SDK error means the org's site is suspended. */

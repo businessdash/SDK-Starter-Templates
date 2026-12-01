@@ -391,14 +391,20 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 	// Creates go through the generated "Todo Form" via the existing
 	// `POST /api/bd/forms/submit` proxy — forms are the SDK's documented
 	// create path for custom collections; there is no direct row-write surface.
-	"GET /api/bd/todos": async () => {
+	// Both tables use row-level security: each signed-in customer reads only
+	// their own todos (the read carries their session) and owns the ones the
+	// form adds.
+	"GET /api/bd/todos": async (req) => {
 		if (!bdDataModel) return notConfigured();
+		const session = await getSession(req);
+		if (!session) return json({ available: false, signedOut: true, reason: null, todos: [] });
+		const dataModel = bdDataModel.withSession(session.token);
 		const asOptionalText = (value: unknown): string | null =>
 			typeof value === "string" && value.length > 0 ? value : null;
 		try {
 			const [todosRes, imagesRes] = await Promise.all([
-				bdDataModel.listRecords({ object: TODOS_OBJECT_ID, limit: 50 }),
-				bdDataModel.listRecords({ object: TODO_IMAGES_OBJECT_ID, limit: 200 }),
+				dataModel.listRecords({ object: TODOS_OBJECT_ID, limit: 50 }),
+				dataModel.listRecords({ object: TODO_IMAGES_OBJECT_ID, limit: 200 }),
 			]);
 			if (!todosRes.available || !imagesRes.available) {
 				return json({
@@ -575,6 +581,9 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 			const result = await bd.forms.submit(body.slug, body.data, {
 				submitterEmail: body.submitterEmail,
 				submitterName: body.submitterName,
+				// The signed-in customer, if any: rows this form adds to a table
+				// with an owner policy (the todos) become theirs.
+				sessionToken: getCookie(req, SESSION_COOKIE) ?? undefined,
 			});
 			return json(result);
 		} catch (err) {

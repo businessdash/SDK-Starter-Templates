@@ -85,6 +85,12 @@ function TodosPage() {
 						<code>.env.example</code>) to run this demo.
 					</div>
 				</Show>
+				<Show when={data().result.status === "signedOut"}>
+					<div class="bd-empty">
+						Your todos are private to you. <a href="/my-account">Sign in</a>{" "}
+						to see and add yours.
+					</div>
+				</Show>
 				<Show when={data().result.status === "unavailable"}>
 					<div class="bd-empty">
 						The todos model isn't readable yet. Run{" "}
@@ -176,7 +182,12 @@ function TodosPage() {
 				</Show>
 			</section>
 
-			<Show when={data().result.status !== "unconfigured"}>
+			<Show
+				when={
+					data().result.status !== "unconfigured" &&
+					data().result.status !== "signedOut"
+				}
+			>
 				<section class="bd-section bd-section--narrow" id="add-todo">
 					<div class="bd-section__lead">
 						<h2 class="bd-section__title">Add a todo</h2>

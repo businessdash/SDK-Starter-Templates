@@ -1,4 +1,4 @@
-import type { MetaFunction } from "react-router";
+import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { BdForm, type BdFormsClient } from "@businessdash/sdk/react";
@@ -6,6 +6,7 @@ import type { FormSchema, FormSubmitResult } from "@businessdash/sdk";
 
 import { TODO_FORM_SLUG } from "../../bd.data-model.config";
 import { SiteHeader } from "~/components/SiteHeader";
+import { getCustomerSession } from "~/lib/bd-portal.server";
 import { listTodosWithImages } from "~/lib/bd-todos.server";
 
 /**
@@ -13,8 +14,10 @@ import { listTodosWithImages } from "~/lib/bd-todos.server";
  * in `bd.data-model.config.ts` — `todos`, and `todoImages` pointing at a
  * todo via a required RELATION field. This page:
  *
- *   - LISTS todos (with any images joined on) in the loader via
- *     `dataModel.listRecords` — the documented read path.
+ *   - LISTS the signed-in customer's todos (with any images joined on) in
+ *     the loader via `dataModel.withSession(token).listRecords`. The tables'
+ *     row-level security keeps each customer to their own rows; signed-out
+ *     visitors are asked to sign in.
  *   - CREATES a todo by submitting the generated `todo-form` through the
  *     existing `/api/bd/forms` proxy — the documented write path (there is
  *     no direct row-write API for consumers).
@@ -25,8 +28,14 @@ import { listTodosWithImages } from "~/lib/bd-todos.server";
 
 export const meta: MetaFunction = () => [{ title: "Todos — Your Business" }];
 
-export async function loader() {
-	return { result: await listTodosWithImages(), formSlug: TODO_FORM_SLUG };
+export async function loader({ request }: LoaderFunctionArgs) {
+	// The todos use row-level security: each customer reads only their own,
+	// so the read goes out with their session.
+	const session = await getCustomerSession(request);
+	return {
+		result: await listTodosWithImages(session?.token ?? null),
+		formSlug: TODO_FORM_SLUG,
+	};
 }
 
 // Same-origin forms proxy — identical to the contact form's client, so the
@@ -77,6 +86,11 @@ export default function TodosPage() {
 						<p className="muted">
 							BD isn't configured — set the env vars in <code>.env.local</code>{" "}
 							(see <code>.env.example</code>) to run this demo.
+						</p>
+					) : result.status === "signedOut" ? (
+						<p className="muted">
+							Your todos are private to you. <a href="/my-account">Sign in</a>{" "}
+							to see and add yours.
 						</p>
 					) : result.status === "unavailable" ? (
 						<p className="muted">
@@ -132,7 +146,7 @@ export default function TodosPage() {
 					)}
 				</section>
 
-				{result.status !== "unconfigured" ? (
+				{result.status !== "unconfigured" && result.status !== "signedOut" ? (
 					<section className="section">
 						<h2 className="section__title">Add a todo</h2>
 						{/* The WRITE path: custom-collection rows are created by submitting

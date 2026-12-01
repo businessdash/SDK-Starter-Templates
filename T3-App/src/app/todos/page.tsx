@@ -15,8 +15,10 @@ export const dynamic = "force-dynamic";
  * `bd.data-model.config.ts` — `todos`, and `todoImages` pointing at a todo
  * via a required RELATION field. This page:
  *
- *   - LISTS todos (with any images joined on) via the tRPC `todos` procedure
- *     → `dataModel.listRecords` — the documented read path.
+ *   - LISTS the signed-in customer's todos (with any images joined on) via
+ *     the tRPC `todos` procedure → `dataModel.withSession(token).listRecords`.
+ *     Row-level security keeps each customer to their own rows; signed-out
+ *     visitors are asked to sign in.
  *   - CREATES a todo by submitting the generated `todo-form` — the documented
  *     write path (there is no direct row-write API for consumers).
  *
@@ -44,6 +46,11 @@ export default async function TodosPage() {
 				<div className="bd-empty">
 					BD isn&apos;t configured — set the env vars in <code>.env</code> (see{" "}
 					<code>.env.example</code>) to run this demo.
+				</div>
+			) : result.status === "signedOut" ? (
+				<div className="bd-empty">
+					Your todos are private to you. <a href="/my-account">Sign in</a> to
+					see and add yours.
 				</div>
 			) : result.status === "unavailable" ? (
 				<div className="bd-empty">
@@ -117,7 +124,7 @@ export default async function TodosPage() {
 				</ul>
 			)}
 
-			{result.status !== "unconfigured" ? (
+			{result.status !== "unconfigured" && result.status !== "signedOut" ? (
 				formSchema ? (
 					<TodoCreateForm schema={formSchema} slug={formSlug} />
 				) : (

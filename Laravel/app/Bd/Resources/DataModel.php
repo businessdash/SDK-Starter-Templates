@@ -17,10 +17,17 @@ use App\Bd\Client;
  *
  * `object` is the object's `universalIdentifier`, NOT its display name: the
  * name can be renamed in the dashboard without breaking this code.
+ *
+ * Row-level security: with a session token the read runs as that customer
+ * (or staff member), and a table's `rlsPolicies` decide which rows they get.
+ * Without one, your secret key reads every row.
  */
 class DataModel
 {
-    public function __construct(private readonly Client $client) {}
+    public function __construct(
+        private readonly Client $client,
+        private readonly ?string $sessionToken = null,
+    ) {}
 
     /** @return array<string, mixed> */
     public function listRecords(string $object, ?int $limit = null, ?string $cursor = null): array
@@ -29,7 +36,7 @@ class DataModel
             'object' => $object,
             'limit' => $limit,
             'cursor' => $cursor,
-        ]);
+        ], $this->sessionToken ? ['X-BD-Session-Token' => $this->sessionToken] : []);
     }
 
     /**

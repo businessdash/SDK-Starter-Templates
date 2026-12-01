@@ -106,7 +106,7 @@ final class Chatbot
      */
     public function submitForm(string $slug, array $body = []): array
     {
-        return $this->api->send('POST', 'forms/'.rawurlencode($slug), body: $body);
+        return $this->api->send('POST', 'forms/'.rawurlencode($slug), body: $body, headers: ['session']);
     }
 
     /**
@@ -120,7 +120,7 @@ final class Chatbot
      */
     public function getFormCollectionOptions(string $slug, array $query = []): array
     {
-        return $this->api->send('GET', 'forms/'.rawurlencode($slug).'/collection-options', query: $query);
+        return $this->api->send('GET', 'forms/'.rawurlencode($slug).'/collection-options', query: $query, headers: ['session']);
     }
 
     /**

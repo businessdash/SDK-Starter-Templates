@@ -4,9 +4,10 @@
  * in `bd.data-model.config.ts` — `todos`, and `todoImages` pointing at a
  * todo via a required RELATION field. This page:
  *
- *   - LISTS todos (with any images joined on) server-side via
- *     `dataModel.listRecords` (see `src/lib/bd-todos.ts`) — the documented
- *     read path.
+ *   - LISTS the signed-in customer's todos (with any images joined on)
+ *     server-side via `dataModel.withSession(token).listRecords` (see
+ *     `src/lib/bd-todos.ts`). The tables' row-level security keeps each
+ *     customer to their own rows; signed-out visitors are asked to sign in.
  *   - CREATES a todo by submitting the generated `todo-form` through the
  *     SDK's `<bd-form>` element + the existing `/api/bd/forms/[slug]`
  *     proxy — the documented write path (there is no direct row-write API
@@ -16,12 +17,16 @@
  * setup notices instead of failing.
  */
 import Layout from "../layouts/Layout.astro";
+import { getCustomerSession } from "../lib/bd-portal";
 import { listTodosWithImages } from "../lib/bd-todos";
 import { TODO_FORM_SLUG } from "../../bd.data-model.config";
 
 export const prerender = false;
 
-const result = await listTodosWithImages();
+// The todos use row-level security: each customer reads only their own, so
+// the read goes out with their session.
+const session = await getCustomerSession(Astro.cookies).catch(() => null);
+const result = await listTodosWithImages(session?.token ?? null);
 ---
 
 <Layout
@@ -46,6 +51,11 @@ const result = await listTodosWithImages();
 				<div class="bd-empty">
 					BD isn't configured — set the env vars in <code>.env</code> (see{" "}
 					<code>.env.example</code>) to run this demo.
+				</div>
+			) : result.status === "signedOut" ? (
+				<div class="bd-empty">
+					Your todos are private to you. <a href="/my-account">Sign in</a>{" "}
+					to see and add yours.
 				</div>
 			) : result.status === "unavailable" ? (
 				<div class="bd-empty">
@@ -90,7 +100,7 @@ const result = await listTodosWithImages();
 	</section>
 
 	{
-		result.status !== "unconfigured" ? (
+		result.status !== "unconfigured" && result.status !== "signedOut" ? (
 			<section class="bd-section bd-section--narrow" id="add-todo">
 				<div class="bd-section__lead">
 					<h2 class="bd-section__title">Add a todo</h2>

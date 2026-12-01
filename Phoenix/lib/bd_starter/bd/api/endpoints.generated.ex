@@ -315,7 +315,7 @@ defmodule BdStarter.Bd.Api.DataModel do
       :get,
       "sites/#{Api.site_segment(api)}/data-model/records",
       query: query,
-      headers: []
+      headers: [:session]
     )
   end
 end
@@ -1944,7 +1944,7 @@ defmodule BdStarter.Bd.Api.Chatbot do
       :post,
       "forms/#{Api.segment(slug)}",
       body: body,
-      headers: []
+      headers: [:session]
     )
   end
 
@@ -1960,7 +1960,7 @@ defmodule BdStarter.Bd.Api.Chatbot do
       :get,
       "forms/#{Api.segment(slug)}/collection-options",
       query: query,
-      headers: []
+      headers: [:session]
     )
   end
 
