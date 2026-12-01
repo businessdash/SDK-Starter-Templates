@@ -93,6 +93,23 @@ struct BdClient: Sendable {
         return try decode(response, path: path)
     }
 
+    /// Any call, any method, as JSON. `BdAPI` sends every generated call
+    /// through it, so the gate and error handling are the same as above.
+    func send(
+        _ method: HTTPMethod,
+        _ path: String,
+        query: [String: String?] = [:],
+        body: JSONValue? = nil,
+        headers extra: [(String, String)] = []
+    ) async throws -> JSONValue {
+        let items = query.compactMap { key, value in value.map { "\(key)=\($0.queryEscaped)" } }
+        let uri = URI(string: baseURL + "/" + path + (items.isEmpty ? "" : "?" + items.sorted().joined(separator: "&")))
+        let response = try await http.send(method, headers: headers(extra), to: uri) {
+            if let body { try $0.content.encode(body, as: .json) }
+        }
+        return try decode(response, path: path)
+    }
+
     /// One call, once, with BD's answer as sent (status and body) — for the
     /// sign-in routes, where BD's own refusal (wrong password, expired code)
     /// is passed on to the screen as is. Throws only when BD can't be reached.

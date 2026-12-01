@@ -5,6 +5,7 @@
 /// CLI). The Flutter widgets live in `lib/ui/`.
 library;
 
+export 'src/api.dart';
 export 'src/bundle.dart';
 export 'src/chat.dart';
 export 'src/client.dart';

@@ -82,15 +82,15 @@ class Client
      * `X-BD-Customer-Portal-Org`.
      *
      * @param  array<string, mixed>  $query
-     * @param  array<string, mixed>|null  $body
+     * @param  array<string, mixed>|object|null  $body  an object (e.g. `new \stdClass`) for `{}`
      * @param  array<string, string>  $headers
-     * @return array<string, mixed>
+     * @return array<mixed>
      */
     public function request(
         string $method,
         string $path,
         array $query = [],
-        ?array $body = null,
+        array|object|null $body = null,
         array $headers = [],
     ): array {
         $response = $this->pending($headers)->send(
@@ -260,6 +260,18 @@ class Client
     public function notifications(string $sessionToken, ?string $organizationId = null): Notifications
     {
         return new Notifications($this, $sessionToken, $organizationId);
+    }
+
+    /**
+     * Every call the JS SDK makes, generated from it. See BdApi.
+     */
+    public function api(
+        ?string $sessionToken = null,
+        ?string $cartVisitor = null,
+        ?string $portalOrganizationId = null,
+        ?string $visitorKey = null,
+    ): BdApi {
+        return new BdApi($this, $sessionToken, $cartVisitor, $portalOrganizationId, $visitorKey);
     }
 
     /**

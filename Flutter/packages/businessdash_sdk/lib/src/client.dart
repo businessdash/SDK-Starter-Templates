@@ -96,6 +96,28 @@ class BdClient {
     Object? body,
     Map<String, String> headers = const {},
   }) async {
+    final decoded = await sendJson(
+      method,
+      path,
+      query: query,
+      body: body,
+      headers: headers,
+    );
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+  }
+
+  /// Any call, any method, with the response as decoded JSON: a map, or a
+  /// list for the few routes that answer with one.
+  ///
+  /// `BdApi` sends every generated call through this, so the access gate and
+  /// errors work exactly as they do for the typed resources.
+  Future<Object?> sendJson(
+    String method,
+    String path, {
+    Map<String, String?> query = const {},
+    Object? body,
+    Map<String, String> headers = const {},
+  }) async {
     // Nulls are dropped rather than sent as empty — the platform treats an
     // empty `search=` differently from an absent one.
     final params = <String, String>{
@@ -128,14 +150,14 @@ class BdClient {
     return _decode(response, path);
   }
 
-  Map<String, dynamic> _decode(http.Response response, String path) {
-    Map<String, dynamic> body;
+  Object? _decode(http.Response response, String path) {
+    final Object? decoded;
     try {
-      final decoded = response.body.isEmpty ? {} : jsonDecode(response.body);
-      body = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+      decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
     } on FormatException catch (error) {
       throw BdDecodingException(path, error);
     }
+    final body = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
 
     // Checked BEFORE the status code, deliberately: reads signal the gate
     // with a 200 and a body flag, so a status-first check would let an empty
@@ -156,6 +178,6 @@ class BdClient {
       );
     }
 
-    return body;
+    return decoded;
   }
 }

@@ -76,6 +76,33 @@ defmodule BdStarter.Bd.Client do
     request(client, :patch, path, json: body, headers: headers)
   end
 
+  @doc """
+  Any call, any method. `BdStarter.Bd.Api` sends every generated call through
+  this, so the access gate and errors are handled as above.
+
+  Options: `:query` (keyword or map), `:body` (sent as JSON when present) and
+  `:headers` (a list of `{name, value}`).
+  """
+  @spec call(t() | nil, atom(), String.t(), keyword()) :: {:ok, term()} | {:error, error()}
+  def call(client, method, path, opts \\ []) do
+    req =
+      [headers: Keyword.get(opts, :headers, [])]
+      |> then(fn req ->
+        case Keyword.get(opts, :query) do
+          q when q in [nil, [], %{}] -> req
+          q -> Keyword.put(req, :params, clean(q))
+        end
+      end)
+      |> then(fn req ->
+        case Keyword.get(opts, :body) do
+          nil -> req
+          body -> Keyword.put(req, :json, body)
+        end
+      end)
+
+    request(client, method, path, req)
+  end
+
   @spec delete(t(), String.t(), list()) :: {:ok, map()} | {:error, error()}
   def delete(client, path, headers \\ []) do
     request(client, :delete, path, headers: headers)

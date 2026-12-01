@@ -115,7 +115,8 @@ public struct BdClient: Sendable {
 
     // MARK: - Internals
 
-    private func send<Response: Decodable & Sendable>(
+    // Internal, not private: BdAPI.swift sends every generated call through it.
+    func send<Response: Decodable & Sendable>(
         method: String,
         path: String,
         query: [String: String?],

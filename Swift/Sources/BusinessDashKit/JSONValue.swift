@@ -8,8 +8,11 @@ import Foundation
 /// * the **marketing bundle** — whatever `bd.config.ts` declared
 /// * **custom-database records** — whatever `bd.data-model.config.ts` declared
 ///
-/// Everything else in this kit is a real struct. Reaching for `JSONValue` on a
-/// typed endpoint means the struct is wrong, not that the endpoint is dynamic.
+/// It is also what `client.api(...)` returns: one method for every call the JS
+/// SDK makes (`Endpoints.generated.swift`), so nothing is out of reach while a
+/// typed resource for it doesn't exist yet. The typed resources in this kit are
+/// still the way in where they exist; a typed endpoint returning `JSONValue`
+/// means the struct is wrong, not that the endpoint is dynamic.
 public enum JSONValue: Codable, Sendable, Equatable {
     case string(String)
     case number(Double)

@@ -49,8 +49,20 @@ class PortalResource {
   ///
   /// Each returned `orgId` can build another [PortalResource] — that is how a
   /// dashboard offers per-company notification settings.
-  Future<Map<String, dynamic>> otherOrgs() =>
-      _client.get('customer-portal/other-orgs', headers: _headers);
+  ///
+  /// A list, one entry per company. This used to be typed as a map, which the
+  /// client turned into an empty one, so it always looked like no other
+  /// companies.
+  Future<List<Map<String, dynamic>>> otherOrgs() async {
+    final decoded = await _client.sendJson(
+      'GET',
+      'customer-portal/other-orgs',
+      headers: _headers,
+    );
+    return decoded is List
+        ? decoded.whereType<Map<String, dynamic>>().toList()
+        : const [];
+  }
 
   Future<Map<String, dynamic>> orders({int? limit}) => _client.get(
         'customer-portal/orders',
