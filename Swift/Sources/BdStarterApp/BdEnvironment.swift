@@ -27,6 +27,16 @@ public final class BdEnvironment {
     /// ("View cart", "Sign in to comment").
     public var tab: BdTab = .shop
 
+    // [bd:devicestore]
+    /// The device store: the records each customer last read and the form
+    /// submissions BusinessDash doesn't have yet, kept on this device and
+    /// forgotten on sign-out. See DeviceStore/BdDeviceStore.swift.
+    public let deviceStore = BdDeviceStore()
+
+    /// Whether there's a network, so queued submissions go as soon as there is.
+    let connectivity = BdConnectivity()
+    // [/bd:devicestore]
+
     /// Units in the cart, for the Cart tab's badge. Set from every cart
     /// answer (`noteCart`), so it follows adds without a refetch.
     public private(set) var cartCount = 0
@@ -104,11 +114,26 @@ public final class BdEnvironment {
             throw BdError.http(status: 401, path: "auth/customer/delete-account", message: "Sign in again, then delete your account.")
         }
         await sessions.clearSessionToken()
+        // [bd:devicestore]
+        if let owner = session?.user.id { deviceStore.forget(owner: owner) }
+        // [/bd:devicestore]
         session = nil
         self.sessionToken = nil
     }
 
+    // [bd:devicestore]
+    /// Submissions the signed-in customer made that BusinessDash doesn't have
+    /// yet. Signing out forgets them.
+    var unsentCount: Int {
+        guard let owner = session?.user.id else { return 0 }
+        return deviceStore.queued(owner: owner).filter { $0.refusal == nil }.count
+    }
+    // [/bd:devicestore]
+
     public func signOut() async {
+        // [bd:devicestore]
+        if let owner = session?.user.id { deviceStore.forget(owner: owner) }
+        // [/bd:devicestore]
         await auth?.signOut()
         await sessions.clearSessionToken()
         session = nil

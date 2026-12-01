@@ -24,11 +24,15 @@ class SessionStore(context: Context) {
     val token: String? get() = prefs.getString(TOKEN, null)?.let { runCatching { decrypt(it) }.getOrNull() }
     val name: String get() = prefs.getString(NAME, null).orEmpty()
 
-    fun save(token: String, name: String) = prefs.edit { putString(TOKEN, encrypt(token)).putString(NAME, name) }
+    /** Their user id, which what they keep on this device is filed under. */
+    val userId: String? get() = prefs.getString(USER, null)
 
-    fun saveName(name: String) = prefs.edit { putString(NAME, name) }
+    fun save(token: String, name: String, userId: String) =
+        prefs.edit { putString(TOKEN, encrypt(token)).putString(NAME, name).putString(USER, userId) }
 
-    fun clear() = prefs.edit { remove(TOKEN).remove(NAME) }
+    fun saveName(name: String, userId: String) = prefs.edit { putString(NAME, name).putString(USER, userId) }
+
+    fun clear() = prefs.edit { remove(TOKEN).remove(NAME).remove(USER) }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -64,5 +68,6 @@ class SessionStore(context: Context) {
         const val IV_BYTES = 12
         const val TOKEN = "token"
         const val NAME = "name"
+        const val USER = "user"
     }
 }

@@ -11,6 +11,8 @@ import { getSessionToken } from './session'
  */
 export type Customer = {
   token: string
+  /** Their user id: what they keep on this device (their todos) is filed under it. */
+  userId: string
   organizationId: string
   email: string | null
 }
@@ -21,7 +23,9 @@ export async function getCustomer(): Promise<Customer | null> {
   if (!bd || !token) return null
   try {
     const me = await bd.auth.me({ sessionToken: token })
-    return me ? { token, organizationId: me.organizationId, email: me.user.email ?? null } : null
+    return me
+      ? { token, userId: me.user.id, organizationId: me.organizationId, email: me.user.email ?? null }
+      : null
   } catch {
     return null
   }

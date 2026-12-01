@@ -240,14 +240,22 @@ public suspend fun BdClient.formSchema(slug: String): FormSchema =
  *
  * Pass the signed-in customer's [sessionToken] so rows the form adds to a
  * table with an owner policy (row-level security) become theirs.
+ *
+ * Pass an [idempotencyKey] (one per submission, such as a UUID made when it
+ * was queued) to make sending it again safe: BD returns the first submission
+ * with that key (`replayed`) instead of storing another.
  */
 public suspend fun BdClient.submitForm(
     slug: String,
     data: Map<String, String>,
     submitterEmail: String? = null,
     sessionToken: String? = null,
+    idempotencyKey: String? = null,
 ): FormSubmitResult = post(
     "forms/${slug.encodeURLPathPart()}",
     FormSubmitInput(data, submitterEmail),
-    headers = sessionToken?.let { mapOf("X-BD-Session-Token" to it) } ?: emptyMap(),
+    headers = buildMap {
+        sessionToken?.let { put("X-BD-Session-Token", it) }
+        idempotencyKey?.let { put("Idempotency-Key", it) }
+    },
 )

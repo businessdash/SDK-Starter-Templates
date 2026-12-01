@@ -285,18 +285,27 @@ extension BdResources on BdClient {
   ///
   /// Pass the signed-in customer's [sessionToken] so rows the form adds to a
   /// table with an owner policy (row-level security) become theirs.
+  ///
+  /// Pass an [idempotencyKey] (one per submission, such as a UUID made when
+  /// it was queued) to make sending it again safe: BD returns the first
+  /// submission with that key instead of storing another.
   Future<bool> submitForm(
     String slug, {
     required Map<String, String> data,
     String? submitterEmail,
     String? sessionToken,
+    String? idempotencyKey,
   }) async {
     final body = await post('forms/${Uri.encodeComponent(slug)}', body: {
       'data': data,
       if (submitterEmail != null) 'submitterEmail': submitterEmail,
       'source': 'flutter-app',
-    }, headers: _session(sessionToken));
-    return body['ok'] as bool? ?? false;
+    }, headers: {
+      ..._session(sessionToken),
+      if (idempotencyKey != null) 'Idempotency-Key': idempotencyKey,
+    });
+    // BD's form route answers `{ success: true, submissionId, … }`.
+    return body['ok'] as bool? ?? body['success'] as bool? ?? false;
   }
 
   // ── Custom database ───────────────────────────────────────────────────

@@ -318,6 +318,23 @@ defmodule BdStarter.Bd.Api.DataModel do
       headers: [:session]
     )
   end
+
+  @doc """
+  Your data-model config file with BusinessDash's model written in: tables and
+  fields added, changed or removed in the dashboard, patched into your own file
+  so its comments, helpers and other exports...
+
+  `POST sites/{siteId}/data-model/config-file`
+  """
+  def config_file(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "sites/#{Api.site_segment(api)}/data-model/config-file",
+      body: body,
+      headers: []
+    )
+  end
 end
 
 defmodule BdStarter.Bd.Api.Analytics do

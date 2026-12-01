@@ -1,3 +1,6 @@
+// [bd:devicestore]
+import 'dart:async';
+// [/bd:devicestore]
 import 'dart:convert';
 
 import 'package:businessdash_forms/businessdash_forms.dart'
@@ -5,6 +8,10 @@ import 'package:businessdash_forms/businessdash_forms.dart'
 import 'package:businessdash_sdk/businessdash_sdk.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+// [bd:devicestore]
+import '../device_store/device_store.dart';
+// [/bd:devicestore]
 
 /// The app's tabs, in order.
 enum AppTab { shop, cart, blog, chat, form, quiz, account }
@@ -116,12 +123,24 @@ class SavedList {
 /// session, how many things are in the cart (the Cart tab's badge), and the
 /// saved lists.
 class AppState extends ChangeNotifier {
-  AppState({SharedPreferences? prefs}) {
+  AppState({
+    SharedPreferences? prefs,
+    // [bd:devicestore]
+    this.deviceStore,
+    // [/bd:devicestore]
+  }) {
     wishlist = SavedList._('bd.wishlist', 60, prefs, notifyListeners);
     compare = SavedList._('bd.compare', 4, prefs, notifyListeners);
     recentlyViewed =
         SavedList._('bd.recently-viewed', 12, prefs, notifyListeners);
   }
+
+  // [bd:devicestore]
+  /// The device store: the records each customer last read and the form
+  /// submissions BusinessDash doesn't have yet, kept on this device and
+  /// forgotten on sign-out. Null when the app runs without one (tests).
+  final BdDeviceStore? deviceStore;
+  // [/bd:devicestore]
 
   late final SavedList wishlist;
 
@@ -145,11 +164,26 @@ class AppState extends ChangeNotifier {
   BdSignInSession? get session => _session;
   set session(BdSignInSession? value) {
     if (identical(value, _session)) return;
+    // [bd:devicestore]
+    // Signing out (or in as someone else) forgets what the last customer
+    // kept on this device.
+    final previous = userId;
+    if (previous != null && previous != value?.user.id) {
+      unawaited(deviceStore?.forget(previous));
+    }
+    // [/bd:devicestore]
     _session = value;
     notifyListeners();
   }
 
   String? get sessionToken => _session?.sessionToken;
+
+  /// The signed-in customer's user id; what they keep on this device (their
+  /// todos) is filed under it.
+  String? get userId {
+    final id = _session?.user.id;
+    return id == null || id.isEmpty ? null : id;
+  }
 
   /// The business the customer signed in to; the portal needs it with the
   /// token.

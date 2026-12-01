@@ -699,6 +699,9 @@ class DataModelRecord {
     return null;
   }
 
+  /// The record as BD sent it, for keeping a copy on the device.
+  Map<String, dynamic> toJson() => {'id': id, 'fields': fields};
+
   factory DataModelRecord.fromJson(Map<String, dynamic> json) =>
       DataModelRecord(
         id: json['id'] as String,

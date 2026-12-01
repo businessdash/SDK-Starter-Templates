@@ -24,4 +24,19 @@ final class DataModel
     {
         return $this->api->send('GET', 'sites/'.$this->api->siteSegment().'/data-model/records', query: $query, headers: ['session']);
     }
+
+    /**
+     * Your data-model config file with BusinessDash's model written in: tables
+     * and fields added, changed or removed in the dashboard, patched into your
+     * own file so its comments, helpers and other exports...
+     *
+     * `POST sites/{siteId}/data-model/config-file`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function configFile(array $body = []): array
+    {
+        return $this->api->send('POST', 'sites/'.$this->api->siteSegment().'/data-model/config-file', body: $body);
+    }
 }

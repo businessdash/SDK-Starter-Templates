@@ -14,6 +14,9 @@ import androidx.lifecycle.AndroidViewModel
 import app.bd.BdClient
 import app.bd.CartSnapshot
 import app.bd.Product
+// [bd:devicestore]
+import app.bdstarter.devicestore.DeviceStore
+// [/bd:devicestore]
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -28,6 +31,7 @@ sealed interface Route {
     data object Reviews : Route
     data class Post(val slug: String) : Route
     data class Order(val sessionId: String) : Route
+    data object Todos : Route
 }
 
 /** A route on the stack; the id tells two visits to the same product apart. */
@@ -110,6 +114,10 @@ class AppState(
     prefs: SharedPreferences,
     /** This app's URL scheme (its applicationId), where Stripe sends the customer back. */
     val returnScheme: String,
+    // [bd:devicestore]
+    /** The device store: the records each customer last read and the form submissions BusinessDash doesn't have yet. */
+    val deviceStore: DeviceStore? = null,
+    // [/bd:devicestore]
 ) {
     var tab by mutableStateOf(Tab.Shop)
     val stack = mutableStateListOf<Entry>()
@@ -121,6 +129,9 @@ class AppState(
     /** The signed-in customer's session token, for likes, comments and reviews. */
     var sessionToken by mutableStateOf<String?>(null)
     val signedIn: Boolean get() = sessionToken != null
+
+    /** The signed-in customer's user id, which their todos are kept under on this device. */
+    var userId by mutableStateOf<String?>(null)
 
     val wishlist = SavedList("bd.wishlist", 60, prefs)
     val compare = SavedList("bd.compare", 4, prefs)
@@ -176,5 +187,8 @@ class StarterViewModel(app: Application) : AndroidViewModel(app) {
         visitorToken = BdApp.visitorToken(app),
         prefs = app.getSharedPreferences("bd-shop", Context.MODE_PRIVATE),
         returnScheme = app.packageName.lowercase(),
+        // [bd:devicestore]
+        deviceStore = DeviceStore.open(app),
+        // [/bd:devicestore]
     )
 }

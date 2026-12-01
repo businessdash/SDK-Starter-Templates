@@ -5,6 +5,9 @@ import 'package:businessdash_sdk/businessdash_sdk.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// [bd:devicestore]
+import 'device_store/device_store.dart';
+// [/bd:devicestore]
 import 'ui/account_page.dart';
 import 'ui/app_state.dart';
 import 'ui/bd_scope.dart';
@@ -41,7 +44,13 @@ Future<void> main() async {
     // No storage: the cart and saved lists last until the app closes.
   }
   runApp(BdStarterApp(
-      visitorToken: _visitorToken(prefs), state: AppState(prefs: prefs)));
+      visitorToken: _visitorToken(prefs),
+      state: AppState(
+        prefs: prefs,
+        // [bd:devicestore]
+        deviceStore: BdDeviceStore.open(),
+        // [/bd:devicestore]
+      )));
 }
 
 /// A stable per-install id for the cart, kept on the device so a cart

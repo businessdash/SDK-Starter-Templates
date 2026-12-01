@@ -303,17 +303,21 @@ public struct FormsResource: Sendable {
 
     /// Pass the signed-in customer's `sessionToken` so rows the form adds to a
     /// table with an owner policy (row-level security) become theirs.
+    ///
+    /// Pass an `idempotencyKey` (one per submission, such as a UUID made when
+    /// it was queued) to make sending it again safe: BD returns the first
+    /// submission with that key (`replayed`) instead of storing another.
     @discardableResult
     public func submit(
         slug: String,
         input: FormSubmitInput,
-        sessionToken: String? = nil
+        sessionToken: String? = nil,
+        idempotencyKey: String? = nil
     ) async throws -> FormSubmitResult {
-        try await client.post(
-            "forms/\(BdClient.escape(slug))",
-            body: input,
-            headers: sessionToken.map { ["X-BD-Session-Token": $0] } ?? [:]
-        )
+        var headers: [String: String] = [:]
+        if let sessionToken { headers["X-BD-Session-Token"] = sessionToken }
+        if let idempotencyKey { headers["Idempotency-Key"] = idempotencyKey }
+        return try await client.post("forms/\(BdClient.escape(slug))", body: input, headers: headers)
     }
 }
 

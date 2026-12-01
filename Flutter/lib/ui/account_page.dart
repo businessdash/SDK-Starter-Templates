@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
 import 'app_state.dart';
+import 'todos_page.dart';
 
 /// The app's URL scheme. "Continue with Google / Apple / GitHub / Discord"
 /// comes back to `bdstarter://bd-oauth`; on Android, flutter_web_auth_2's
@@ -112,6 +113,37 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  Future<void> _signOut() async {
+    final app = AppScope.read(context);
+    // [bd:devicestore]
+    // Todos added offline and not sent yet: signing out would drop them.
+    final owner = app.userId;
+    final unsent =
+        owner == null ? 0 : await app.deviceStore?.unsentCount(owner) ?? 0;
+    if (unsent > 0) {
+      if (!mounted) return;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text("Some of your changes haven't been sent yet"),
+          content: const Text(
+              "They're saved on this device until you're back online. Signing out removes them."),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Sign out and discard them')),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+    // [/bd:devicestore]
+    app.session = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final backend = _backend;
@@ -145,8 +177,14 @@ class _AccountPageState extends State<AccountPage> {
               spacing: 12,
               children: [
                 Text('Signed in as ${session.user.email ?? 'a customer'}.'),
+                // Your custom database: the todos this customer added.
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const TodosPage())),
+                  child: const Text('My todos'),
+                ),
                 FilledButton.tonal(
-                  onPressed: () => app.session = null,
+                  onPressed: _signOut,
                   child: const Text('Sign out'),
                 ),
                 // Google Play and the App Store require it in the app, not on a website.

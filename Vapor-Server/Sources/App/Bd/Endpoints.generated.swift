@@ -190,6 +190,15 @@ struct DataModelEndpoints: Sendable {
     func listRecords(query: [String: String?] = [:]) async throws -> JSONValue {
         try await api.send(.GET, "sites/\(api.siteSegment)/data-model/records", query: query, headers: [.session])
     }
+
+    /// Your data-model config file with BusinessDash's model written in: tables
+    /// and fields added, changed or removed in the dashboard, patched into your
+    /// own file so its comments, helpers and other exports...
+    ///
+    /// `POST sites/{siteId}/data-model/config-file`
+    func configFile(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "sites/\(api.siteSegment)/data-model/config-file", body: body, headers: [])
+    }
 }
 
 extension BdAPI {

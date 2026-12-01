@@ -23,6 +23,7 @@ export default function RootLayout() {
         <Stack.Screen name="wishlist" options={{ ...pushed, title: 'Wishlist' }} />
         <Stack.Screen name="compare" options={{ ...pushed, title: 'Compare' }} />
         <Stack.Screen name="reviews" options={{ ...pushed, title: 'Reviews' }} />
+        <Stack.Screen name="todos" options={{ ...pushed, title: 'My todos' }} />
         <Stack.Screen name="blog/[slug]" options={{ ...pushed, title: '' }} />
         {/* Stripe sends the customer back to bdstarter://checkout/success. */}
         <Stack.Screen name="checkout/success" options={{ ...pushed, title: 'Your order' }} />

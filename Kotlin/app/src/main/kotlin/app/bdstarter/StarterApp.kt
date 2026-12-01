@@ -72,6 +72,7 @@ fun StarterApp(app: AppState, accountScreen: @Composable (Modifier) -> Unit) {
                             Route.Reviews -> ReviewsScreen()
                             is Route.Post -> PostScreen(route.slug)
                             is Route.Order -> OrderScreen(route.sessionId)
+                            Route.Todos -> TodosScreen()
                         }
                     }
                 }

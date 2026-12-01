@@ -1,9 +1,13 @@
+import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Alert, Button, StyleSheet, Text, View } from 'react-native'
 
 import { getBdDev } from '@/bd/client'
 import { clearSessionToken, getSessionToken, setSessionToken } from '@/bd/session'
 import { SignInScreen } from '@/components/SignInScreen'
+// [bd:devicestore]
+import { getDeviceStore } from '@/devicestore'
+// [/bd:devicestore]
 
 /**
  * Customer portal.
@@ -20,7 +24,8 @@ import { SignInScreen } from '@/components/SignInScreen'
  * Keychain / Keystore (`expo-secure-store`).
  */
 export default function AccountScreen() {
-  const [session, setSession] = useState<{ email?: string | null } | null | undefined>(undefined)
+  const router = useRouter()
+  const [session, setSession] = useState<{ email?: string | null; userId: string } | null | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
 
   async function refresh() {
@@ -33,7 +38,7 @@ export default function AccountScreen() {
 
     try {
       const me = await bd.auth.me({ sessionToken: token })
-      setSession(me ? { email: me.user.email } : null)
+      setSession(me ? { email: me.user.email, userId: me.user.id } : null)
       // A token the server rejected is dead weight — drop it so the next
       // launch doesn't pay for another round trip to learn the same thing.
       if (!me) await clearSessionToken()
@@ -47,8 +52,31 @@ export default function AccountScreen() {
   }, [])
 
   async function handleSignOut() {
+    // [bd:devicestore]
+    // What this customer kept on the device goes with them.
+    if (session?.userId) await getDeviceStore()?.forget(session.userId)
+    // [/bd:devicestore]
     await clearSessionToken()
     setSession(null)
+  }
+
+  async function signOut() {
+    // [bd:devicestore]
+    // Todos added offline and not sent yet: signing out would drop them.
+    const unsent = session?.userId ? ((await getDeviceStore()?.unsentCount(session.userId)) ?? 0) : 0
+    if (unsent > 0) {
+      Alert.alert(
+        "Some of your changes haven't been sent yet",
+        "They're saved on this device until you're back online. Signing out removes them.",
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Sign out and discard them', style: 'destructive', onPress: () => void handleSignOut() },
+        ],
+      )
+      return
+    }
+    // [/bd:devicestore]
+    await handleSignOut()
   }
 
   function confirmDelete() {
@@ -91,7 +119,7 @@ export default function AccountScreen() {
         tagline="Sign in to see your jobs, quotes and invoices."
         onSignedIn={async (signedIn) => {
           if (signedIn.sessionToken) await setSessionToken(signedIn.sessionToken)
-          setSession({ email: signedIn.user.email })
+          setSession({ email: signedIn.user.email, userId: signedIn.user.id })
         }}
       />
     )
@@ -100,7 +128,9 @@ export default function AccountScreen() {
   return (
     <View style={styles.screen}>
       <Text>Signed in as {session.email ?? 'a customer'}.</Text>
-      <Button title="Sign out" onPress={handleSignOut} />
+      {/* Your custom database: the todos this customer added. */}
+      <Button title="My todos" onPress={() => router.push('/todos')} />
+      <Button title="Sign out" onPress={() => void signOut()} />
       {/* Google Play and the App Store require it in the app, not on a website. */}
       <Button title="Delete account" color="#b42318" disabled={deleting} onPress={confirmDelete} />
       <Text style={styles.note}>

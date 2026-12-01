@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
+    // [bd:devicestore]
+    alias(libs.plugins.ksp)
+    // [/bd:devicestore]
 }
 
 android {
@@ -80,6 +83,12 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // [bd:devicestore]
+    // The device store: Room keeps the customer's records and queued submissions on the phone.
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    // [/bd:devicestore]
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- [bd:devicestore] -->
+    <!-- The device store sends queued submissions as soon as there's a network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- [/bd:devicestore] -->
 
     <application
         android:allowBackup="true"

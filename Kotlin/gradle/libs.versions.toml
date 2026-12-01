@@ -11,6 +11,11 @@ lifecycle = "2.8.7"
 coil = "3.0.4"
 robolectric = "4.16.1"
 junit = "4.13.2"
+# [bd:devicestore]
+# The device store (Room) and the annotation processor that writes its code.
+room = "2.6.1"
+ksp = "2.0.21-1.0.28"
+# [/bd:devicestore]
 
 [libraries]
 # Ktor rather than Retrofit/OkHttp: it keeps the :bd module free of any
@@ -45,6 +50,12 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
+# [bd:devicestore]
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+# [/bd:devicestore]
+
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
@@ -52,3 +63,6 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+# [bd:devicestore]
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+# [/bd:devicestore]

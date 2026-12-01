@@ -36,6 +36,9 @@ import app.bd.tenantSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+// [bd:devicestore]
+import kotlinx.coroutines.flow.flowOf
+// [/bd:devicestore]
 import kotlinx.coroutines.launch
 
 sealed interface AccountState {
@@ -57,6 +60,10 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
     private val _token = MutableStateFlow<String?>(null)
     val token: StateFlow<String?> = _token.asStateFlow()
 
+    /** Their user id: what they keep on this device (their todos) is filed under it. */
+    private val _userId = MutableStateFlow<String?>(null)
+    val userId: StateFlow<String?> = _userId.asStateFlow()
+
     init {
         viewModelScope.launch { restore() }
     }
@@ -74,19 +81,23 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                 store.clear()
                 AccountState.SignedOut
             } else {
-                store.saveName(session.user.displayName)
+                store.saveName(session.user.displayName, session.user.id)
                 _token.value = token
+                _userId.value = session.user.id
                 AccountState.SignedIn(session.user.displayName)
             }
         } catch (_: BdException) {
+            // Offline: keep them signed in with what this device remembers.
             _token.value = token
+            _userId.value = store.userId
             AccountState.SignedIn(store.name)
         }
     }
 
     fun adopt(session: BdSignInSession) {
-        store.save(session.sessionToken, session.displayName)
+        store.save(session.sessionToken, session.displayName, session.userId)
         _token.value = session.sessionToken
+        _userId.value = session.userId
         _state.value = AccountState.SignedIn(session.displayName)
     }
 
@@ -94,6 +105,7 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         store.clear()
         _token.value = null
+        _userId.value = null
         _state.value = AccountState.SignedOut
     }
 
@@ -147,6 +159,28 @@ fun AccountScreen(modifier: Modifier = Modifier, model: AccountViewModel = viewM
     val deleteError by model.deleteError.collectAsState()
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
     val backend = remember { BdApp.signInBackend() }
+    val app = LocalApp.current
+    // [bd:devicestore]
+    // Todos added offline and not sent yet: signing out would drop them.
+    val owner = app.userId
+    val unsentFlow = remember(owner) { owner?.let { app.deviceStore?.unsentCount(it) } ?: flowOf(0) }
+    val unsent by unsentFlow.collectAsState(0)
+    var confirmingSignOut by rememberSaveable { mutableStateOf(false) }
+    if (confirmingSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmingSignOut = false },
+            title = { Text("Some of your changes haven't been sent yet") },
+            text = { Text("They're saved on this device until you're back online. Signing out removes them.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingSignOut = false
+                    model.signOut()
+                }) { Text("Sign out and discard them", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmingSignOut = false }) { Text("Cancel") } },
+        )
+    }
+    // [/bd:devicestore]
 
     if (confirmingDelete) {
         AlertDialog(
@@ -185,7 +219,17 @@ fun AccountScreen(modifier: Modifier = Modifier, model: AccountViewModel = viewM
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text("Signed in as ${(state as AccountState.SignedIn).name}", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = model::signOut) { Text("Sign out") }
+            // Your custom database: the todos this customer added.
+            OutlinedButton(onClick = { app.open(Route.Todos) }) { Text("My todos") }
+            OutlinedButton(onClick = {
+                // [bd:devicestore]
+                if (unsent > 0) {
+                    confirmingSignOut = true
+                    return@OutlinedButton
+                }
+                // [/bd:devicestore]
+                model.signOut()
+            }) { Text("Sign out") }
             // Google Play and the App Store require it in the app, not on a website.
             TextButton(onClick = { confirmingDelete = true }, enabled = !deleting) {
                 Text("Delete account", color = MaterialTheme.colorScheme.error)

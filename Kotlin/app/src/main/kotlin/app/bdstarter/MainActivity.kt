@@ -40,6 +40,16 @@ class MainActivity : ComponentActivity() {
                     val account: AccountViewModel = viewModel()
                     val token by account.token.collectAsState()
                     LaunchedEffect(token) { starter.state.sessionToken = token }
+                    val userId by account.userId.collectAsState()
+                    LaunchedEffect(userId) {
+                        // [bd:devicestore]
+                        // Signing out (or in as someone else) forgets what the last
+                        // customer kept on this device.
+                        val previous = starter.state.userId
+                        if (previous != null && previous != userId) starter.state.deviceStore?.forget(previous)
+                        // [/bd:devicestore]
+                        starter.state.userId = userId
+                    }
                     StarterApp(starter.state) { modifier -> AccountScreen(modifier, account) }
                 }
             }

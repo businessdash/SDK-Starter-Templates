@@ -34,11 +34,18 @@ public class DataModelResource internal constructor(
     private fun path(suffix: String): String =
         "sites/${siteId.encodeURLPathPart()}/data-model/$suffix"
 
-    /** One page of records from a collection. */
+    /**
+     * One page of records from a collection.
+     *
+     * Row-level security: pass the signed-in customer's [sessionToken] and the
+     * table's `rlsPolicies` decide which rows they get (in the starter, only
+     * the todos they added). Tables marked `authenticated` need it.
+     */
     public suspend fun records(
         objectName: String,
         cursor: String? = null,
         limit: Int? = null,
+        sessionToken: String? = null,
     ): JsonElement = client.get(
         path("records"),
         mapOf(
@@ -46,6 +53,7 @@ public class DataModelResource internal constructor(
             "cursor" to cursor,
             "limit" to limit?.toString(),
         ),
+        headers = sessionToken?.let { mapOf("X-BD-Session-Token" to it) } ?: emptyMap(),
     )
 
     /**
@@ -55,11 +63,15 @@ public class DataModelResource internal constructor(
      * growing is a way to hang a phone on a background refresh; if you hit the
      * cap you want explicit paging, not a bigger number here.
      */
-    public suspend fun allRecords(objectName: String, pageLimit: Int = 50): List<JsonElement> {
+    public suspend fun allRecords(
+        objectName: String,
+        pageLimit: Int = 50,
+        sessionToken: String? = null,
+    ): List<JsonElement> {
         val all = mutableListOf<JsonElement>()
         var cursor: String? = null
         repeat(pageLimit) {
-            val page = records(objectName, cursor)
+            val page = records(objectName, cursor, sessionToken = sessionToken)
             val obj = page as? JsonObject ?: return all
             (obj["records"] as? JsonArray)?.let(all::addAll)
             cursor = (obj["nextCursor"] as? JsonPrimitive)?.contentOrNull

@@ -616,14 +616,20 @@ public struct FormSubmitInput: Encodable, Sendable {
 
 public struct FormSubmitResult: Decodable, Sendable {
     public let ok: Bool?
+    /// What BD's form route answers with on success.
+    public let success: Bool?
     public let reason: String?
+    public let submissionId: String?
+    /// True when BD returned an earlier submission with the same
+    /// idempotency key instead of storing this one again.
+    public let replayed: Bool?
 
-    public var succeeded: Bool { ok ?? false }
+    public var succeeded: Bool { ok ?? success ?? false }
 }
 
 // MARK: - Custom database
 
-public struct DataModelRecord: Decodable, Sendable, Identifiable {
+public struct DataModelRecord: Codable, Sendable, Identifiable {
     public let id: String
     public let fields: [String: JSONValue]
 

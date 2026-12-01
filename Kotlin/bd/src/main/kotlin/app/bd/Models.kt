@@ -433,8 +433,15 @@ public data class FormSubmitInput(
 @Serializable
 public data class FormSubmitResult(
     val ok: Boolean = false,
+    /** What BD's form route answers with on success. */
+    val success: Boolean = false,
     val reason: String? = null,
-)
+    val submissionId: String? = null,
+    /** True when BD returned an earlier submission with the same idempotency key. */
+    val replayed: Boolean = false,
+) {
+    val succeeded: Boolean get() = ok || success
+}
 
 @Serializable
 public data class ChatMessage(

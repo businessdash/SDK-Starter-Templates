@@ -24,6 +24,9 @@ struct AccountView: View {
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var deleteError: String?
+    // [bd:devicestore]
+    @State private var confirmingSignOut = false
+    // [/bd:devicestore]
 
     var body: some View {
         Group {
@@ -80,7 +83,35 @@ struct AccountView: View {
             Section {
                 LabeledContent("Signed in as", value: bd.session?.user.displayName ?? "")
                 Button("Sign out", role: .destructive) {
+                    // [bd:devicestore]
+                    if bd.unsentCount > 0 {
+                        confirmingSignOut = true
+                        return
+                    }
+                    // [/bd:devicestore]
                     Task { await bd.signOut() }
+                }
+                // [bd:devicestore]
+                .confirmationDialog(
+                    "Some of your changes haven't been sent yet",
+                    isPresented: $confirmingSignOut,
+                    titleVisibility: .visible
+                ) {
+                    Button("Sign out and discard them", role: .destructive) {
+                        Task { await bd.signOut() }
+                    }
+                } message: {
+                    Text("They're saved on this device until you're back online. Signing out removes them.")
+                }
+                // [/bd:devicestore]
+            }
+
+            // Your custom database: the todos this customer added.
+            Section {
+                NavigationLink {
+                    TodosView()
+                } label: {
+                    Label("My todos", systemImage: "checklist")
                 }
             }
 
