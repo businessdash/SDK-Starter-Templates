@@ -823,6 +823,13 @@ struct ConsentEndpoints: Sendable {
     func record(body: JSONValue = .object([:])) async throws -> JSONValue {
         try await api.send(.POST, "consent", body: body, headers: [.visitorKey])
     }
+
+    /// Record a page view as marketing visitor activity.
+    ///
+    /// `POST activity/page`
+    func trackPage(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "activity/page", body: body, headers: [.visitorKey])
+    }
 }
 
 extension BdAPI {
@@ -1133,7 +1140,7 @@ struct ChatbotEndpoints: Sendable {
     ///
     /// `POST forms/{slug}`
     func submitForm(slug: String, body: JSONValue = .object([:])) async throws -> JSONValue {
-        try await api.send(.POST, "forms/\(BdAPI.segment(slug))", body: body, headers: [.session])
+        try await api.send(.POST, "forms/\(BdAPI.segment(slug))", body: body, headers: [])
     }
 
     /// The records a Live form's `collection_select` field offers, from one of

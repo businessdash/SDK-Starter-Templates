@@ -589,6 +589,12 @@ class ConsentEndpoints {
   /// `POST consent`
   Future<Map<String, dynamic>> record({Object? body}) =>
       _api._send('POST', 'consent', body: body ?? const <String, Object?>{}, headers: const [_H.visitorKey]);
+
+  /// Record a page view as marketing visitor activity.
+  ///
+  /// `POST activity/page`
+  Future<Map<String, dynamic>> trackPage({Object? body}) =>
+      _api._send('POST', 'activity/page', body: body ?? const <String, Object?>{}, headers: const [_H.visitorKey]);
 }
 
 /// `quizzes` in the JS SDK.
@@ -737,7 +743,7 @@ class ChatbotEndpoints {
   ///
   /// `POST forms/{slug}`
   Future<Map<String, dynamic>> submitForm(String slug, {Object? body}) =>
-      _api._send('POST', 'forms/${_segment(slug)}', body: body ?? const <String, Object?>{}, headers: const [_H.session]);
+      _api._send('POST', 'forms/${_segment(slug)}', body: body ?? const <String, Object?>{});
 
   /// The records a Live form's `collection_select` field offers, from one of
   /// the org's custom collections.

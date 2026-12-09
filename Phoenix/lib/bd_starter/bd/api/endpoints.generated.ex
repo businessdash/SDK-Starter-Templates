@@ -1420,6 +1420,21 @@ defmodule BdStarter.Bd.Api.Consent do
       headers: [:visitor_key]
     )
   end
+
+  @doc """
+  Record a page view as marketing visitor activity.
+
+  `POST activity/page`
+  """
+  def track_page(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "activity/page",
+      body: body,
+      headers: [:visitor_key]
+    )
+  end
 end
 
 defmodule BdStarter.Bd.Api.Quizzes do
@@ -1961,7 +1976,7 @@ defmodule BdStarter.Bd.Api.Chatbot do
       :post,
       "forms/#{Api.segment(slug)}",
       body: body,
-      headers: [:session]
+      headers: []
     )
   end
 

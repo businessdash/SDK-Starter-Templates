@@ -35,4 +35,17 @@ final class Consent
     {
         return $this->api->send('POST', 'consent', body: $body, headers: ['visitorKey']);
     }
+
+    /**
+     * Record a page view as marketing visitor activity.
+     *
+     * `POST activity/page`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function trackPage(array $body = []): array
+    {
+        return $this->api->send('POST', 'activity/page', body: $body, headers: ['visitorKey']);
+    }
 }

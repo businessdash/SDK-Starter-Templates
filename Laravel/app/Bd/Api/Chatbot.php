@@ -106,7 +106,7 @@ final class Chatbot
      */
     public function submitForm(string $slug, array $body = []): array
     {
-        return $this->api->send('POST', 'forms/'.rawurlencode($slug), body: $body, headers: ['session']);
+        return $this->api->send('POST', 'forms/'.rawurlencode($slug), body: $body);
     }
 
     /**

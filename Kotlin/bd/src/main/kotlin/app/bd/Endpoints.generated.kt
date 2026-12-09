@@ -630,6 +630,14 @@ public class ConsentEndpoints internal constructor(private val api: BdApi) {
      */
     public suspend fun record(body: JsonObject = JsonObject(emptyMap())): JsonElement =
         api.send(HttpMethod.Post, "consent", body = body, headers = listOf(BdApiHeader.VisitorKey))
+
+    /**
+     * Record a page view as marketing visitor activity.
+     *
+     * `POST activity/page`
+     */
+    public suspend fun trackPage(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "activity/page", body = body, headers = listOf(BdApiHeader.VisitorKey))
 }
 
 /** `quizzes` in the JS SDK. */
@@ -810,7 +818,7 @@ public class ChatbotEndpoints internal constructor(private val api: BdApi) {
      * `POST forms/{slug}`
      */
     public suspend fun submitForm(slug: String, body: JsonObject = JsonObject(emptyMap())): JsonElement =
-        api.send(HttpMethod.Post, "forms/${api.segment(slug)}", body = body, headers = listOf(BdApiHeader.Session))
+        api.send(HttpMethod.Post, "forms/${api.segment(slug)}", body = body, headers = listOf())
 
     /**
      * The records a Live form's `collection_select` field offers, from one of
