@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.99
+
+Tracks `@businessdash/sdk` 0.9.99.
+
 ## 0.9.98
 
 Tracks `@businessdash/sdk` 0.9.98.
