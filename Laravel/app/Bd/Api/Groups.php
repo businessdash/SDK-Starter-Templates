@@ -168,6 +168,11 @@ trait Groups
         return new Donations($this);
     }
 
+    public function voice(): Voice
+    {
+        return new Voice($this);
+    }
+
     public function partner(): Partner
     {
         return new Partner($this);

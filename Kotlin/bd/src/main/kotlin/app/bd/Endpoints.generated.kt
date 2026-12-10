@@ -797,6 +797,35 @@ public class DonationsEndpoints internal constructor(private val api: BdApi) {
         api.send(HttpMethod.Post, "donations/checkout", body = body, headers = listOf())
 }
 
+/** `voice` in the JS SDK. */
+public val BdApi.voice: VoiceEndpoints get() = VoiceEndpoints(this)
+
+public class VoiceEndpoints internal constructor(private val api: BdApi) {
+    /**
+     * Whether voice is available, the voices on offer, and this month's use.
+     *
+     * `GET voice`
+     */
+    public suspend fun status(): JsonElement =
+        api.send(HttpMethod.Get, "voice", headers = listOf())
+
+    /**
+     * Turn text into speech (MP3).
+     *
+     * `POST voice/speech`
+     */
+    public suspend fun speak(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "voice/speech", body = body, headers = listOf())
+
+    /**
+     * Turn a recording into text.
+     *
+     * `POST voice/transcriptions`
+     */
+    public suspend fun transcribe(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "voice/transcriptions", body = body, headers = listOf())
+}
+
 /** `chatbot` in the JS SDK. */
 public val BdApi.chatbot: ChatbotEndpoints get() = ChatbotEndpoints(this)
 

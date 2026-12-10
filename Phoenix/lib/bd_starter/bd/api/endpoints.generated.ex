@@ -1702,6 +1702,72 @@ defmodule BdStarter.Bd.Api.Donations do
   end
 end
 
+defmodule BdStarter.Bd.Api.Voice do
+  @moduledoc "`voice` in the JS SDK."
+
+  alias BdStarter.Bd.Api
+
+  @doc """
+  Whether voice is available, the voices on offer, and this month's use.
+
+  `GET voice`
+  """
+  def status(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "voice",
+      headers: []
+    )
+  end
+
+  @doc """
+  Who used voice in a month: staff totals, end-user totals, and a row per person
+  with what they used and what it cost at the org's rates.
+
+  `GET voice/usage`
+  """
+  def usage(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "voice/usage",
+      query: query,
+      headers: []
+    )
+  end
+
+  @doc """
+  Turn text into speech (MP3).
+
+  `POST voice/speech`
+  """
+  def speak(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "voice/speech",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
+  Turn a recording into text.
+
+  `POST voice/transcriptions`
+  """
+  def transcribe(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "voice/transcriptions",
+      body: body,
+      headers: []
+    )
+  end
+end
+
 defmodule BdStarter.Bd.Api.Partner do
   @moduledoc "`partner` in the JS SDK."
 

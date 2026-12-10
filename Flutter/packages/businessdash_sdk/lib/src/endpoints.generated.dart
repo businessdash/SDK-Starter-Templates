@@ -55,6 +55,8 @@ extension BdApiEndpoints on BdApi {
   RestaurantEndpoints get restaurant => RestaurantEndpoints._(this);
   /// `donations` in the JS SDK.
   DonationsEndpoints get donations => DonationsEndpoints._(this);
+  /// `voice` in the JS SDK.
+  VoiceEndpoints get voice => VoiceEndpoints._(this);
   /// `chatbot` in the JS SDK.
   ChatbotEndpoints get chatbot => ChatbotEndpoints._(this);
   /// `customerPortal` in the JS SDK.
@@ -729,6 +731,31 @@ class DonationsEndpoints {
   /// `POST donations/checkout`
   Future<Map<String, dynamic>> startCheckout({Object? body}) =>
       _api._send('POST', 'donations/checkout', body: body ?? const <String, Object?>{});
+}
+
+/// `voice` in the JS SDK.
+class VoiceEndpoints {
+  const VoiceEndpoints._(this._api);
+
+  final BdApi _api;
+
+  /// Whether voice is available, the voices on offer, and this month's use.
+  ///
+  /// `GET voice`
+  Future<Map<String, dynamic>> status() =>
+      _api._send('GET', 'voice');
+
+  /// Turn text into speech (MP3).
+  ///
+  /// `POST voice/speech`
+  Future<Map<String, dynamic>> speak({Object? body}) =>
+      _api._send('POST', 'voice/speech', body: body ?? const <String, Object?>{});
+
+  /// Turn a recording into text.
+  ///
+  /// `POST voice/transcriptions`
+  Future<Map<String, dynamic>> transcribe({Object? body}) =>
+      _api._send('POST', 'voice/transcriptions', body: body ?? const <String, Object?>{});
 }
 
 /// `chatbot` in the JS SDK.

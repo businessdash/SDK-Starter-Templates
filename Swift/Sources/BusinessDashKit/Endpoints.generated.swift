@@ -806,6 +806,36 @@ public struct DonationsEndpoints: Sendable {
 }
 
 extension BdAPI {
+    /// `voice` in the JS SDK.
+    public var voice: VoiceEndpoints { VoiceEndpoints(api: self) }
+}
+
+public struct VoiceEndpoints: Sendable {
+    let api: BdAPI
+
+    /// Whether voice is available, the voices on offer, and this month's use.
+    ///
+    /// `GET voice`
+    public func status() async throws -> JSONValue {
+        try await api.send("GET", "voice", headers: [])
+    }
+
+    /// Turn text into speech (MP3).
+    ///
+    /// `POST voice/speech`
+    public func speak(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "voice/speech", body: body, headers: [])
+    }
+
+    /// Turn a recording into text.
+    ///
+    /// `POST voice/transcriptions`
+    public func transcribe(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "voice/transcriptions", body: body, headers: [])
+    }
+}
+
+extension BdAPI {
     /// `chatbot` in the JS SDK.
     public var chatbot: ChatbotEndpoints { ChatbotEndpoints(api: self) }
 }

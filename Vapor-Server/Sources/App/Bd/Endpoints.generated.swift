@@ -989,6 +989,44 @@ struct DonationsEndpoints: Sendable {
 }
 
 extension BdAPI {
+    /// `voice` in the JS SDK.
+    var voice: VoiceEndpoints { VoiceEndpoints(api: self) }
+}
+
+struct VoiceEndpoints: Sendable {
+    let api: BdAPI
+
+    /// Whether voice is available, the voices on offer, and this month's use.
+    ///
+    /// `GET voice`
+    func status() async throws -> JSONValue {
+        try await api.send(.GET, "voice", headers: [])
+    }
+
+    /// Who used voice in a month: staff totals, end-user totals, and a row per
+    /// person with what they used and what it cost at the org's rates.
+    ///
+    /// `GET voice/usage`
+    func usage(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send(.GET, "voice/usage", query: query, headers: [])
+    }
+
+    /// Turn text into speech (MP3).
+    ///
+    /// `POST voice/speech`
+    func speak(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "voice/speech", body: body, headers: [])
+    }
+
+    /// Turn a recording into text.
+    ///
+    /// `POST voice/transcriptions`
+    func transcribe(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "voice/transcriptions", body: body, headers: [])
+    }
+}
+
+extension BdAPI {
     /// `partner` in the JS SDK.
     var partner: PartnerEndpoints { PartnerEndpoints(api: self) }
 }
