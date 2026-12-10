@@ -975,6 +975,40 @@ defmodule BdStarter.Bd.Api.Subscriptions do
   end
 
   @doc """
+  Every plan that's for sale, in the org's order, with all its ways to pay:
+  `prices` (monthly, annual, one-time lifetime...), the bonus months a price
+  comes with, a promotion applied with no code, th...
+
+  `GET subscriptions`
+  """
+  def list_plans(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "subscriptions",
+      query: [include: "prices"],
+      headers: []
+    )
+  end
+
+  @doc """
+  One plan that's for sale, with every way to pay (see `listPlans`).
+
+  `GET subscriptions/{id}`
+  """
+  def get_plan(%Api{} = api, id) do
+    Api.request(
+      api,
+      :get,
+      "subscriptions/#{Api.segment(id)}",
+      query: [include: "prices"],
+      headers: []
+    )
+  end
+
+  @doc """
+  Send a signed-in customer to pay for a plan.
+
   `POST subscriptions/{id}/checkout`
   """
   def start_checkout(%Api{} = api, id, body \\ %{}) do
@@ -984,6 +1018,26 @@ defmodule BdStarter.Bd.Api.Subscriptions do
       "subscriptions/#{Api.segment(id)}/checkout",
       body: body,
       headers: [:session]
+    )
+  end
+end
+
+defmodule BdStarter.Bd.Api.Uploads do
+  @moduledoc "`uploads` in the JS SDK."
+
+  alias BdStarter.Bd.Api
+
+  @doc """
+  The business's upload rules.
+
+  `GET uploads/policy`
+  """
+  def policy(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "uploads/policy",
+      headers: []
     )
   end
 end
@@ -1025,6 +1079,10 @@ defmodule BdStarter.Bd.Api.Coupons do
   end
 
   @doc """
+  Pass `{ subscriptionId, priceId }` to check the code for a subscription plan:
+  only coupons made for plans pass, and a valid answer carries `description`
+  ("50% off for 3 months, then $20.00/month") ...
+
   `POST coupons/validate`
   """
   def validate(%Api{} = api, body \\ %{}) do
@@ -2630,16 +2688,33 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
   end
 
   @doc """
+  `getSubscription`, with every way to pay on each offering: its prices, bonuses
+  and promotion (see `subscriptions.listPlans`), and plans sold only as a
+  one-time price included.
+
+  `GET customer-portal/subscription`
+  """
+  def get_subscription_with_prices(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/subscription",
+      query: [include: "prices"],
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
   Cancel the subscription at the end of the paid period.
 
   `POST customer-portal/subscription/cancel`
   """
-  def cancel_subscription(%Api{} = api, body \\ %{}) do
+  def cancel_subscription(%Api{} = api) do
     Api.request(
       api,
       :post,
       "customer-portal/subscription/cancel",
-      body: body,
+      body: %{"resume" => false},
       headers: [:session, :portal_org]
     )
   end
@@ -2649,12 +2724,12 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
 
   `POST customer-portal/subscription/cancel`
   """
-  def resume_subscription(%Api{} = api, body \\ %{}) do
+  def resume_subscription(%Api{} = api) do
     Api.request(
       api,
       :post,
       "customer-portal/subscription/cancel",
-      body: body,
+      body: %{"resume" => true},
       headers: [:session, :portal_org]
     )
   end

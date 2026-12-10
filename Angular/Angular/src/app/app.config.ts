@@ -10,6 +10,7 @@ import { isPlatformBrowser } from "@angular/common";
 import {
 	provideClientHydration,
 	withEventReplay,
+	withNoIncrementalHydration,
 } from "@angular/platform-browser";
 
 import { routes } from "./app.routes";
@@ -42,7 +43,7 @@ export const appConfig: ApplicationConfig = {
 	providers: [
 		provideBrowserGlobalErrorListeners(),
 		provideRouter(routes),
-		provideClientHydration(withEventReplay()),
+		provideClientHydration(withEventReplay(), withNoIncrementalHydration()),
 		provideAppInitializer(initAnalytics),
 	],
 };

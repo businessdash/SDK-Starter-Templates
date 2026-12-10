@@ -453,29 +453,38 @@ final class CustomerPortal
     }
 
     /**
+     * `getSubscription`, with every way to pay on each offering: its prices,
+     * bonuses and promotion (see `subscriptions.listPlans`), and plans sold
+     * only as a one-time price included.
+     *
+     * `GET customer-portal/subscription`
+     * @return array<mixed>
+     */
+    public function getSubscriptionWithPrices(): array
+    {
+        return $this->api->send('GET', 'customer-portal/subscription', query: ['include' => 'prices'], headers: ['session', 'portalOrg']);
+    }
+
+    /**
      * Cancel the subscription at the end of the paid period.
      *
      * `POST customer-portal/subscription/cancel`
-     *
-     * @param  array<string, mixed>  $body
      * @return array<mixed>
      */
-    public function cancelSubscription(array $body = []): array
+    public function cancelSubscription(): array
     {
-        return $this->api->send('POST', 'customer-portal/subscription/cancel', body: $body, headers: ['session', 'portalOrg']);
+        return $this->api->send('POST', 'customer-portal/subscription/cancel', body: ['resume' => false], headers: ['session', 'portalOrg']);
     }
 
     /**
      * Clear a pending cancellation.
      *
      * `POST customer-portal/subscription/cancel`
-     *
-     * @param  array<string, mixed>  $body
      * @return array<mixed>
      */
-    public function resumeSubscription(array $body = []): array
+    public function resumeSubscription(): array
     {
-        return $this->api->send('POST', 'customer-portal/subscription/cancel', body: $body, headers: ['session', 'portalOrg']);
+        return $this->api->send('POST', 'customer-portal/subscription/cancel', body: ['resume' => true], headers: ['session', 'portalOrg']);
     }
 
     /**

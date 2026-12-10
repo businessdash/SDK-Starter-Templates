@@ -39,6 +39,10 @@ final class Coupons
     }
 
     /**
+     * Pass `{ subscriptionId, priceId }` to check the code for a subscription
+     * plan: only coupons made for plans pass, and a valid answer carries
+     * `description` ("50% off for 3 months, then $20.00/month") ...
+     *
      * `POST coupons/validate`
      *
      * @param  array<string, mixed>  $body

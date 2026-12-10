@@ -562,9 +562,43 @@ struct SubscriptionsEndpoints: Sendable {
         try await api.send(.GET, "subscriptions/\(BdAPI.segment(id))", headers: [])
     }
 
+    /// Every plan that's for sale, in the org's order, with all its ways to
+    /// pay: `prices` (monthly, annual, one-time lifetime...), the bonus months
+    /// a price comes with, a promotion applied with no code, th...
+    ///
+    /// `GET subscriptions`
+    func listPlans() async throws -> JSONValue {
+        try await api.send(.GET, "subscriptions", query: ["include": "prices"], headers: [])
+    }
+
+    /// One plan that's for sale, with every way to pay (see `listPlans`).
+    ///
+    /// `GET subscriptions/{id}`
+    func getPlan(id: String) async throws -> JSONValue {
+        try await api.send(.GET, "subscriptions/\(BdAPI.segment(id))", query: ["include": "prices"], headers: [])
+    }
+
+    /// Send a signed-in customer to pay for a plan.
+    ///
     /// `POST subscriptions/{id}/checkout`
     func startCheckout(id: String, body: JSONValue = .object([:])) async throws -> JSONValue {
         try await api.send(.POST, "subscriptions/\(BdAPI.segment(id))/checkout", body: body, headers: [.session])
+    }
+}
+
+extension BdAPI {
+    /// `uploads` in the JS SDK.
+    var uploads: UploadsEndpoints { UploadsEndpoints(api: self) }
+}
+
+struct UploadsEndpoints: Sendable {
+    let api: BdAPI
+
+    /// The business's upload rules.
+    ///
+    /// `GET uploads/policy`
+    func policy() async throws -> JSONValue {
+        try await api.send(.GET, "uploads/policy", headers: [])
     }
 }
 
@@ -592,6 +626,10 @@ struct CouponsEndpoints: Sendable {
         try await api.send(.GET, "coupons", headers: [])
     }
 
+    /// Pass `{ subscriptionId, priceId }` to check the code for a subscription
+    /// plan: only coupons made for plans pass, and a valid answer carries
+    /// `description` ("50% off for 3 months, then $20.00/month") ...
+    ///
     /// `POST coupons/validate`
     func validate(body: JSONValue = .object([:])) async throws -> JSONValue {
         try await api.send(.POST, "coupons/validate", body: body, headers: [])
@@ -1466,18 +1504,27 @@ struct CustomerPortalEndpoints: Sendable {
         try await api.send(.GET, "customer-portal/subscription", headers: [.session, .portalOrg])
     }
 
+    /// `getSubscription`, with every way to pay on each offering: its prices,
+    /// bonuses and promotion (see `subscriptions.listPlans`), and plans sold
+    /// only as a one-time price included.
+    ///
+    /// `GET customer-portal/subscription`
+    func getSubscriptionWithPrices() async throws -> JSONValue {
+        try await api.send(.GET, "customer-portal/subscription", query: ["include": "prices"], headers: [.session, .portalOrg])
+    }
+
     /// Cancel the subscription at the end of the paid period.
     ///
     /// `POST customer-portal/subscription/cancel`
-    func cancelSubscription(body: JSONValue = .object([:])) async throws -> JSONValue {
-        try await api.send(.POST, "customer-portal/subscription/cancel", body: body, headers: [.session, .portalOrg])
+    func cancelSubscription() async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/subscription/cancel", body: .object(["resume": .bool(false)]), headers: [.session, .portalOrg])
     }
 
     /// Clear a pending cancellation.
     ///
     /// `POST customer-portal/subscription/cancel`
-    func resumeSubscription(body: JSONValue = .object([:])) async throws -> JSONValue {
-        try await api.send(.POST, "customer-portal/subscription/cancel", body: body, headers: [.session, .portalOrg])
+    func resumeSubscription() async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/subscription/cancel", body: .object(["resume": .bool(true)]), headers: [.session, .portalOrg])
     }
 
     /// The content this subscription entitles them to — the answer to "what am

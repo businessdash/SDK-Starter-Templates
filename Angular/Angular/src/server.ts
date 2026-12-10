@@ -13,7 +13,12 @@ import { buildHomeJsonLd } from './server/bd-seo';
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
-const angularApp = new AngularNodeAppEngine();
+const angularApp = new AngularNodeAppEngine({
+  // Angular 22 stops trusting these by default. Behind a proxy or a host such
+  // as Vercel the app needs them to know its own address; drop any you don't.
+  // https://angular.dev/best-practices/security#configuring-trusted-proxy-headers
+  trustProxyHeaders: ['x-forwarded-host', 'x-forwarded-proto'],
+});
 
 /**
  * BD server endpoints. ALL calls that hold the API key live behind these

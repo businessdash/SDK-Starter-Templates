@@ -54,7 +54,7 @@ pnpm build
 node dist/Angular/server/server.mjs   # honours PORT (default 4000)
 ```
 
-> **SSR host allow-list.** `angular.json → security.allowedHosts` ships empty, which makes Angular fall back to client-side rendering for unknown hosts (the JSON-LD head injection runs only on true server render). Add your dev/prod hostnames there to enable full SSR, e.g. `"allowedHosts": ["localhost", "www.your-site.com"]`.
+> **SSR host allow-list.** Angular's server answers 400 Bad Request to any host it does not know, so a deployed site needs its hostnames listed. `angular.json → security.allowedHosts` ships with `localhost`; add your domains there, or set `NG_ALLOWED_HOSTS` on the server (comma-separated, e.g. `NG_ALLOWED_HOSTS=your-site.com,www.your-site.com`).
 
 <!-- [bd:tailwind] -->
 ## Tailwind CSS

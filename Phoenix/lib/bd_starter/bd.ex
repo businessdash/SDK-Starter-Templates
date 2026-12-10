@@ -198,8 +198,9 @@ defmodule BdStarter.Bd do
     end
   end
 
+  @doc "Plans for sale, each with every way to pay (`prices`)."
   def subscription_plans do
-    cached("subscriptions", ["bd:subscriptions"], &Subscriptions.list/1, %{})
+    cached("subscriptions:plans", ["bd:subscriptions"], &Subscriptions.plans/1, %{})
     |> Map.get("items", [])
   end
 

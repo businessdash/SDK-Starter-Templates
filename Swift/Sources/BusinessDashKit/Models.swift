@@ -485,6 +485,79 @@ public struct SubscriptionPlan: Decodable, Sendable, Identifiable, Equatable {
     public let amountCents: Int?
     /// `day` | `week` | `month` | `year`.
     public let interval: String?
+    /// Plans sharing a group are tiers of one thing; a customer holds one.
+    /// Only from ``SubscriptionsResource/plans()``.
+    public let planGroup: String?
+    /// Free days before the first charge on a repeating price; newcomers only.
+    public let trialDays: Int?
+    /// Every way to pay. Only from ``SubscriptionsResource/plans()``.
+    public let prices: [SubscriptionPlanPrice]?
+}
+
+/// One way to pay for a plan: monthly, annual, one-time lifetime...
+public struct SubscriptionPlanPrice: Decodable, Sendable, Identifiable, Equatable {
+    /// Pass as `priceId` to ``SubscriptionsResource/startCheckout(id:input:sessionToken:)``.
+    public let id: String
+    /// "Monthly", "Annual", "Lifetime", or the business's own label.
+    public let label: String
+    /// `recurring` repeats; `one_time` is paid once and kept.
+    public let kind: String
+    /// Nil for a one-time price.
+    public let interval: String?
+    public let intervalCount: Int
+    public let amountCents: Int
+    public let currency: String
+    public let isDefault: Bool
+    /// Free months of another plan; the buyer picks one.
+    public let bonuses: [SubscriptionPlanBonus]
+    /// Applied at checkout with no code.
+    public let promotion: SubscriptionPlanPromotion?
+
+    /// "/month", "/3 months", or "" for a one-time price.
+    public var perInterval: String {
+        guard kind == "recurring", let interval else { return "" }
+        return intervalCount > 1 ? "/\(intervalCount) \(interval)s" : "/\(interval)"
+    }
+}
+
+public struct SubscriptionPlanBonus: Decodable, Sendable, Equatable {
+    /// Pass as `bonusPriceId` to checkout.
+    public let priceId: String
+    public let planId: String
+    public let planName: String
+    public let label: String
+    public let freeMonths: Int
+}
+
+public struct SubscriptionPlanPromotion: Decodable, Sendable, Equatable {
+    /// "50% off for 3 months, then $20.00/month". Show it as is.
+    public let description: String
+    public let discountCents: Int
+    public let duration: String
+    public let durationInMonths: Int?
+}
+
+/// What to buy: the price, the bonus picked, a coupon, and where to return.
+public struct PlanCheckoutInput: Encodable, Sendable {
+    public let successUrl: String
+    public let cancelUrl: String
+    public let priceId: String?
+    public let bonusPriceId: String?
+    public let couponCode: String?
+
+    public init(
+        successURL: String,
+        cancelURL: String,
+        priceId: String? = nil,
+        bonusPriceId: String? = nil,
+        couponCode: String? = nil
+    ) {
+        self.successUrl = successURL
+        self.cancelUrl = cancelURL
+        self.priceId = priceId
+        self.bonusPriceId = bonusPriceId
+        self.couponCode = couponCode
+    }
 }
 
 public struct SubscriptionListResponse: Decodable, Sendable {

@@ -31,6 +31,8 @@ extension BdApiEndpoints on BdApi {
   AddressEndpoints get address => AddressEndpoints._(this);
   /// `subscriptions` in the JS SDK.
   SubscriptionsEndpoints get subscriptions => SubscriptionsEndpoints._(this);
+  /// `uploads` in the JS SDK.
+  UploadsEndpoints get uploads => UploadsEndpoints._(this);
   /// `coupons` in the JS SDK.
   CouponsEndpoints get coupons => CouponsEndpoints._(this);
   /// `shipping` in the JS SDK.
@@ -387,9 +389,38 @@ class SubscriptionsEndpoints {
   Future<Map<String, dynamic>> get(String id) =>
       _api._send('GET', 'subscriptions/${_segment(id)}');
 
+  /// Every plan that's for sale, in the org's order, with all its ways to pay:
+  /// `prices` (monthly, annual, one-time lifetime...), the bonus months a price
+  /// comes with, a promotion applied with no code, th...
+  ///
+  /// `GET subscriptions`
+  Future<Map<String, dynamic>> listPlans() =>
+      _api._send('GET', 'subscriptions', query: const {'include': 'prices'});
+
+  /// One plan that's for sale, with every way to pay (see `listPlans`).
+  ///
+  /// `GET subscriptions/{id}`
+  Future<Map<String, dynamic>> getPlan(String id) =>
+      _api._send('GET', 'subscriptions/${_segment(id)}', query: const {'include': 'prices'});
+
+  /// Send a signed-in customer to pay for a plan.
+  ///
   /// `POST subscriptions/{id}/checkout`
   Future<Map<String, dynamic>> startCheckout(String id, {Object? body}) =>
       _api._send('POST', 'subscriptions/${_segment(id)}/checkout', body: body ?? const <String, Object?>{}, headers: const [_H.session]);
+}
+
+/// `uploads` in the JS SDK.
+class UploadsEndpoints {
+  const UploadsEndpoints._(this._api);
+
+  final BdApi _api;
+
+  /// The business's upload rules.
+  ///
+  /// `GET uploads/policy`
+  Future<Map<String, dynamic>> policy() =>
+      _api._send('GET', 'uploads/policy');
 }
 
 /// `coupons` in the JS SDK.
@@ -398,6 +429,10 @@ class CouponsEndpoints {
 
   final BdApi _api;
 
+  /// Pass `{ subscriptionId, priceId }` to check the code for a subscription
+  /// plan: only coupons made for plans pass, and a valid answer carries
+  /// `description` ("50% off for 3 months, then $20.00/month") ...
+  ///
   /// `POST coupons/validate`
   Future<Map<String, dynamic>> validate({Object? body}) =>
       _api._send('POST', 'coupons/validate', body: body ?? const <String, Object?>{});
@@ -1022,17 +1057,25 @@ class CustomerPortalEndpoints {
   Future<Map<String, dynamic>> getSubscription() =>
       _api._send('GET', 'customer-portal/subscription', headers: const [_H.session, _H.portalOrg]);
 
+  /// `getSubscription`, with every way to pay on each offering: its prices,
+  /// bonuses and promotion (see `subscriptions.listPlans`), and plans sold only
+  /// as a one-time price included.
+  ///
+  /// `GET customer-portal/subscription`
+  Future<Map<String, dynamic>> getSubscriptionWithPrices() =>
+      _api._send('GET', 'customer-portal/subscription', query: const {'include': 'prices'}, headers: const [_H.session, _H.portalOrg]);
+
   /// Cancel the subscription at the end of the paid period.
   ///
   /// `POST customer-portal/subscription/cancel`
-  Future<Map<String, dynamic>> cancelSubscription({Object? body}) =>
-      _api._send('POST', 'customer-portal/subscription/cancel', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+  Future<Map<String, dynamic>> cancelSubscription() =>
+      _api._send('POST', 'customer-portal/subscription/cancel', body: const <String, Object?>{'resume': false}, headers: const [_H.session, _H.portalOrg]);
 
   /// Clear a pending cancellation.
   ///
   /// `POST customer-portal/subscription/cancel`
-  Future<Map<String, dynamic>> resumeSubscription({Object? body}) =>
-      _api._send('POST', 'customer-portal/subscription/cancel', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+  Future<Map<String, dynamic>> resumeSubscription() =>
+      _api._send('POST', 'customer-portal/subscription/cancel', body: const <String, Object?>{'resume': true}, headers: const [_H.session, _H.portalOrg]);
 
   /// The content this subscription entitles them to — the answer to "what am I
   /// actually getting for this?", which is the question asked right before

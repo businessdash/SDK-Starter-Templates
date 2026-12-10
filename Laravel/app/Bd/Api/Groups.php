@@ -108,6 +108,11 @@ trait Groups
         return new Subscriptions($this);
     }
 
+    public function uploads(): Uploads
+    {
+        return new Uploads($this);
+    }
+
     public function coupons(): Coupons
     {
         return new Coupons($this);

@@ -1,11 +1,36 @@
 <h1>Plans</h1>
 
+<p :if={@status == "success"} class="notice">Thanks, you're subscribed.</p>
+<p :if={@status == "cancelled"} class="muted">Checkout cancelled. Nothing was charged.</p>
+
 <ul :if={@plans != []} class="grid">
   <li :for={plan <- @plans} class="card">
+    <img :if={plan["imageUrl"]} src={plan["imageUrl"]} alt="" loading="lazy" />
     <h2>{plan["name"]}</h2>
-    <p class="price">{cents(plan["amountCents"])}</p>
+    <p :if={plan["description"]}>{plan["description"]}</p>
+    <p :if={plan["trialDays"]} class="muted">
+      {plan["trialDays"]}-day free trial for new subscribers
+    </p>
     <form method="post" action={~p"/subscriptions/#{plan["id"]}/checkout"}>
       <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+      <%!-- One choice per price, and one per bonus a price comes with, so a
+           bonus can only be picked with the price that offers it. --%>
+      <%= for price <- plan["prices"] || [] do %>
+        <label class="choice">
+          <input type="radio" name="choice" value={price["id"]} checked={price["isDefault"]} />
+          {price["label"]}: {cents(price["amountCents"])}{per(price)}
+          <span :if={price["promotion"]} class="muted">
+            {price["promotion"]["description"]}
+          </span>
+        </label>
+        <label :for={bonus <- price["bonuses"] || []} class="choice">
+          <input type="radio" name="choice" value={"#{price["id"]}|#{bonus["priceId"]}"} />
+          {price["label"]} + {months(bonus["freeMonths"])} of {bonus["planName"]} free
+        </label>
+      <% end %>
+      <label>
+        Coupon code <input type="text" name="couponCode" autocomplete="off" />
+      </label>
       <button type="submit">Subscribe</button>
     </form>
   </li>

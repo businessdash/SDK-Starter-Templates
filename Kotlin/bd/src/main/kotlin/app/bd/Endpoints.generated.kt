@@ -6,6 +6,7 @@ package app.bd
 import io.ktor.http.HttpMethod
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** `site` in the JS SDK. */
 public val BdApi.site: SiteEndpoints get() = SiteEndpoints(this)
@@ -392,10 +393,43 @@ public class SubscriptionsEndpoints internal constructor(private val api: BdApi)
         api.send(HttpMethod.Get, "subscriptions/${api.segment(id)}", headers = listOf())
 
     /**
+     * Every plan that's for sale, in the org's order, with all its ways to pay:
+     * `prices` (monthly, annual, one-time lifetime...), the bonus months a
+     * price comes with, a promotion applied with no code, th...
+     *
+     * `GET subscriptions`
+     */
+    public suspend fun listPlans(): JsonElement =
+        api.send(HttpMethod.Get, "subscriptions", query = mapOf("include" to "prices"), headers = listOf())
+
+    /**
+     * One plan that's for sale, with every way to pay (see `listPlans`).
+     *
+     * `GET subscriptions/{id}`
+     */
+    public suspend fun getPlan(id: String): JsonElement =
+        api.send(HttpMethod.Get, "subscriptions/${api.segment(id)}", query = mapOf("include" to "prices"), headers = listOf())
+
+    /**
+     * Send a signed-in customer to pay for a plan.
+     *
      * `POST subscriptions/{id}/checkout`
      */
     public suspend fun startCheckout(id: String, body: JsonObject = JsonObject(emptyMap())): JsonElement =
         api.send(HttpMethod.Post, "subscriptions/${api.segment(id)}/checkout", body = body, headers = listOf(BdApiHeader.Session))
+}
+
+/** `uploads` in the JS SDK. */
+public val BdApi.uploads: UploadsEndpoints get() = UploadsEndpoints(this)
+
+public class UploadsEndpoints internal constructor(private val api: BdApi) {
+    /**
+     * The business's upload rules.
+     *
+     * `GET uploads/policy`
+     */
+    public suspend fun policy(): JsonElement =
+        api.send(HttpMethod.Get, "uploads/policy", headers = listOf())
 }
 
 /** `coupons` in the JS SDK. */
@@ -403,6 +437,10 @@ public val BdApi.coupons: CouponsEndpoints get() = CouponsEndpoints(this)
 
 public class CouponsEndpoints internal constructor(private val api: BdApi) {
     /**
+     * Pass `{ subscriptionId, priceId }` to check the code for a subscription
+     * plan: only coupons made for plans pass, and a valid answer carries
+     * `description` ("50% off for 3 months, then $20.00/month") ...
+     *
      * `POST coupons/validate`
      */
     public suspend fun validate(body: JsonObject = JsonObject(emptyMap())): JsonElement =
@@ -1184,20 +1222,30 @@ public class CustomerPortalEndpoints internal constructor(private val api: BdApi
         api.send(HttpMethod.Get, "customer-portal/subscription", headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
+     * `getSubscription`, with every way to pay on each offering: its prices,
+     * bonuses and promotion (see `subscriptions.listPlans`), and plans sold
+     * only as a one-time price included.
+     *
+     * `GET customer-portal/subscription`
+     */
+    public suspend fun getSubscriptionWithPrices(): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/subscription", query = mapOf("include" to "prices"), headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
      * Cancel the subscription at the end of the paid period.
      *
      * `POST customer-portal/subscription/cancel`
      */
-    public suspend fun cancelSubscription(body: JsonObject = JsonObject(emptyMap())): JsonElement =
-        api.send(HttpMethod.Post, "customer-portal/subscription/cancel", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+    public suspend fun cancelSubscription(): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/subscription/cancel", body = JsonObject(mapOf("resume" to JsonPrimitive(false))), headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
      * Clear a pending cancellation.
      *
      * `POST customer-portal/subscription/cancel`
      */
-    public suspend fun resumeSubscription(body: JsonObject = JsonObject(emptyMap())): JsonElement =
-        api.send(HttpMethod.Post, "customer-portal/subscription/cancel", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+    public suspend fun resumeSubscription(): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/subscription/cancel", body = JsonObject(mapOf("resume" to JsonPrimitive(true))), headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
      * The content this subscription entitles them to — the answer to "what am I

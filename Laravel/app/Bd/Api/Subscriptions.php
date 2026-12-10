@@ -31,6 +31,32 @@ final class Subscriptions
     }
 
     /**
+     * Every plan that's for sale, in the org's order, with all its ways to pay:
+     * `prices` (monthly, annual, one-time lifetime...), the bonus months a
+     * price comes with, a promotion applied with no code, th...
+     *
+     * `GET subscriptions`
+     * @return array<mixed>
+     */
+    public function listPlans(): array
+    {
+        return $this->api->send('GET', 'subscriptions', query: ['include' => 'prices']);
+    }
+
+    /**
+     * One plan that's for sale, with every way to pay (see `listPlans`).
+     *
+     * `GET subscriptions/{id}`
+     * @return array<mixed>
+     */
+    public function getPlan(string $id): array
+    {
+        return $this->api->send('GET', 'subscriptions/'.rawurlencode($id), query: ['include' => 'prices']);
+    }
+
+    /**
+     * Send a signed-in customer to pay for a plan.
+     *
      * `POST subscriptions/{id}/checkout`
      *
      * @param  array<string, mixed>  $body

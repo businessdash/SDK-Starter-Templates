@@ -237,8 +237,25 @@ public struct SubscriptionsResource: Sendable {
         try await client.get("subscriptions")
     }
 
-    public func startCheckout(id: String, urls: CheckoutURLs) async throws -> CheckoutSession {
-        try await client.post("subscriptions/\(BdClient.escape(id))/checkout", body: urls)
+    /// Every plan for sale with all its ways to pay (``SubscriptionPlan/prices``),
+    /// bonuses, promotions and free trial.
+    public func plans() async throws -> SubscriptionListResponse {
+        try await client.get("subscriptions", query: ["include": "prices"])
+    }
+
+    /// Start checkout for the signed-in customer. BusinessDash refuses one
+    /// without their session token (401 `auth_required`): a plan belongs to
+    /// a person.
+    public func startCheckout(
+        id: String,
+        input: PlanCheckoutInput,
+        sessionToken: String
+    ) async throws -> CheckoutSession {
+        try await client.post(
+            "subscriptions/\(BdClient.escape(id))/checkout",
+            body: input,
+            headers: ["X-BD-Session-Token": sessionToken]
+        )
     }
 }
 

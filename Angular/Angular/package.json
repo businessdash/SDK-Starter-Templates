@@ -17,14 +17,14 @@
   "private": true,
   "packageManager": "pnpm@9.15.3",
   "dependencies": {
-    "@angular/common": "^21.2.25",
-    "@angular/compiler": "^21.2.25",
-    "@angular/core": "^21.2.25",
-    "@angular/forms": "^21.2.25",
-    "@angular/platform-browser": "^21.2.25",
-    "@angular/platform-server": "^21.2.25",
-    "@angular/router": "^21.2.25",
-    "@angular/ssr": "^21.2.27",
+    "@angular/common": "^22.3.2",
+    "@angular/compiler": "^22.3.2",
+    "@angular/core": "^22.3.2",
+    "@angular/forms": "^22.3.2",
+    "@angular/platform-browser": "^22.3.2",
+    "@angular/platform-server": "^22.3.2",
+    "@angular/router": "^22.3.2",
+    "@angular/ssr": "^22.3.1",
     "@businessdash/sdk": "^0.9.98",
     "express": "^5.3.0",
     "rxjs": "~7.8.2",
@@ -32,9 +32,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@angular/build": "^21.2.27",
-    "@angular/cli": "^21.2.27",
-    "@angular/compiler-cli": "^21.2.25",
+    "@angular/build": "^22.3.1",
+    "@angular/cli": "^22.3.1",
+    "@angular/compiler-cli": "^22.3.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/express": "^5.0.6",
     "@types/node": "^20.19.43",
@@ -42,7 +42,7 @@
     "prettier": "^3.9.10",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
-    "typescript": "~5.9.3",
+    "typescript": "~6.0.3",
     "vitest": "^4.1.11"
   },
   "pnpm": {
@@ -52,11 +52,11 @@
       "piscina": "^5.2.0",
       "undici@>=6.0.0 <7.0.0": "^6.27.0",
       "undici@>=7.0.0 <8.0.0": "^7.28.0",
-      "vite": "^7.3.5",
       "fast-uri": ">=3.1.6",
       "qs": ">=6.16.0",
-      "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
-      "glob@>=9.0.0 <14.0.2": "^14.0.2"
+      "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+      "glob@>=9.0.0 <14.0.2": "^14.0.2",
+      "cross-spawn@>=7.0.0 <7.1.2": ">=7.1.2 <8"
     }
   }
 }
