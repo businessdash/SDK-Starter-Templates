@@ -109,7 +109,7 @@ public final class BdEnvironment {
         guard let auth, let sessionToken else { return }
         do {
             try await auth.deleteAccount(token: sessionToken)
-        } catch BdError.http(401, _, _) {
+        } catch BdError.http(401, _, _, _) {
             await signOut()
             throw BdError.http(status: 401, path: "auth/customer/delete-account", message: "Sign in again, then delete your account.")
         }

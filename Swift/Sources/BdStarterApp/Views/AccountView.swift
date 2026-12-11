@@ -165,7 +165,7 @@ struct AccountView: View {
                     defer { deleting = false }
                     do {
                         try await bd.deleteAccount()
-                    } catch BdError.http(401, _, _) {
+                    } catch BdError.http(401, _, _, _) {
                         deleteError = "Your sign-in has expired. Sign in again, then delete your account."
                     } catch {
                         deleteError = "Your account couldn't be deleted just now. Please try again in a minute."

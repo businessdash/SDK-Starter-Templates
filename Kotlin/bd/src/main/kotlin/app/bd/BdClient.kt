@@ -15,8 +15,12 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Transport for the BD Package API.
@@ -48,6 +52,13 @@ public class BdClient(
     publishableKey: String,
     public val siteId: String,
     engine: HttpClientEngine? = null,
+    /**
+     * One of the business's verified domains, e.g. `https://example.com`,
+     * sent as `Origin` on every request. The customer portal answers only
+     * requests from a verified domain, and a native app has no page to send
+     * one from. Null or empty sends none.
+     */
+    origin: String? = null,
 ) {
     init {
         // Empty means the app has no key yet; anything else must be a pk_ token.
@@ -66,6 +77,7 @@ public class BdClient(
     // inlining legal without widening the real public API.
     @PublishedApi internal val baseUrl: String = host.trimEnd('/') + "/api/package/v1"
     @PublishedApi internal val apiKey: String = publishableKey
+    @PublishedApi internal val origin: String? = origin?.takeIf { it.isNotEmpty() }
 
     @PublishedApi internal val json: Json = Json {
         // The platform adds fields between releases; refusing to decode
@@ -118,6 +130,7 @@ public class BdClient(
                 this.method = method
                 header("Authorization", "Bearer $apiKey")
                 header("Accept", "application/json")
+                origin?.let { header("Origin", it) }
                 headers.forEach { (name, value) -> header(name, value) }
 
                 // Nulls are dropped rather than sent as empty — the platform
@@ -159,8 +172,12 @@ public class BdClient(
             }
 
         if (response.status.value >= 300) {
-            val message = runCatching { json.decodeFromString<ErrorBody>(text) }.getOrNull()?.message
-            throw BdHttpException(response.status.value, path, message)
+            // Each field on its own: a body whose `error` isn't a string still
+            // gives its message. (No local function: this one is inline.)
+            val problem = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+            val message = (problem?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val code = (problem?.get("error") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            throw BdHttpException(response.status.value, path, message, code)
         }
 
         return try {
@@ -172,3 +189,16 @@ public class BdClient(
 
     public fun close(): Unit = http.close()
 }
+
+/**
+ * The access gate's body shape. Internal — callers see [BdException].
+ * `@PublishedApi` because the inline `BdClient.decode` reads it.
+ */
+@Serializable
+@PublishedApi
+internal data class AccessGateBody(
+    val available: Boolean,
+    val reason: String = "plan_required",
+    val message: String = "Unavailable.",
+    @SerialName("upgradeUrl") val upgradeUrl: String? = null,
+)

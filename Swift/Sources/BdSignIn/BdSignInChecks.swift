@@ -89,6 +89,7 @@ public struct BdSignInPalette: Equatable, Sendable {
     }
 
     /// Black or white text, whichever reads better on `color`.
+    @available(macOS 14.0, iOS 17.0, *)
     public static func foreground(on color: Color, in environment: EnvironmentValues) -> Color {
         let resolved = color.resolve(in: environment)
         let lum = 0.2126 * Double(resolved.linearRed) + 0.7152 * Double(resolved.linearGreen)

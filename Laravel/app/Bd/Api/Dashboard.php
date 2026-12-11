@@ -13,6 +13,54 @@ final class Dashboard
     public function __construct(private readonly BdApi $api) {}
 
     /**
+     * Whether this org keeps customers' files (customer lockers), and how much:
+     * the free amount, an amount per subscription offering, the largest file.
+     *
+     * `GET locker/settings`
+     * @return array<mixed>
+     */
+    public function getLockerSettings(): array
+    {
+        return $this->api->send('GET', 'locker/settings');
+    }
+
+    /**
+     * `PUT locker/settings`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function updateLockerSettings(array $body = []): array
+    {
+        return $this->api->send('PUT', 'locker/settings', body: $body);
+    }
+
+    /**
+     * What the business's own apps unlock for its customers, and which of its
+     * subscription offerings and products grant each.
+     *
+     * `GET unlocks/settings`
+     * @return array<mixed>
+     */
+    public function getUnlockSettings(): array
+    {
+        return $this->api->send('GET', 'unlocks/settings');
+    }
+
+    /**
+     * Replaces the whole list.
+     *
+     * `PUT unlocks/settings`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function updateUnlockSettings(array $body = []): array
+    {
+        return $this->api->send('PUT', 'unlocks/settings', body: $body);
+    }
+
+    /**
      * `POST dashboard/session`
      * @return array<mixed>
      */

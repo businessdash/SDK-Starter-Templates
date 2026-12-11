@@ -254,6 +254,15 @@ public class StorefrontEndpoints internal constructor(private val api: BdApi) {
      */
     public suspend fun getProductAddons(productId: String): JsonElement =
         api.send(HttpMethod.Get, "storefront/products/${api.segment(productId)}/addons", headers = listOf())
+
+    /**
+     * What the business's own apps can sell, for a paywall whose names,
+     * descriptions and prices are all the business's.
+     *
+     * `GET unlocks/catalog`
+     */
+    public suspend fun getUnlockCatalog(): JsonElement =
+        api.send(HttpMethod.Get, "unlocks/catalog", headers = listOf())
 }
 
 /** `cart` in the JS SDK. */
@@ -333,7 +342,7 @@ public class CheckoutEndpoints internal constructor(private val api: BdApi) {
      * `POST checkout/session`
      */
     public suspend fun createSession(body: JsonObject = JsonObject(emptyMap())): JsonElement =
-        api.send(HttpMethod.Post, "checkout/session", body = body, headers = listOf())
+        api.send(HttpMethod.Post, "checkout/session", body = body, headers = listOf(BdApiHeader.Session))
 
     /**
      * Convert the caller's saved BD cart (resolved via visitor token or session
@@ -1285,6 +1294,88 @@ public class CustomerPortalEndpoints internal constructor(private val api: BdApi
      */
     public suspend fun getSubscriberContent(query: Map<String, String?> = emptyMap()): JsonElement =
         api.send(HttpMethod.Get, "customer-portal/subscription/content", query = query, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * What the business's apps open for this customer (`unlocks`, by the names
+     * the business set), with what it comes from: their subscription (plan, and
+     * whether it gives access now), the products they've...
+     *
+     * `GET customer-portal/unlocks`
+     */
+    public suspend fun getUnlocks(): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/unlocks", headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
+     * answers what `getUnlocks()` does, the unlock now open and the trial in
+     * `trials`.
+     *
+     * `POST customer-portal/unlocks/trial`
+     */
+    public suspend fun startUnlockTrial(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/unlocks/trial", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * The customer's locker: what they keep and may keep (`quotaBytes` follows
+     * their subscription), and every format it keeps with where each plays
+     * today (`formats[].plays`).
+     *
+     * `GET customer-portal/locker`
+     */
+    public suspend fun getLocker(): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/locker", headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Step 1 of an upload: a URL to PUT one file to (or `alreadyStored`, when
+     * they keep this original already).
+     *
+     * `POST customer-portal/locker/uploads`
+     */
+    public suspend fun createLockerUpload(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/locker/uploads", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Step 3 of an upload, after the PUT: the server checks the bytes (their
+     * size, that they are audio of the type sent, not copy-protected) and makes
+     * the file with its tags.
+     *
+     * `POST customer-portal/locker/files`
+     */
+    public suspend fun registerLockerUpload(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/locker/files", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * The customer's files, oldest change first.
+     *
+     * `GET customer-portal/locker/files`
+     */
+    public suspend fun listLockerFiles(query: Map<String, String?> = emptyMap()): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/locker/files", query = query, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Changes a file's tags: send only the ones that changed.
+     *
+     * `PATCH customer-portal/locker/files/{fileId}`
+     */
+    public suspend fun updateLockerFile(fileId: String, body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Patch, "customer-portal/locker/files/${api.segment(fileId)}", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Deletes a file and its stored bytes.
+     *
+     * `DELETE customer-portal/locker/files/{fileId}`
+     */
+    public suspend fun deleteLockerFile(fileId: String): JsonElement =
+        api.send(HttpMethod.Delete, "customer-portal/locker/files/${api.segment(fileId)}", headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Stream URLs for up to 100 files at once: ask for the song about to play
+     * and the next ones together, so a skip starts at once.
+     *
+     * `POST customer-portal/locker/stream`
+     */
+    public suspend fun getLockerStreams(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/locker/stream", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
      * Push config and the browsers this customer has registered.

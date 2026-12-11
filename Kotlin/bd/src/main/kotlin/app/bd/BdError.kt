@@ -11,11 +11,16 @@ public sealed class BdException(message: String) : Exception(message) {
     public open val isUnavailable: Boolean get() = false
 }
 
-/** A non-2xx response. */
+/**
+ * A non-2xx response. [code] is the platform's `error` (e.g.
+ * `session_token_invalid`, `storage_limit_reached`), for telling apart
+ * failures that share a status.
+ */
 public class BdHttpException(
     public val status: Int,
     public val path: String,
     message: String? = null,
+    public val code: String? = null,
 ) : BdException(message ?: "BD request to $path failed with status $status.")
 
 /**

@@ -569,6 +569,64 @@ defmodule BdStarter.Bd.Api.Dashboard do
   alias BdStarter.Bd.Api
 
   @doc """
+  Whether this org keeps customers' files (customer lockers), and how much: the
+  free amount, an amount per subscription offering, the largest file.
+
+  `GET locker/settings`
+  """
+  def get_locker_settings(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "locker/settings",
+      headers: []
+    )
+  end
+
+  @doc """
+  `PUT locker/settings`
+  """
+  def update_locker_settings(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :put,
+      "locker/settings",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
+  What the business's own apps unlock for its customers, and which of its
+  subscription offerings and products grant each.
+
+  `GET unlocks/settings`
+  """
+  def get_unlock_settings(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "unlocks/settings",
+      headers: []
+    )
+  end
+
+  @doc """
+  Replaces the whole list.
+
+  `PUT unlocks/settings`
+  """
+  def update_unlock_settings(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :put,
+      "unlocks/settings",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
   `POST dashboard/session`
   """
   def create_session(%Api{} = api) do
@@ -729,6 +787,21 @@ defmodule BdStarter.Bd.Api.Storefront do
       headers: []
     )
   end
+
+  @doc """
+  What the business's own apps can sell, for a paywall whose names, descriptions
+  and prices are all the business's.
+
+  `GET unlocks/catalog`
+  """
+  def get_unlock_catalog(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "unlocks/catalog",
+      headers: []
+    )
+  end
 end
 
 defmodule BdStarter.Bd.Api.Cart do
@@ -866,7 +939,7 @@ defmodule BdStarter.Bd.Api.Checkout do
       :post,
       "checkout/session",
       body: body,
-      headers: []
+      headers: [:session]
     )
   end
 
@@ -2813,6 +2886,147 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
       :get,
       "customer-portal/subscription/content",
       query: query,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  What the business's apps open for this customer (`unlocks`, by the names the
+  business set), with what it comes from: their subscription (plan, and whether
+  it gives access now), the products they've...
+
+  `GET customer-portal/unlocks`
+  """
+  def get_unlocks(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/unlocks",
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Starts the customer's free trial of an unlock (`{ name: "plus" }`) and answers
+  what `getUnlocks()` does, the unlock now open and the trial in `trials`.
+
+  `POST customer-portal/unlocks/trial`
+  """
+  def start_unlock_trial(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/unlocks/trial",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  The customer's locker: what they keep and may keep (`quotaBytes` follows their
+  subscription), and every format it keeps with where each plays today
+  (`formats[].plays`).
+
+  `GET customer-portal/locker`
+  """
+  def get_locker(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/locker",
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Step 1 of an upload: a URL to PUT one file to (or `alreadyStored`, when they
+  keep this original already).
+
+  `POST customer-portal/locker/uploads`
+  """
+  def create_locker_upload(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/locker/uploads",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Step 3 of an upload, after the PUT: the server checks the bytes (their size,
+  that they are audio of the type sent, not copy-protected) and makes the file
+  with its tags.
+
+  `POST customer-portal/locker/files`
+  """
+  def register_locker_upload(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/locker/files",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  The customer's files, oldest change first.
+
+  `GET customer-portal/locker/files`
+  """
+  def list_locker_files(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/locker/files",
+      query: query,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Changes a file's tags: send only the ones that changed.
+
+  `PATCH customer-portal/locker/files/{fileId}`
+  """
+  def update_locker_file(%Api{} = api, file_id, body \\ %{}) do
+    Api.request(
+      api,
+      :patch,
+      "customer-portal/locker/files/#{Api.segment(file_id)}",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Deletes a file and its stored bytes.
+
+  `DELETE customer-portal/locker/files/{fileId}`
+  """
+  def delete_locker_file(%Api{} = api, file_id) do
+    Api.request(
+      api,
+      :delete,
+      "customer-portal/locker/files/#{Api.segment(file_id)}",
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Stream URLs for up to 100 files at once: ask for the song about to play and
+  the next ones together, so a skip starts at once.
+
+  `POST customer-portal/locker/stream`
+  """
+  def get_locker_streams(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/locker/stream",
+      body: body,
       headers: [:session, :portal_org]
     )
   end

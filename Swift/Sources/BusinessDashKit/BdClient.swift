@@ -26,6 +26,10 @@ public struct BdClient: Sendable {
     let baseURL: URL
     let apiKey: String
     let siteID: String
+    /// Sent as `Origin` on every request. The customer portal answers only
+    /// requests from one of the business's verified domains, and a native app
+    /// has no page to send one from — so it names one here.
+    let origin: String?
     let transport: any BdTransport
 
     /// - Parameters:
@@ -33,11 +37,16 @@ public struct BdClient: Sendable {
     ///     appends `/api/package/v1` itself.
     ///   - publishableKey: a `pk_…` token, or empty before the app has one.
     ///     Anything else (a `bd_…` secret key) is a programmer error and traps.
-    ///   - siteID: the site UUID this app renders.
+    ///   - siteID: the site UUID this app renders. Empty for an app that
+    ///     only uses the customer portal and sign-in.
+    ///   - origin: one of the business's verified domains, e.g.
+    ///     `https://example.com`, sent as `Origin`. The customer portal needs
+    ///     it; nil sends none.
     public init(
         host: URL,
         publishableKey: String,
         siteID: String,
+        origin: String? = nil,
         transport: (any BdTransport)? = nil
     ) {
         let key = publishableKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -54,6 +63,7 @@ public struct BdClient: Sendable {
         self.baseURL = host.appendingPathComponent("api/package/v1")
         self.apiKey = publishableKey
         self.siteID = siteID
+        self.origin = origin.flatMap { $0.isEmpty ? nil : $0 }
         self.transport = transport ?? URLSessionTransport()
     }
 
@@ -144,6 +154,9 @@ public struct BdClient: Sendable {
         request.httpBody = body
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let origin {
+            request.setValue(origin, forHTTPHeaderField: "Origin")
+        }
         if body != nil {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -171,8 +184,8 @@ public struct BdClient: Sendable {
         }
 
         guard (200..<300).contains(status) else {
-            let message = try? JSONDecoder.bd.decode(ErrorBody.self, from: data).message
-            throw BdError.http(status: status, path: path, message: message)
+            let problem = try? JSONDecoder.bd.decode(ErrorBody.self, from: data)
+            throw BdError.http(status: status, path: path, message: problem?.message, code: problem?.error)
         }
 
         do {
@@ -184,7 +197,18 @@ public struct BdClient: Sendable {
 }
 
 private struct ErrorBody: Decodable {
+    let error: String?
     let message: String?
+
+    // Each field on its own: a body whose `error` isn't a string still
+    // gives its message.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        error = try? container.decode(String.self, forKey: .error)
+        message = try? container.decode(String.self, forKey: .message)
+    }
+
+    private enum CodingKeys: String, CodingKey { case error, message }
 }
 
 // MARK: - Transport seam

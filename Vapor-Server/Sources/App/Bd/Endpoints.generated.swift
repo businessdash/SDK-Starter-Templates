@@ -343,6 +343,35 @@ extension BdAPI {
 struct DashboardEndpoints: Sendable {
     let api: BdAPI
 
+    /// Whether this org keeps customers' files (customer lockers), and how
+    /// much: the free amount, an amount per subscription offering, the largest
+    /// file.
+    ///
+    /// `GET locker/settings`
+    func getLockerSettings() async throws -> JSONValue {
+        try await api.send(.GET, "locker/settings", headers: [])
+    }
+
+    /// `PUT locker/settings`
+    func updateLockerSettings(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.PUT, "locker/settings", body: body, headers: [])
+    }
+
+    /// What the business's own apps unlock for its customers, and which of its
+    /// subscription offerings and products grant each.
+    ///
+    /// `GET unlocks/settings`
+    func getUnlockSettings() async throws -> JSONValue {
+        try await api.send(.GET, "unlocks/settings", headers: [])
+    }
+
+    /// Replaces the whole list.
+    ///
+    /// `PUT unlocks/settings`
+    func updateUnlockSettings(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.PUT, "unlocks/settings", body: body, headers: [])
+    }
+
     /// `POST dashboard/session`
     func createSession() async throws -> JSONValue {
         try await api.send(.POST, "dashboard/session", headers: [])
@@ -424,6 +453,14 @@ struct StorefrontEndpoints: Sendable {
     func getProductAddons(productId: String) async throws -> JSONValue {
         try await api.send(.GET, "storefront/products/\(BdAPI.segment(productId))/addons", headers: [])
     }
+
+    /// What the business's own apps can sell, for a paywall whose names,
+    /// descriptions and prices are all the business's.
+    ///
+    /// `GET unlocks/catalog`
+    func getUnlockCatalog() async throws -> JSONValue {
+        try await api.send(.GET, "unlocks/catalog", headers: [])
+    }
 }
 
 extension BdAPI {
@@ -501,7 +538,7 @@ struct CheckoutEndpoints: Sendable {
     ///
     /// `POST checkout/session`
     func createSession(body: JSONValue = .object([:])) async throws -> JSONValue {
-        try await api.send(.POST, "checkout/session", body: body, headers: [])
+        try await api.send(.POST, "checkout/session", body: body, headers: [.session])
     }
 
     /// Convert the caller's saved BD cart (resolved via visitor token or
@@ -1572,6 +1609,79 @@ struct CustomerPortalEndpoints: Sendable {
     /// `GET customer-portal/subscription/content`
     func getSubscriberContent(query: [String: String?] = [:]) async throws -> JSONValue {
         try await api.send(.GET, "customer-portal/subscription/content", query: query, headers: [.session, .portalOrg])
+    }
+
+    /// What the business's apps open for this customer (`unlocks`, by the names
+    /// the business set), with what it comes from: their subscription (plan,
+    /// and whether it gives access now), the products they've...
+    ///
+    /// `GET customer-portal/unlocks`
+    func getUnlocks() async throws -> JSONValue {
+        try await api.send(.GET, "customer-portal/unlocks", headers: [.session, .portalOrg])
+    }
+
+    /// Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
+    /// answers what `getUnlocks()` does, the unlock now open and the trial in
+    /// `trials`.
+    ///
+    /// `POST customer-portal/unlocks/trial`
+    func startUnlockTrial(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/unlocks/trial", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// The customer's locker: what they keep and may keep (`quotaBytes` follows
+    /// their subscription), and every format it keeps with where each plays
+    /// today (`formats[].plays`).
+    ///
+    /// `GET customer-portal/locker`
+    func getLocker() async throws -> JSONValue {
+        try await api.send(.GET, "customer-portal/locker", headers: [.session, .portalOrg])
+    }
+
+    /// Step 1 of an upload: a URL to PUT one file to (or `alreadyStored`, when
+    /// they keep this original already).
+    ///
+    /// `POST customer-portal/locker/uploads`
+    func createLockerUpload(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/locker/uploads", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// Step 3 of an upload, after the PUT: the server checks the bytes (their
+    /// size, that they are audio of the type sent, not copy-protected) and
+    /// makes the file with its tags.
+    ///
+    /// `POST customer-portal/locker/files`
+    func registerLockerUpload(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/locker/files", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// The customer's files, oldest change first.
+    ///
+    /// `GET customer-portal/locker/files`
+    func listLockerFiles(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send(.GET, "customer-portal/locker/files", query: query, headers: [.session, .portalOrg])
+    }
+
+    /// Changes a file's tags: send only the ones that changed.
+    ///
+    /// `PATCH customer-portal/locker/files/{fileId}`
+    func updateLockerFile(fileId: String, body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.PATCH, "customer-portal/locker/files/\(BdAPI.segment(fileId))", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// Deletes a file and its stored bytes.
+    ///
+    /// `DELETE customer-portal/locker/files/{fileId}`
+    func deleteLockerFile(fileId: String) async throws -> JSONValue {
+        try await api.send(.DELETE, "customer-portal/locker/files/\(BdAPI.segment(fileId))", headers: [.session, .portalOrg])
+    }
+
+    /// Stream URLs for up to 100 files at once: ask for the song about to play
+    /// and the next ones together, so a skip starts at once.
+    ///
+    /// `POST customer-portal/locker/stream`
+    func getLockerStreams(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/locker/stream", body: body, headers: [.session, .portalOrg])
     }
 
     /// Push config and the browsers this customer has registered.

@@ -23,7 +23,7 @@ final class Checkout
      */
     public function createSession(array $body = []): array
     {
-        return $this->api->send('POST', 'checkout/session', body: $body);
+        return $this->api->send('POST', 'checkout/session', body: $body, headers: ['session']);
     }
 
     /**

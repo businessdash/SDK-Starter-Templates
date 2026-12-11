@@ -490,19 +490,3 @@ public data class ChatSessionResponse(
     val visitorToken: String = "",
 )
 
-/**
- * The access gate's body shape. Internal — callers see [BdException].
- * `@PublishedApi` because the inline `BdClient.decode` reads it.
- */
-@Serializable
-@PublishedApi
-internal data class AccessGateBody(
-    val available: Boolean,
-    val reason: String = "plan_required",
-    val message: String = "Unavailable.",
-    @SerialName("upgradeUrl") val upgradeUrl: String? = null,
-)
-
-@Serializable
-@PublishedApi
-internal data class ErrorBody(val message: String? = null)

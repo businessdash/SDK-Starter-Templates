@@ -157,18 +157,25 @@ public struct BdSignInSession: Decodable, Sendable, Equatable {
 extension BdServerSignInBackend where Session == BdSignInSession {
     /// Straight to BD's `auth/customer/` routes with the business's publishable
     /// `pk_…` key, the one the app already ships. No server needed.
+    ///
+    /// `origin`: one of the business's verified domains, sent as `Origin` —
+    /// needed when the key is limited to a host, and by the customer portal
+    /// the session is then used with.
     public static func businessDash(
         publishableKey: String,
         host: URL = URL(string: "https://businessdash.us")!,
+        origin: String? = nil,
         urlSession: URLSession = .shared
     ) -> Self {
         // Allow, don't deny: secret keys start with bd_, so only "is it a pk_
         // token" catches every one. Empty means the app has no key yet.
         let key = publishableKey.trimmingCharacters(in: .whitespacesAndNewlines)
         precondition(key.isEmpty || key.hasPrefix("pk_"), "Use the publishable pk_ key in an app, never a secret key.")
+        var headers = ["Authorization": "Bearer \(publishableKey)"]
+        if let origin, !origin.isEmpty { headers["Origin"] = origin }
         return Self(
-            baseURL: host.appending(path: "api/package/v1/auth/customer"),
-            headers: ["Authorization": "Bearer \(publishableKey)"],
+            baseURL: host.appendingPathComponent("api/package/v1/auth/customer"),
+            headers: headers,
             urlSession: urlSession
         )
     }

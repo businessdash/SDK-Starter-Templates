@@ -277,6 +277,13 @@ class StorefrontEndpoints {
   /// `GET storefront/products/{productId}/addons`
   Future<Map<String, dynamic>> getProductAddons(String productId) =>
       _api._send('GET', 'storefront/products/${_segment(productId)}/addons');
+
+  /// What the business's own apps can sell, for a paywall whose names,
+  /// descriptions and prices are all the business's.
+  ///
+  /// `GET unlocks/catalog`
+  Future<Map<String, dynamic>> getUnlockCatalog() =>
+      _api._send('GET', 'unlocks/catalog');
 }
 
 /// `cart` in the JS SDK.
@@ -342,7 +349,7 @@ class CheckoutEndpoints {
   ///
   /// `POST checkout/session`
   Future<Map<String, dynamic>> createSession({Object? body}) =>
-      _api._send('POST', 'checkout/session', body: body ?? const <String, Object?>{});
+      _api._send('POST', 'checkout/session', body: body ?? const <String, Object?>{}, headers: const [_H.session]);
 
   /// Convert the caller's saved BD cart (resolved via visitor token or session
   /// token) into a Stripe Checkout Session.
@@ -1111,6 +1118,70 @@ class CustomerPortalEndpoints {
   /// `GET customer-portal/subscription/content`
   Future<Map<String, dynamic>> getSubscriberContent({Map<String, String?> query = const {}}) =>
       _api._send('GET', 'customer-portal/subscription/content', query: query, headers: const [_H.session, _H.portalOrg]);
+
+  /// What the business's apps open for this customer (`unlocks`, by the names
+  /// the business set), with what it comes from: their subscription (plan, and
+  /// whether it gives access now), the products they've...
+  ///
+  /// `GET customer-portal/unlocks`
+  Future<Map<String, dynamic>> getUnlocks() =>
+      _api._send('GET', 'customer-portal/unlocks', headers: const [_H.session, _H.portalOrg]);
+
+  /// Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
+  /// answers what `getUnlocks()` does, the unlock now open and the trial in
+  /// `trials`.
+  ///
+  /// `POST customer-portal/unlocks/trial`
+  Future<Map<String, dynamic>> startUnlockTrial({Object? body}) =>
+      _api._send('POST', 'customer-portal/unlocks/trial', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// The customer's locker: what they keep and may keep (`quotaBytes` follows
+  /// their subscription), and every format it keeps with where each plays today
+  /// (`formats[].plays`).
+  ///
+  /// `GET customer-portal/locker`
+  Future<Map<String, dynamic>> getLocker() =>
+      _api._send('GET', 'customer-portal/locker', headers: const [_H.session, _H.portalOrg]);
+
+  /// Step 1 of an upload: a URL to PUT one file to (or `alreadyStored`, when
+  /// they keep this original already).
+  ///
+  /// `POST customer-portal/locker/uploads`
+  Future<Map<String, dynamic>> createLockerUpload({Object? body}) =>
+      _api._send('POST', 'customer-portal/locker/uploads', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// Step 3 of an upload, after the PUT: the server checks the bytes (their
+  /// size, that they are audio of the type sent, not copy-protected) and makes
+  /// the file with its tags.
+  ///
+  /// `POST customer-portal/locker/files`
+  Future<Map<String, dynamic>> registerLockerUpload({Object? body}) =>
+      _api._send('POST', 'customer-portal/locker/files', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// The customer's files, oldest change first.
+  ///
+  /// `GET customer-portal/locker/files`
+  Future<Map<String, dynamic>> listLockerFiles({Map<String, String?> query = const {}}) =>
+      _api._send('GET', 'customer-portal/locker/files', query: query, headers: const [_H.session, _H.portalOrg]);
+
+  /// Changes a file's tags: send only the ones that changed.
+  ///
+  /// `PATCH customer-portal/locker/files/{fileId}`
+  Future<Map<String, dynamic>> updateLockerFile(String fileId, {Object? body}) =>
+      _api._send('PATCH', 'customer-portal/locker/files/${_segment(fileId)}', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// Deletes a file and its stored bytes.
+  ///
+  /// `DELETE customer-portal/locker/files/{fileId}`
+  Future<Map<String, dynamic>> deleteLockerFile(String fileId) =>
+      _api._send('DELETE', 'customer-portal/locker/files/${_segment(fileId)}', headers: const [_H.session, _H.portalOrg]);
+
+  /// Stream URLs for up to 100 files at once: ask for the song about to play
+  /// and the next ones together, so a skip starts at once.
+  ///
+  /// `POST customer-portal/locker/stream`
+  Future<Map<String, dynamic>> getLockerStreams({Object? body}) =>
+      _api._send('POST', 'customer-portal/locker/stream', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
 
   /// Push config and the browsers this customer has registered.
   ///

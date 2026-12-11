@@ -175,6 +175,20 @@ AddToCartButton(price: price, isAdding: false) { /* cart.add(…) */ }
 
 **5. The cart visitor token is generated locally.** There is no endpoint that mints one — `cart/session` is a different feature (a tokenized iframe embed). `BdSessionStore` keeps it in `UserDefaults`, because it's an opaque id, not a secret. The *session* token goes in the Keychain, because it is one.
 
+## Sending an Origin from an app
+
+The customer portal (`customer-portal/*`) answers only requests from one of the business's verified domains, and a key
+limited to a host (Developer & API keys) checks sign-in the same way. A browser sends `Origin` itself; a native app has
+no page, so hand the client one of the business's verified domains:
+
+```swift
+let client = BdClient(host: host, publishableKey: key, siteID: siteID, origin: "https://example.com")
+let signIn = BdServerSignInBackend.businessDash(publishableKey: key, origin: "https://example.com")
+```
+
+`BdConfiguration.client` sends its site URL's origin. A failed call's `BdError.code` is BD's `error`
+(`session_token_invalid`, `storage_limit_reached`, …), for telling apart failures that share a status.
+
 ## Forms
 
 `BdForm` renders a Live BD form with native controls: every element type, the form's conditions and steps, calculated fields, validation with the server's rules, file and photo uploads on submit, and the success screen. Styling follows the OS and your app's tint.

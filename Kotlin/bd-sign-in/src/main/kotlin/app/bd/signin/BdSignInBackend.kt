@@ -272,10 +272,15 @@ public class BdServerSignInBackend<S>(
         /**
          * Straight to BD's `auth/customer/` routes with the business's
          * publishable `pk_…` key, the one the app already ships. No server needed.
+         *
+         * [origin]: one of the business's verified domains, sent as `Origin` —
+         * needed when the key is limited to a host, and by the customer portal
+         * the session is then used with.
          */
         public fun businessDash(
             publishableKey: String,
             host: String = "https://businessdash.us",
+            origin: String? = null,
         ): BdServerSignInBackend<BdSignInSession> {
             // Allow, don't deny: secret keys start with bd_, so only "is it a pk_
             // token" catches every one. Empty means the app has no key yet.
@@ -283,7 +288,10 @@ public class BdServerSignInBackend<S>(
             require(key.isEmpty() || key.startsWith("pk_")) { "Use the publishable pk_ key in an app, never a secret key." }
             return BdServerSignInBackend(
                 baseUrl = host.trimEnd('/') + "/api/package/v1/auth/customer",
-                headers = mapOf("Authorization" to "Bearer $publishableKey"),
+                headers = buildMap {
+                    put("Authorization", "Bearer $publishableKey")
+                    if (!origin.isNullOrEmpty()) put("Origin", origin)
+                },
                 readSession = BdSignInSession::parse,
             )
         }

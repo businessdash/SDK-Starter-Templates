@@ -131,4 +131,16 @@ final class Storefront
     {
         return $this->api->send('GET', 'storefront/products/'.rawurlencode($productId).'/addons');
     }
+
+    /**
+     * What the business's own apps can sell, for a paywall whose names,
+     * descriptions and prices are all the business's.
+     *
+     * `GET unlocks/catalog`
+     * @return array<mixed>
+     */
+    public function getUnlockCatalog(): array
+    {
+        return $this->api->send('GET', 'unlocks/catalog');
+    }
 }

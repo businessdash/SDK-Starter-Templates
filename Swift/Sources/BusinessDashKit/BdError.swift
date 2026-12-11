@@ -2,8 +2,10 @@ import Foundation
 
 /// Everything `BusinessDashKit` can fail with.
 public enum BdError: Error, Sendable {
-    /// A non-2xx response.
-    case http(status: Int, path: String, message: String?)
+    /// A non-2xx response. `code` is the platform's `error` (e.g.
+    /// `session_token_invalid`, `storage_limit_reached`), for telling apart
+    /// failures that share a status.
+    case http(status: Int, path: String, message: String?, code: String? = nil)
 
     /// The org's billing / entitlement gate refused to serve.
     ///
@@ -32,6 +34,18 @@ public enum AccessRejectionReason: String, Sendable {
 }
 
 extension BdError {
+    /// The HTTP status of a non-2xx response; nil for anything else.
+    public var status: Int? {
+        if case .http(let status, _, _, _) = self { return status }
+        return nil
+    }
+
+    /// The platform's error code of a non-2xx response (`error` in its body).
+    public var code: String? {
+        if case .http(_, _, _, let code) = self { return code }
+        return nil
+    }
+
     /// True when the failure means the org's site is lapsed or suspended, as
     /// opposed to a transient blip. Screens that want to show a specific
     /// notice branch on this; everything else falls back to local content.
@@ -48,7 +62,7 @@ extension BdError {
 extension BdError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .http(let status, let path, let message):
+        case .http(let status, let path, let message, _):
             return message ?? "BD request to \(path) failed with status \(status)."
         case .accessRejected(_, _, let message):
             return message

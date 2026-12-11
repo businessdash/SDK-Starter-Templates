@@ -60,6 +60,11 @@ public struct BdConfiguration: Sendable {
     }
 
     public var client: BdClient {
-        BdClient(host: host, publishableKey: publishableKey, siteID: siteID)
+        BdClient(
+            host: host,
+            publishableKey: publishableKey,
+            siteID: siteID,
+            origin: siteURL.map { "\($0.scheme ?? "https")://\($0.host() ?? "")" }
+        )
     }
 }

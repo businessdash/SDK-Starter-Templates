@@ -150,6 +150,20 @@ AddToCartButton(price, adding = false, hasOptions = true) { /* client.cartAdd(â€
 
 **5. `ignoreUnknownKeys = true` is load-bearing.** The platform returns a superset that grows release to release. Without it, one new column breaks the app on somebody else's deploy.
 
+## Sending an Origin from an app
+
+The customer portal (`customer-portal/*`) answers only requests from one of the business's verified domains, and a key
+limited to a host (Developer & API keys) checks sign-in the same way. A browser sends `Origin` itself; a native app has
+no page, so hand the client one of the business's verified domains:
+
+```kotlin
+val client = BdClient(host, publishableKey, siteId, origin = "https://example.com")
+val signIn = BdServerSignInBackend.businessDash(publishableKey, origin = "https://example.com")
+```
+
+A failed call's `BdHttpException.code` is BD's `error` (`session_token_invalid`, `storage_limit_reached`, â€¦), for
+telling apart failures that share a status.
+
 ## Quizzes
 
 A BD quiz is a form with an answer key, and `BdQuiz` (in `:bd-forms`) runs one the way BD's hosted quiz page does. It covers:

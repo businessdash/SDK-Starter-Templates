@@ -184,7 +184,7 @@ public final class BdDeviceStore {
     static func isWorthRetrying(_ error: Error) -> Bool {
         if isUnreachable(error) || error is CancellationError { return true }
         switch error as? BdError {
-        case .http(let status, _, _)?: return status == 408 || status == 429 || status >= 500
+        case .http(let status, _, _, _)?: return status == 408 || status == 429 || status >= 500
         case .accessRejected?, .configuration?: return true
         case .decoding?, .transport?, nil: return false
         }

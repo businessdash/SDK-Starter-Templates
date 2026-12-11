@@ -503,6 +503,127 @@ final class CustomerPortal
     }
 
     /**
+     * What the business's apps open for this customer (`unlocks`, by the names
+     * the business set), with what it comes from: their subscription (plan, and
+     * whether it gives access now), the products they've...
+     *
+     * `GET customer-portal/unlocks`
+     * @return array<mixed>
+     */
+    public function getUnlocks(): array
+    {
+        return $this->api->send('GET', 'customer-portal/unlocks', headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
+     * answers what `getUnlocks()` does, the unlock now open and the trial in
+     * `trials`.
+     *
+     * `POST customer-portal/unlocks/trial`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function startUnlockTrial(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/unlocks/trial', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * The customer's locker: what they keep and may keep (`quotaBytes` follows
+     * their subscription), and every format it keeps with where each plays
+     * today (`formats[].plays`).
+     *
+     * `GET customer-portal/locker`
+     * @return array<mixed>
+     */
+    public function getLocker(): array
+    {
+        return $this->api->send('GET', 'customer-portal/locker', headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Step 1 of an upload: a URL to PUT one file to (or `alreadyStored`, when
+     * they keep this original already).
+     *
+     * `POST customer-portal/locker/uploads`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function createLockerUpload(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/locker/uploads', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Step 3 of an upload, after the PUT: the server checks the bytes (their
+     * size, that they are audio of the type sent, not copy-protected) and makes
+     * the file with its tags.
+     *
+     * `POST customer-portal/locker/files`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function registerLockerUpload(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/locker/files', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * The customer's files, oldest change first.
+     *
+     * `GET customer-portal/locker/files`
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<mixed>
+     */
+    public function listLockerFiles(array $query = []): array
+    {
+        return $this->api->send('GET', 'customer-portal/locker/files', query: $query, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Changes a file's tags: send only the ones that changed.
+     *
+     * `PATCH customer-portal/locker/files/{fileId}`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function updateLockerFile(string $fileId, array $body = []): array
+    {
+        return $this->api->send('PATCH', 'customer-portal/locker/files/'.rawurlencode($fileId), body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Deletes a file and its stored bytes.
+     *
+     * `DELETE customer-portal/locker/files/{fileId}`
+     * @return array<mixed>
+     */
+    public function deleteLockerFile(string $fileId): array
+    {
+        return $this->api->send('DELETE', 'customer-portal/locker/files/'.rawurlencode($fileId), headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Stream URLs for up to 100 files at once: ask for the song about to play
+     * and the next ones together, so a skip starts at once.
+     *
+     * `POST customer-portal/locker/stream`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function getLockerStreams(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/locker/stream', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
      * Push config and the browsers this customer has registered.
      *
      * `GET customer-portal/push`
