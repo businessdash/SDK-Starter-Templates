@@ -21,8 +21,8 @@ importers:
         specifier: ^11.1.12
         version: 11.1.14(astro@7.4.13(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@businessdash/sdk':
-        specifier: ^0.9.97
-        version: 0.9.97
+        specifier: ^0.9.99
+        version: 0.9.99
       astro:
         specifier: ^7.4.7
         version: 7.4.13(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -247,8 +247,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@businessdash/sdk@0.9.97':
-    resolution: {integrity: sha512-jB1vSElujB9ZPCzGa4fT7oH7TDV5FrHjNHQgPCgzUg0Xbc56vl1xB3/G8UW443VhKMwVt1DkzMuQwjYyTi0Rhw==}
+  '@businessdash/sdk@0.9.99':
+    resolution: {integrity: sha512-jMlQlQLHG/02tSQ2CMI7jt660odcnb+4pLHf5Sm9sszZLXPedYvu/HAcixVW7NE4qwc3Ggd9qcrIBtiQ1oScDQ==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -2335,7 +2335,7 @@ snapshots:
   '@bruits/satteri-win32-x64-msvc@0.11.7':
     optional: true
 
-  '@businessdash/sdk@0.9.97':
+  '@businessdash/sdk@0.9.99':
     dependencies:
       zod: 4.6.7
 

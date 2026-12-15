@@ -13,8 +13,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^0.9.94
-        version: 0.9.94(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.58.0)
+        specifier: ^0.9.99
+        version: 0.9.99(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.58.0)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -159,8 +159,8 @@ packages:
   '@blazediff/core@1.9.1':
     resolution: {integrity: sha512-ehg3jIkYKulZh+8om/O25vkvSsXXwC+skXmyA87FFx6A/45eqOkZsBltMw/TVteb0mloiGT8oGRTcjRAz66zaA==}
 
-  '@businessdash/sdk@0.9.94':
-    resolution: {integrity: sha512-flSHB/uPftoE2taTPZk2NIeVpws41p77dY0riuofC3fgB9Dk/t2QC1B8IuYlTPZ6XYeM3IUXKiddVJQN05VuRQ==}
+  '@businessdash/sdk@0.9.99':
+    resolution: {integrity: sha512-jMlQlQLHG/02tSQ2CMI7jt660odcnb+4pLHf5Sm9sszZLXPedYvu/HAcixVW7NE4qwc3Ggd9qcrIBtiQ1oScDQ==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -2490,7 +2490,7 @@ snapshots:
 
   '@blazediff/core@1.9.1': {}
 
-  '@businessdash/sdk@0.9.94(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.58.0)':
+  '@businessdash/sdk@0.9.99(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.58.0)':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

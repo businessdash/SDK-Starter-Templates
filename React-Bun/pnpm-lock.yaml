@@ -14,8 +14,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^0.9.98
-        version: 0.9.98(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^0.9.99
+        version: 0.9.99(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.2.6
         version: 19.3.1
@@ -144,8 +144,8 @@ packages:
     resolution: {integrity: sha512-UjI/dKmwJwT9pOszJitq2G6EObZPnsZUfdCr92z2TlF3EZK9J3EdfOKUrCzHl6wFthbzwhzl1Soc/UIwxRiq6w==}
     engines: {node: '>=6.9.0'}
 
-  '@businessdash/sdk@0.9.98':
-    resolution: {integrity: sha512-GutezBFnDF+KNmpFk1XULQUEesburLHc9fSVlcJwSlrj8znqlTLwSGIHh2bwks8rO1y9AKV2unZ+VihnHcaZsg==}
+  '@businessdash/sdk@0.9.99':
+    resolution: {integrity: sha512-jMlQlQLHG/02tSQ2CMI7jt660odcnb+4pLHf5Sm9sszZLXPedYvu/HAcixVW7NE4qwc3Ggd9qcrIBtiQ1oScDQ==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -1335,7 +1335,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.14
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@businessdash/sdk@0.9.98(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@businessdash/sdk@0.9.99(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       zod: 4.6.7
     optionalDependencies:
