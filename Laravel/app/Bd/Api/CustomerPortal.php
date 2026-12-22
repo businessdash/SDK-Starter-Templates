@@ -531,6 +531,35 @@ final class CustomerPortal
     }
 
     /**
+     * The device showing this code (scanned or typed) is asking to be signed in
+     * as the customer: what it calls itself, to check before approving with
+     * {@link answerDeviceSignIn}.
+     *
+     * `GET customer-portal/device-sign-in` Query: `code`.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<mixed>
+     */
+    public function getDeviceSignIn(array $query = []): array
+    {
+        return $this->api->send('GET', 'customer-portal/device-sign-in', query: $query, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Yes or no to the device showing `userCode`: approved, its next poll gets
+     * a session of its own as this customer.
+     *
+     * `POST customer-portal/device-sign-in/approve`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function answerDeviceSignIn(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/device-sign-in/approve', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
      * The customer's locker: what they keep and may keep (`quotaBytes` follows
      * their subscription), and every format it keeps with where each plays
      * today (`formats[].plays`).
@@ -570,6 +599,48 @@ final class CustomerPortal
     public function registerLockerUpload(array $body = []): array
     {
         return $this->api->send('POST', 'customer-portal/locker/files', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Which of these originals (up to 1000 SHA-256 hashes, hex) the customer
+     * keeps already, with each one's `fileId`: send only the rest.
+     *
+     * `POST customer-portal/locker/uploads/check`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function checkLockerUploads(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/locker/uploads/check', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Step 1 for up to 50 songs in one request: each result, in order, is what
+     * `createLockerUpload` gives one song (`ok: true`), or why it was refused
+     * (`ok: false`, with `error`).
+     *
+     * `POST customer-portal/locker/uploads/batch`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function createLockerUploads(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/locker/uploads/batch', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Step 3 for up to 50 songs in one request, after their PUTs.
+     *
+     * `POST customer-portal/locker/files/batch`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function registerLockerUploads(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/locker/files/batch', body: $body, headers: ['session', 'portalOrg']);
     }
 
     /**

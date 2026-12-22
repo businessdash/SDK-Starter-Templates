@@ -1316,6 +1316,25 @@ public class CustomerPortalEndpoints internal constructor(private val api: BdApi
         api.send(HttpMethod.Post, "customer-portal/unlocks/trial", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
+     * The device showing this code (scanned or typed) is asking to be signed in
+     * as the customer: what it calls itself, to check before approving with
+     * {@link answerDeviceSignIn}.
+     *
+     * `GET customer-portal/device-sign-in` Query: `code`.
+     */
+    public suspend fun getDeviceSignIn(query: Map<String, String?> = emptyMap()): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/device-sign-in", query = query, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Yes or no to the device showing `userCode`: approved, its next poll gets
+     * a session of its own as this customer.
+     *
+     * `POST customer-portal/device-sign-in/approve`
+     */
+    public suspend fun answerDeviceSignIn(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/device-sign-in/approve", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
      * The customer's locker: what they keep and may keep (`quotaBytes` follows
      * their subscription), and every format it keeps with where each plays
      * today (`formats[].plays`).
@@ -1343,6 +1362,33 @@ public class CustomerPortalEndpoints internal constructor(private val api: BdApi
      */
     public suspend fun registerLockerUpload(body: JsonObject = JsonObject(emptyMap())): JsonElement =
         api.send(HttpMethod.Post, "customer-portal/locker/files", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Which of these originals (up to 1000 SHA-256 hashes, hex) the customer
+     * keeps already, with each one's `fileId`: send only the rest.
+     *
+     * `POST customer-portal/locker/uploads/check`
+     */
+    public suspend fun checkLockerUploads(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/locker/uploads/check", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Step 1 for up to 50 songs in one request: each result, in order, is what
+     * `createLockerUpload` gives one song (`ok: true`), or why it was refused
+     * (`ok: false`, with `error`).
+     *
+     * `POST customer-portal/locker/uploads/batch`
+     */
+    public suspend fun createLockerUploads(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/locker/uploads/batch", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Step 3 for up to 50 songs in one request, after their PUTs.
+     *
+     * `POST customer-portal/locker/files/batch`
+     */
+    public suspend fun registerLockerUploads(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/locker/files/batch", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
      * The customer's files, oldest change first.
@@ -1562,6 +1608,24 @@ public class CustomerAuthEndpoints internal constructor(private val api: BdApi) 
      */
     public suspend fun oauthExchange(body: JsonObject = JsonObject(emptyMap())): JsonElement =
         api.send(HttpMethod.Post, "auth/customer/oauth/exchange", body = body, headers = listOf())
+
+    /**
+     * A device that's awkward to type on (a TV) asks to be signed in from one
+     * already signed in (a phone).
+     *
+     * `POST auth/customer/device/start`
+     */
+    public suspend fun deviceStart(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "auth/customer/device/start", body = body, headers = listOf())
+
+    /**
+     * Whether the device has been approved: `pending`, or `approved` with its
+     * own `session` (given once).
+     *
+     * `POST auth/customer/device/poll`
+     */
+    public suspend fun devicePoll(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "auth/customer/device/poll", body = body, headers = listOf())
 
     /**
      * Deletes the signed-in customer's account with this business: their

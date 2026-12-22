@@ -1135,6 +1135,21 @@ class CustomerPortalEndpoints {
   Future<Map<String, dynamic>> startUnlockTrial({Object? body}) =>
       _api._send('POST', 'customer-portal/unlocks/trial', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
 
+  /// The device showing this code (scanned or typed) is asking to be signed in
+  /// as the customer: what it calls itself, to check before approving with
+  /// {@link answerDeviceSignIn}.
+  ///
+  /// `GET customer-portal/device-sign-in` Query: `code`.
+  Future<Map<String, dynamic>> getDeviceSignIn({Map<String, String?> query = const {}}) =>
+      _api._send('GET', 'customer-portal/device-sign-in', query: query, headers: const [_H.session, _H.portalOrg]);
+
+  /// Yes or no to the device showing `userCode`: approved, its next poll gets a
+  /// session of its own as this customer.
+  ///
+  /// `POST customer-portal/device-sign-in/approve`
+  Future<Map<String, dynamic>> answerDeviceSignIn({Object? body}) =>
+      _api._send('POST', 'customer-portal/device-sign-in/approve', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
   /// The customer's locker: what they keep and may keep (`quotaBytes` follows
   /// their subscription), and every format it keeps with where each plays today
   /// (`formats[].plays`).
@@ -1157,6 +1172,27 @@ class CustomerPortalEndpoints {
   /// `POST customer-portal/locker/files`
   Future<Map<String, dynamic>> registerLockerUpload({Object? body}) =>
       _api._send('POST', 'customer-portal/locker/files', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// Which of these originals (up to 1000 SHA-256 hashes, hex) the customer
+  /// keeps already, with each one's `fileId`: send only the rest.
+  ///
+  /// `POST customer-portal/locker/uploads/check`
+  Future<Map<String, dynamic>> checkLockerUploads({Object? body}) =>
+      _api._send('POST', 'customer-portal/locker/uploads/check', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// Step 1 for up to 50 songs in one request: each result, in order, is what
+  /// `createLockerUpload` gives one song (`ok: true`), or why it was refused
+  /// (`ok: false`, with `error`).
+  ///
+  /// `POST customer-portal/locker/uploads/batch`
+  Future<Map<String, dynamic>> createLockerUploads({Object? body}) =>
+      _api._send('POST', 'customer-portal/locker/uploads/batch', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
+  /// Step 3 for up to 50 songs in one request, after their PUTs.
+  ///
+  /// `POST customer-portal/locker/files/batch`
+  Future<Map<String, dynamic>> registerLockerUploads({Object? body}) =>
+      _api._send('POST', 'customer-portal/locker/files/batch', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
 
   /// The customer's files, oldest change first.
   ///
@@ -1326,6 +1362,20 @@ class CustomerAuthEndpoints {
   /// `POST auth/customer/oauth/exchange`
   Future<Map<String, dynamic>> oauthExchange({Object? body}) =>
       _api._send('POST', 'auth/customer/oauth/exchange', body: body ?? const <String, Object?>{});
+
+  /// A device that's awkward to type on (a TV) asks to be signed in from one
+  /// already signed in (a phone).
+  ///
+  /// `POST auth/customer/device/start`
+  Future<Map<String, dynamic>> deviceStart({Object? body}) =>
+      _api._send('POST', 'auth/customer/device/start', body: body ?? const <String, Object?>{});
+
+  /// Whether the device has been approved: `pending`, or `approved` with its
+  /// own `session` (given once).
+  ///
+  /// `POST auth/customer/device/poll`
+  Future<Map<String, dynamic>> devicePoll({Object? body}) =>
+      _api._send('POST', 'auth/customer/device/poll', body: body ?? const <String, Object?>{});
 
   /// Deletes the signed-in customer's account with this business: their
   /// customer record, access applications, notification settings and carts, and

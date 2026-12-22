@@ -2923,6 +2923,39 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
   end
 
   @doc """
+  The device showing this code (scanned or typed) is asking to be signed in as
+  the customer: what it calls itself, to check before approving with {@link
+  answerDeviceSignIn}.
+
+  `GET customer-portal/device-sign-in` Query: `code`.
+  """
+  def get_device_sign_in(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/device-sign-in",
+      query: query,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Yes or no to the device showing `userCode`: approved, its next poll gets a
+  session of its own as this customer.
+
+  `POST customer-portal/device-sign-in/approve`
+  """
+  def answer_device_sign_in(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/device-sign-in/approve",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
   The customer's locker: what they keep and may keep (`quotaBytes` follows their
   subscription), and every format it keeps with where each plays today
   (`formats[].plays`).
@@ -2966,6 +2999,54 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
       api,
       :post,
       "customer-portal/locker/files",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Which of these originals (up to 1000 SHA-256 hashes, hex) the customer keeps
+  already, with each one's `fileId`: send only the rest.
+
+  `POST customer-portal/locker/uploads/check`
+  """
+  def check_locker_uploads(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/locker/uploads/check",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Step 1 for up to 50 songs in one request: each result, in order, is what
+  `createLockerUpload` gives one song (`ok: true`), or why it was refused (`ok:
+  false`, with `error`).
+
+  `POST customer-portal/locker/uploads/batch`
+  """
+  def create_locker_uploads(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/locker/uploads/batch",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Step 3 for up to 50 songs in one request, after their PUTs.
+
+  `POST customer-portal/locker/files/batch`
+  """
+  def register_locker_uploads(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/locker/files/batch",
       body: body,
       headers: [:session, :portal_org]
     )
@@ -3358,6 +3439,38 @@ defmodule BdStarter.Bd.Api.CustomerAuth do
       api,
       :post,
       "auth/customer/oauth/exchange",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
+  A device that's awkward to type on (a TV) asks to be signed in from one
+  already signed in (a phone).
+
+  `POST auth/customer/device/start`
+  """
+  def device_start(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "auth/customer/device/start",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
+  Whether the device has been approved: `pending`, or `approved` with its own
+  `session` (given once).
+
+  `POST auth/customer/device/poll`
+  """
+  def device_poll(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "auth/customer/device/poll",
       body: body,
       headers: []
     )

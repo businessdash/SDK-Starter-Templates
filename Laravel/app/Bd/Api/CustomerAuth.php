@@ -117,6 +117,34 @@ final class CustomerAuth
     }
 
     /**
+     * A device that's awkward to type on (a TV) asks to be signed in from one
+     * already signed in (a phone).
+     *
+     * `POST auth/customer/device/start`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function deviceStart(array $body = []): array
+    {
+        return $this->api->send('POST', 'auth/customer/device/start', body: $body);
+    }
+
+    /**
+     * Whether the device has been approved: `pending`, or `approved` with its
+     * own `session` (given once).
+     *
+     * `POST auth/customer/device/poll`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function devicePoll(array $body = []): array
+    {
+        return $this->api->send('POST', 'auth/customer/device/poll', body: $body);
+    }
+
+    /**
      * Deletes the signed-in customer's account with this business: their
      * customer record, access applications, notification settings and carts,
      * and their sign-in too unless another business or a team sti...

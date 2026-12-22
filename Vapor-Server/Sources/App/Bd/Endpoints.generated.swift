@@ -1629,6 +1629,23 @@ struct CustomerPortalEndpoints: Sendable {
         try await api.send(.POST, "customer-portal/unlocks/trial", body: body, headers: [.session, .portalOrg])
     }
 
+    /// The device showing this code (scanned or typed) is asking to be signed
+    /// in as the customer: what it calls itself, to check before approving with
+    /// {@link answerDeviceSignIn}.
+    ///
+    /// `GET customer-portal/device-sign-in` Query: `code`.
+    func getDeviceSignIn(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send(.GET, "customer-portal/device-sign-in", query: query, headers: [.session, .portalOrg])
+    }
+
+    /// Yes or no to the device showing `userCode`: approved, its next poll gets
+    /// a session of its own as this customer.
+    ///
+    /// `POST customer-portal/device-sign-in/approve`
+    func answerDeviceSignIn(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/device-sign-in/approve", body: body, headers: [.session, .portalOrg])
+    }
+
     /// The customer's locker: what they keep and may keep (`quotaBytes` follows
     /// their subscription), and every format it keeps with where each plays
     /// today (`formats[].plays`).
@@ -1653,6 +1670,30 @@ struct CustomerPortalEndpoints: Sendable {
     /// `POST customer-portal/locker/files`
     func registerLockerUpload(body: JSONValue = .object([:])) async throws -> JSONValue {
         try await api.send(.POST, "customer-portal/locker/files", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// Which of these originals (up to 1000 SHA-256 hashes, hex) the customer
+    /// keeps already, with each one's `fileId`: send only the rest.
+    ///
+    /// `POST customer-portal/locker/uploads/check`
+    func checkLockerUploads(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/locker/uploads/check", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// Step 1 for up to 50 songs in one request: each result, in order, is what
+    /// `createLockerUpload` gives one song (`ok: true`), or why it was refused
+    /// (`ok: false`, with `error`).
+    ///
+    /// `POST customer-portal/locker/uploads/batch`
+    func createLockerUploads(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/locker/uploads/batch", body: body, headers: [.session, .portalOrg])
+    }
+
+    /// Step 3 for up to 50 songs in one request, after their PUTs.
+    ///
+    /// `POST customer-portal/locker/files/batch`
+    func registerLockerUploads(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "customer-portal/locker/files/batch", body: body, headers: [.session, .portalOrg])
     }
 
     /// The customer's files, oldest change first.
@@ -1851,6 +1892,22 @@ struct CustomerAuthEndpoints: Sendable {
     /// `POST auth/customer/oauth/exchange`
     func oauthExchange(body: JSONValue = .object([:])) async throws -> JSONValue {
         try await api.send(.POST, "auth/customer/oauth/exchange", body: body, headers: [])
+    }
+
+    /// A device that's awkward to type on (a TV) asks to be signed in from one
+    /// already signed in (a phone).
+    ///
+    /// `POST auth/customer/device/start`
+    func deviceStart(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "auth/customer/device/start", body: body, headers: [])
+    }
+
+    /// Whether the device has been approved: `pending`, or `approved` with its
+    /// own `session` (given once).
+    ///
+    /// `POST auth/customer/device/poll`
+    func devicePoll(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send(.POST, "auth/customer/device/poll", body: body, headers: [])
     }
 
     /// Deletes the signed-in customer's account with this business: their
