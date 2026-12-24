@@ -124,6 +124,96 @@ class ProductPrice {
       'ProductPrice(amount: $amount, from: $from, stock: $stock, ready: $ready)';
 }
 
+/// One step of a launch price: so many at this price, then the next step.
+class PriceReleaseTier {
+  const PriceReleaseTier({
+    required this.label,
+    required this.priceCents,
+    this.quantity,
+    this.remaining,
+    required this.state,
+  });
+
+  final String label;
+
+  /// Integer cents.
+  final int priceCents;
+
+  /// How many sell at this price. Null: no limit.
+  final int? quantity;
+
+  /// How many are left at this price. Null: no limit.
+  final int? remaining;
+
+  /// `sold`, `open` (the one checkout charges now) or `upcoming`. A value
+  /// this version doesn't know is kept as sent.
+  final String state;
+
+  bool get isSold => state == 'sold';
+  bool get isOpen => state == 'open';
+  bool get isUpcoming => state == 'upcoming';
+}
+
+/// A product's running launch price (`priceRelease`): what checkout charges
+/// now, how many are left at it, and the steps that follow.
+class PriceRelease {
+  const PriceRelease({
+    required this.name,
+    required this.currency,
+    required this.label,
+    required this.priceCents,
+    this.remaining,
+    required this.tiers,
+  });
+
+  final String name;
+
+  /// As sent, lowercase (`usd`).
+  final String currency;
+
+  /// The open step's label ("First 500 founders").
+  final String label;
+
+  /// What checkout charges for one now, in integer cents.
+  final int priceCents;
+
+  /// How many are left at this price. Null: no limit.
+  final int? remaining;
+
+  /// Every step, in order: sold, open, then upcoming.
+  final List<PriceReleaseTier> tiers;
+
+  /// What checkout charges for one now, in dollars, as variant prices are.
+  double get price => priceCents / 100;
+
+  /// Null when [json] isn't a release or has no numeric `priceCents`. Steps
+  /// without a numeric `priceCents` are left out.
+  static PriceRelease? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final priceCents = _num(json['priceCents']);
+    if (priceCents == null) return null;
+    final currency = _text(json['currency']);
+    return PriceRelease(
+      name: _text(json['name']),
+      currency: currency.isEmpty ? 'usd' : currency,
+      label: _text(json['label']),
+      priceCents: priceCents.round(),
+      remaining: _num(json['remaining'])?.toInt(),
+      tiers: [
+        for (final tier in _records(json['tiers']))
+          if (_num(tier['priceCents']) != null)
+            PriceReleaseTier(
+              label: _text(tier['label']),
+              priceCents: _num(tier['priceCents'])!.round(),
+              quantity: _num(tier['quantity'])?.toInt(),
+              remaining: _num(tier['remaining'])?.toInt(),
+              state: _text(tier['state']),
+            ),
+      ],
+    );
+  }
+}
+
 const _sizeOrder = [
   'XXS',
   '2XS',
@@ -156,6 +246,7 @@ class ProductView {
     required this.optionValues,
     required this.features,
     required this.specs,
+    this.priceRelease,
   })  : _variantImages = variantImages,
         _optionTitles = optionTitles;
 
@@ -173,6 +264,11 @@ class ProductView {
   final List<OptionValue> optionValues;
   final List<String> features;
   final List<SpecGroup> specs;
+
+  /// The running launch price, or null when the product has none. While it
+  /// runs, checkout charges its price for the product whatever the style or
+  /// options, and [price] answers the same.
+  final PriceRelease? priceRelease;
 
   factory ProductView.fromJson(Map<String, dynamic> json) {
     final category = json['category'];
@@ -261,6 +357,7 @@ class ProductView {
               ))
           .where((group) => group.name.isNotEmpty && group.rows.isNotEmpty)
           .toList(),
+      priceRelease: PriceRelease.fromJson(json['priceRelease']),
     );
   }
 
@@ -308,6 +405,11 @@ class ProductView {
 
   /// The price for a style and the options chosen so far (`chosen` maps an
   /// option group's id to an option value's id).
+  ///
+  /// While a launch price runs ([priceRelease]) the amount is the release's,
+  /// as checkout charges it: one price for the product, the same for every
+  /// style and option, so it is never a "from" price. Stock and `ready` still
+  /// follow the style and the options chosen.
   ProductPrice price(String variantId, Map<String, String> chosen) {
     ProductVariant? variant;
     for (final candidate in variants) {
@@ -316,10 +418,11 @@ class ProductView {
     if (variant == null || !variant.available) {
       return const ProductPrice(from: false, stock: 0, ready: false);
     }
+    final release = priceRelease?.price;
     final groups = optionGroups(variantId);
     if (groups.isEmpty) {
       return ProductPrice(
-          amount: variant.price,
+          amount: release ?? variant.price,
           from: false,
           stock: variant.stock,
           ready: true);
@@ -329,6 +432,9 @@ class ProductView {
         _firstWhere(group.values, (value) => value.id == chosen[group.id]),
     ];
     if (picks.any((pick) => pick == null)) {
+      if (release != null) {
+        return ProductPrice(amount: release, from: false, ready: false);
+      }
       var lowest = 0.0;
       for (final group in groups) {
         final open = group.values
@@ -343,7 +449,8 @@ class ProductView {
     }
     final stocks = picks.map((pick) => pick!.stock).whereType<int>();
     return ProductPrice(
-      amount: picks.fold<double>(0, (sum, pick) => sum + pick!.price),
+      amount:
+          release ?? picks.fold<double>(0, (sum, pick) => sum + pick!.price),
       from: false,
       stock: stocks.isEmpty ? null : stocks.reduce((a, b) => a < b ? a : b),
       ready: true,

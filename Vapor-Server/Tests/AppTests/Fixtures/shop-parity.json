@@ -303,7 +303,8 @@
               }
             ]
           }
-        ]
+        ],
+        "priceRelease": null
       },
       "defaultVariant": "v-cloud",
       "allOptionGroups": [
@@ -1003,7 +1004,8 @@
           }
         ],
         "features": [],
-        "specs": []
+        "specs": [],
+        "priceRelease": null
       },
       "defaultVariant": "v-tee",
       "allOptionGroups": [
@@ -1287,7 +1289,8 @@
         "optionTitles": [],
         "optionValues": [],
         "features": [],
-        "specs": []
+        "specs": [],
+        "priceRelease": null
       },
       "defaultVariant": "v-a",
       "allOptionGroups": [],
@@ -1386,7 +1389,8 @@
         "optionTitles": [],
         "optionValues": [],
         "features": [],
-        "specs": []
+        "specs": [],
+        "priceRelease": null
       },
       "defaultVariant": "v-gone",
       "allOptionGroups": [],
@@ -1447,7 +1451,8 @@
         "optionTitles": [],
         "optionValues": [],
         "features": [],
-        "specs": []
+        "specs": [],
+        "priceRelease": null
       },
       "defaultVariant": null,
       "allOptionGroups": [],
@@ -1493,7 +1498,8 @@
         "optionTitles": [],
         "optionValues": [],
         "features": [],
-        "specs": []
+        "specs": [],
+        "priceRelease": null
       },
       "defaultVariant": null,
       "allOptionGroups": [],
@@ -1504,6 +1510,1184 @@
         }
       ],
       "variants": [],
+      "unknownVariant": {
+        "gallery": [],
+        "price": {
+          "amount": null,
+          "from": false,
+          "stock": 0,
+          "ready": false
+        }
+      }
+    },
+    {
+      "input": {
+        "id": "p-founders",
+        "name": "Founder's Edition",
+        "images": [
+          "https://img.example/f.webp"
+        ],
+        "variants": [
+          {
+            "id": "v-std",
+            "name": "Standard",
+            "price": 39.99,
+            "stock": 5
+          },
+          {
+            "id": "v-gone",
+            "name": "Signed",
+            "price": 59.99,
+            "stock": 0
+          },
+          {
+            "id": "v-deluxe",
+            "name": "Deluxe",
+            "price": 49.99,
+            "stock": null
+          }
+        ],
+        "crossVariantTitles": [
+          {
+            "id": "t-size",
+            "title": "Size",
+            "variantId": null
+          },
+          {
+            "id": "t-case",
+            "title": "Case",
+            "variantId": "v-deluxe"
+          }
+        ],
+        "crossVariants": [
+          {
+            "id": "o-l",
+            "crossVariantTitleId": "t-size",
+            "value": "L",
+            "price": 44.99,
+            "stock": null
+          },
+          {
+            "id": "o-s",
+            "crossVariantTitleId": "t-size",
+            "value": "S",
+            "price": 39.99,
+            "stock": 3
+          },
+          {
+            "id": "o-m",
+            "crossVariantTitleId": "t-size",
+            "value": "M",
+            "price": 39.99,
+            "stock": 0
+          },
+          {
+            "id": "o-tin",
+            "crossVariantTitleId": "t-case",
+            "value": "Tin",
+            "price": 10,
+            "stock": 2
+          }
+        ],
+        "priceRelease": {
+          "name": "Founder's Edition",
+          "currency": "usd",
+          "label": "First 500 founders",
+          "priceCents": 2999,
+          "remaining": 500,
+          "tiers": [
+            {
+              "label": "First 500 founders",
+              "priceCents": 2999,
+              "quantity": 500,
+              "remaining": 500,
+              "state": "open"
+            },
+            {
+              "label": "Next 1,000 founders",
+              "priceCents": 3499,
+              "quantity": 1000,
+              "remaining": 1000,
+              "state": "upcoming"
+            },
+            {
+              "label": "Final founder release",
+              "priceCents": 3999,
+              "quantity": null,
+              "remaining": null,
+              "state": "upcoming"
+            }
+          ]
+        }
+      },
+      "view": {
+        "id": "p-founders",
+        "name": "Founder's Edition",
+        "description": "",
+        "categoryId": null,
+        "categoryName": null,
+        "images": [
+          "https://img.example/f.webp"
+        ],
+        "variants": [
+          {
+            "id": "v-std",
+            "name": "Standard",
+            "price": 39.99,
+            "stock": 5,
+            "available": true
+          },
+          {
+            "id": "v-gone",
+            "name": "Signed",
+            "price": 59.99,
+            "stock": 0,
+            "available": false
+          },
+          {
+            "id": "v-deluxe",
+            "name": "Deluxe",
+            "price": 49.99,
+            "stock": null,
+            "available": true
+          }
+        ],
+        "variantImages": [],
+        "optionTitles": [
+          {
+            "id": "t-size",
+            "title": "Size",
+            "variantId": null
+          },
+          {
+            "id": "t-case",
+            "title": "Case",
+            "variantId": "v-deluxe"
+          }
+        ],
+        "optionValues": [
+          {
+            "id": "o-l",
+            "titleId": "t-size",
+            "value": "L",
+            "price": 44.99,
+            "stock": null,
+            "available": true
+          },
+          {
+            "id": "o-s",
+            "titleId": "t-size",
+            "value": "S",
+            "price": 39.99,
+            "stock": 3,
+            "available": true
+          },
+          {
+            "id": "o-m",
+            "titleId": "t-size",
+            "value": "M",
+            "price": 39.99,
+            "stock": 0,
+            "available": false
+          },
+          {
+            "id": "o-tin",
+            "titleId": "t-case",
+            "value": "Tin",
+            "price": 10,
+            "stock": 2,
+            "available": true
+          }
+        ],
+        "features": [],
+        "specs": [],
+        "priceRelease": {
+          "name": "Founder's Edition",
+          "currency": "usd",
+          "label": "First 500 founders",
+          "priceCents": 2999,
+          "remaining": 500,
+          "tiers": [
+            {
+              "label": "First 500 founders",
+              "priceCents": 2999,
+              "quantity": 500,
+              "remaining": 500,
+              "state": "open"
+            },
+            {
+              "label": "Next 1,000 founders",
+              "priceCents": 3499,
+              "quantity": 1000,
+              "remaining": 1000,
+              "state": "upcoming"
+            },
+            {
+              "label": "Final founder release",
+              "priceCents": 3999,
+              "quantity": null,
+              "remaining": null,
+              "state": "upcoming"
+            }
+          ]
+        }
+      },
+      "defaultVariant": "v-std",
+      "allOptionGroups": [
+        {
+          "id": "t-size",
+          "title": "Size",
+          "values": [
+            {
+              "id": "o-s",
+              "titleId": "t-size",
+              "value": "S",
+              "price": 39.99,
+              "stock": 3,
+              "available": true
+            },
+            {
+              "id": "o-m",
+              "titleId": "t-size",
+              "value": "M",
+              "price": 39.99,
+              "stock": 0,
+              "available": false
+            },
+            {
+              "id": "o-l",
+              "titleId": "t-size",
+              "value": "L",
+              "price": 44.99,
+              "stock": null,
+              "available": true
+            }
+          ],
+          "variantId": null
+        },
+        {
+          "id": "t-case",
+          "title": "Case",
+          "values": [
+            {
+              "id": "o-tin",
+              "titleId": "t-case",
+              "value": "Tin",
+              "price": 10,
+              "stock": 2,
+              "available": true
+            }
+          ],
+          "variantId": "v-deluxe"
+        }
+      ],
+      "photoSets": [
+        {
+          "variantId": "",
+          "photos": [
+            "https://img.example/f.webp"
+          ]
+        }
+      ],
+      "variants": [
+        {
+          "id": "v-std",
+          "gallery": [
+            "https://img.example/f.webp"
+          ],
+          "groups": [
+            {
+              "id": "t-size",
+              "title": "Size",
+              "values": [
+                {
+                  "id": "o-s",
+                  "titleId": "t-size",
+                  "value": "S",
+                  "price": 39.99,
+                  "stock": 3,
+                  "available": true
+                },
+                {
+                  "id": "o-m",
+                  "titleId": "t-size",
+                  "value": "M",
+                  "price": 39.99,
+                  "stock": 0,
+                  "available": false
+                },
+                {
+                  "id": "o-l",
+                  "titleId": "t-size",
+                  "value": "L",
+                  "price": 44.99,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            }
+          ],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-s"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": 3,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-l"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-m"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "nope"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-s",
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": 3,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-m",
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            }
+          ]
+        },
+        {
+          "id": "v-gone",
+          "gallery": [
+            "https://img.example/f.webp"
+          ],
+          "groups": [
+            {
+              "id": "t-size",
+              "title": "Size",
+              "values": [
+                {
+                  "id": "o-s",
+                  "titleId": "t-size",
+                  "value": "S",
+                  "price": 39.99,
+                  "stock": 3,
+                  "available": true
+                },
+                {
+                  "id": "o-m",
+                  "titleId": "t-size",
+                  "value": "M",
+                  "price": 39.99,
+                  "stock": 0,
+                  "available": false
+                },
+                {
+                  "id": "o-l",
+                  "titleId": "t-size",
+                  "value": "L",
+                  "price": 44.99,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            }
+          ],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-s"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-l"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-m"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "nope"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-s",
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-m",
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            }
+          ]
+        },
+        {
+          "id": "v-deluxe",
+          "gallery": [
+            "https://img.example/f.webp"
+          ],
+          "groups": [
+            {
+              "id": "t-size",
+              "title": "Size",
+              "values": [
+                {
+                  "id": "o-s",
+                  "titleId": "t-size",
+                  "value": "S",
+                  "price": 39.99,
+                  "stock": 3,
+                  "available": true
+                },
+                {
+                  "id": "o-m",
+                  "titleId": "t-size",
+                  "value": "M",
+                  "price": 39.99,
+                  "stock": 0,
+                  "available": false
+                },
+                {
+                  "id": "o-l",
+                  "titleId": "t-size",
+                  "value": "L",
+                  "price": 44.99,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            },
+            {
+              "id": "t-case",
+              "title": "Case",
+              "values": [
+                {
+                  "id": "o-tin",
+                  "titleId": "t-case",
+                  "value": "Tin",
+                  "price": 10,
+                  "stock": 2,
+                  "available": true
+                }
+              ]
+            }
+          ],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-s"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-l"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-m"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "nope"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-s",
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": 2,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-size": "o-m",
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            },
+            {
+              "chosen": {
+                "t-case": "o-tin"
+              },
+              "price": {
+                "amount": 29.99,
+                "from": false,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-founders",
+                "name": "Founder's Edition",
+                "image": "https://img.example/f.webp",
+                "priceCents": 2999
+              }
+            }
+          ]
+        }
+      ],
+      "unknownVariant": {
+        "gallery": [
+          "https://img.example/f.webp"
+        ],
+        "price": {
+          "amount": null,
+          "from": false,
+          "stock": 0,
+          "ready": false
+        }
+      }
+    },
+    {
+      "input": {
+        "id": "p-early",
+        "name": "Early Bird",
+        "variants": [
+          {
+            "id": "v-gone",
+            "name": "First run",
+            "price": 25,
+            "stock": 0
+          },
+          {
+            "id": "v-one",
+            "name": "Second run",
+            "price": 25
+          },
+          {
+            "id": "v-free",
+            "name": "Sample",
+            "price": null
+          }
+        ],
+        "priceRelease": {
+          "label": " Early ",
+          "priceCents": 1950,
+          "quantity": 10,
+          "tiers": [
+            {
+              "label": "Early",
+              "priceCents": 1950,
+              "quantity": 10,
+              "remaining": 4,
+              "state": "paused"
+            },
+            {
+              "label": "No price",
+              "state": "upcoming"
+            },
+            "x",
+            null,
+            {
+              "label": "Later",
+              "priceCents": 2500
+            }
+          ]
+        }
+      },
+      "view": {
+        "id": "p-early",
+        "name": "Early Bird",
+        "description": "",
+        "categoryId": null,
+        "categoryName": null,
+        "images": [],
+        "variants": [
+          {
+            "id": "v-gone",
+            "name": "First run",
+            "price": 25,
+            "stock": 0,
+            "available": false
+          },
+          {
+            "id": "v-one",
+            "name": "Second run",
+            "price": 25,
+            "stock": null,
+            "available": true
+          },
+          {
+            "id": "v-free",
+            "name": "Sample",
+            "price": null,
+            "stock": null,
+            "available": true
+          }
+        ],
+        "variantImages": [],
+        "optionTitles": [],
+        "optionValues": [],
+        "features": [],
+        "specs": [],
+        "priceRelease": {
+          "name": "",
+          "currency": "usd",
+          "label": "Early",
+          "priceCents": 1950,
+          "remaining": null,
+          "tiers": [
+            {
+              "label": "Early",
+              "priceCents": 1950,
+              "quantity": 10,
+              "remaining": 4,
+              "state": "paused"
+            },
+            {
+              "label": "Later",
+              "priceCents": 2500,
+              "quantity": null,
+              "remaining": null,
+              "state": ""
+            }
+          ]
+        }
+      },
+      "defaultVariant": "v-one",
+      "allOptionGroups": [],
+      "photoSets": [
+        {
+          "variantId": "",
+          "photos": []
+        }
+      ],
+      "variants": [
+        {
+          "id": "v-gone",
+          "gallery": [],
+          "groups": [],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": 0,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-early",
+                "name": "Early Bird",
+                "image": null,
+                "priceCents": 1950
+              }
+            }
+          ]
+        },
+        {
+          "id": "v-one",
+          "gallery": [],
+          "groups": [],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 19.5,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-early",
+                "name": "Early Bird",
+                "image": null,
+                "priceCents": 1950
+              }
+            }
+          ]
+        },
+        {
+          "id": "v-free",
+          "gallery": [],
+          "groups": [],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": null,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-early",
+                "name": "Early Bird",
+                "image": null,
+                "priceCents": 1950
+              }
+            }
+          ]
+        }
+      ],
+      "unknownVariant": {
+        "gallery": [],
+        "price": {
+          "amount": null,
+          "from": false,
+          "stock": 0,
+          "ready": false
+        }
+      }
+    },
+    {
+      "input": {
+        "id": "p-not-yet",
+        "name": "Not Yet",
+        "variants": [
+          {
+            "id": "v",
+            "name": "Default",
+            "price": 12.5,
+            "stock": 1
+          }
+        ],
+        "priceRelease": {
+          "name": "Soon",
+          "priceCents": "999",
+          "tiers": []
+        }
+      },
+      "view": {
+        "id": "p-not-yet",
+        "name": "Not Yet",
+        "description": "",
+        "categoryId": null,
+        "categoryName": null,
+        "images": [],
+        "variants": [
+          {
+            "id": "v",
+            "name": "Default",
+            "price": 12.5,
+            "stock": 1,
+            "available": true
+          }
+        ],
+        "variantImages": [],
+        "optionTitles": [],
+        "optionValues": [],
+        "features": [],
+        "specs": [],
+        "priceRelease": null
+      },
+      "defaultVariant": "v",
+      "allOptionGroups": [],
+      "photoSets": [
+        {
+          "variantId": "",
+          "photos": []
+        }
+      ],
+      "variants": [
+        {
+          "id": "v",
+          "gallery": [],
+          "groups": [],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 12.5,
+                "from": false,
+                "stock": 1,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-not-yet",
+                "name": "Not Yet",
+                "image": null,
+                "priceCents": 1250
+              }
+            }
+          ]
+        }
+      ],
+      "unknownVariant": {
+        "gallery": [],
+        "price": {
+          "amount": null,
+          "from": false,
+          "stock": 0,
+          "ready": false
+        }
+      }
+    },
+    {
+      "input": {
+        "id": "p-none",
+        "name": "None",
+        "variants": [
+          {
+            "id": "v",
+            "name": "Default",
+            "price": 12.5
+          }
+        ],
+        "priceRelease": null
+      },
+      "view": {
+        "id": "p-none",
+        "name": "None",
+        "description": "",
+        "categoryId": null,
+        "categoryName": null,
+        "images": [],
+        "variants": [
+          {
+            "id": "v",
+            "name": "Default",
+            "price": 12.5,
+            "stock": null,
+            "available": true
+          }
+        ],
+        "variantImages": [],
+        "optionTitles": [],
+        "optionValues": [],
+        "features": [],
+        "specs": [],
+        "priceRelease": null
+      },
+      "defaultVariant": "v",
+      "allOptionGroups": [],
+      "photoSets": [
+        {
+          "variantId": "",
+          "photos": []
+        }
+      ],
+      "variants": [
+        {
+          "id": "v",
+          "gallery": [],
+          "groups": [],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 12.5,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-none",
+                "name": "None",
+                "image": null,
+                "priceCents": 1250
+              }
+            }
+          ]
+        }
+      ],
       "unknownVariant": {
         "gallery": [],
         "price": {

@@ -23,6 +23,7 @@
 		galleryFor,
 		optionGroupsFor,
 		priceFor,
+		startingPrice,
 		toProductView,
 		type SavedProduct
 	} from '#lib/bd/shop.ts';
@@ -90,16 +91,12 @@
 	const gallery = $derived(galleryFor(view, variantId));
 	const groups = $derived(optionGroupsFor(view, variantId));
 	const price = $derived(priceFor(view, variantId, chosen));
+	const startDollars = $derived(price.amount ?? startingPrice(view));
 	const summary = $derived<SavedProduct>({
 		id: view.id,
 		name: view.name,
 		image: view.images[0] ?? null,
-		priceCents:
-			price.amount != null
-				? Math.round(price.amount * 100)
-				: (view.variants[0]?.price ?? null) != null
-					? Math.round((view.variants[0]?.price ?? 0) * 100)
-					: null
+		priceCents: startDollars != null ? Math.round(startDollars * 100) : null
 	});
 	const relatedCards = $derived<SavedProduct[]>(
 		related.map((rp) => ({

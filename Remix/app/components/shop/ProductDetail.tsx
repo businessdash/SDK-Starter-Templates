@@ -30,6 +30,7 @@ import {
 	priceFor,
 	recentlyViewed,
 	type SavedProduct,
+	startingPrice,
 	toProductView,
 } from "./shop";
 import { VariantPicker } from "./VariantPicker";
@@ -106,7 +107,7 @@ export function ProductDetail({
 	const gallery = galleryFor(view, variantId);
 	const groups = optionGroupsFor(view, variantId);
 	const price = priceFor(view, variantId, chosen);
-	const startDollars = price.amount ?? view.variants[0]?.price ?? null;
+	const startDollars = price.amount ?? startingPrice(view);
 	const summary: SavedProduct = {
 		id: view.id,
 		name: view.name,

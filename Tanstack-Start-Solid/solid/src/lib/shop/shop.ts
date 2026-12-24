@@ -58,6 +58,38 @@ export type SpecGroup = {
 	rows: { label: string; value: string }[];
 };
 
+/** One step of a launch price's ladder. */
+export type PriceReleaseTier = {
+	label: string;
+	/** Cents. */
+	priceCents: number;
+	/** How many the price is for; null on a last price that stays open. */
+	quantity: number | null;
+	/** How many are left at this price; null when it is uncapped. */
+	remaining: number | null;
+	/** "sold", "open" (what checkout charges now) or "upcoming". */
+	state: string;
+};
+
+/**
+ * A running launch price ("first 500 at $29.99, then $34.99"). While one
+ * runs, checkout charges its price for the product, whatever variant and
+ * options are chosen.
+ */
+export type PriceRelease = {
+	name: string;
+	/** Lowercase, as the server sends it ("usd"). */
+	currency: string;
+	/** The open step's label ("First 500 founders"). */
+	label: string;
+	/** Cents: what checkout charges now. */
+	priceCents: number;
+	/** How many are left at this price; null when it is uncapped. */
+	remaining: number | null;
+	/** The whole ladder, in order. */
+	tiers: PriceReleaseTier[];
+};
+
 export type ProductView = {
 	id: string;
 	name: string;
@@ -72,6 +104,11 @@ export type ProductView = {
 	optionValues: (OptionValue & { titleId: string; stock: number | null })[];
 	features: string[];
 	specs: SpecGroup[];
+	/**
+	 * The running launch price, or null without one. While it runs,
+	 * `priceFor` gives its price, as checkout charges it.
+	 */
+	priceRelease: PriceRelease | null;
 };
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -103,6 +140,32 @@ export function readSpecs(raw: unknown): {
 	return { features, specs };
 }
 
+/**
+ * Read `priceRelease`. null when it is absent, null, or has no numeric
+ * `priceCents`; a step without a numeric price is left out.
+ */
+export function readPriceRelease(raw: unknown): PriceRelease | null {
+	const release = records<"name" | "currency" | "label" | "priceCents" | "remaining" | "tiers">([raw])[0];
+	const priceCents = num(release?.priceCents);
+	if (!release || priceCents === null) return null;
+	return {
+		name: text(release.name),
+		currency: text(release.currency) || "usd",
+		label: text(release.label),
+		priceCents,
+		remaining: num(release.remaining),
+		tiers: records<"label" | "priceCents" | "quantity" | "remaining" | "state">(release.tiers)
+			.filter((tier) => num(tier.priceCents) !== null)
+			.map((tier) => ({
+				label: text(tier.label),
+				priceCents: num(tier.priceCents) ?? 0,
+				quantity: num(tier.quantity),
+				remaining: num(tier.remaining),
+				state: text(tier.state),
+			})),
+	};
+}
+
 /** Shape a `storefront.getProduct` response for the product page. */
 export function toProductView(product: object): ProductView {
 	const detail: Fields<
@@ -118,6 +181,7 @@ export function toProductView(product: object): ProductView {
 		| "crossVariantTitles"
 		| "crossVariants"
 		| "specifications"
+		| "priceRelease"
 	> = product;
 	const category: Fields<"name"> | null =
 		detail.category && typeof detail.category === "object"
@@ -172,6 +236,7 @@ export function toProductView(product: object): ProductView {
 			available: option.isLive !== false && num(option.stock) !== 0,
 		})),
 		...readSpecs(detail.specifications),
+		priceRelease: readPriceRelease(detail.priceRelease),
 	};
 }
 
@@ -283,8 +348,24 @@ export type Price = {
 /**
  * The price shown for a variant and the options chosen so far (`chosen` maps
  * an option group's id to an option value's id).
+ *
+ * While a price release runs, the amount is the release's price: checkout
+ * charges that for the product whatever variant and options are chosen, so
+ * options add nothing and there is no "from". What can be bought, the stock
+ * and `ready` are worked out as always.
  */
 export function priceFor(
+	view: ProductView,
+	variantId: string,
+	chosen: Record<string, string>,
+): Price {
+	const usual = usualPrice(view, variantId, chosen);
+	if (!view.priceRelease || usual.amount === null) return usual;
+	return { ...usual, amount: view.priceRelease.priceCents / 100, from: false };
+}
+
+/** The price without a price release: the variant's own, or its options'. */
+function usualPrice(
 	view: ProductView,
 	variantId: string,
 	chosen: Record<string, string>,
@@ -333,6 +414,15 @@ export function priceFor(
 	};
 }
 
+/**
+ * The price a product is listed at when a choice has none (dollars): the
+ * release's while one runs, else the first variant's.
+ */
+export function startingPrice(view: ProductView): number | null {
+	if (view.priceRelease) return view.priceRelease.priceCents / 100;
+	return view.variants[0]?.price ?? null;
+}
+
 /** The chosen options as the cart line's `options` ({ Size: "M" }). */
 export function chosenOptions(
 	view: ProductView,
@@ -354,7 +444,7 @@ export function productSummary(
 	chosen: Record<string, string>,
 ): SavedProduct {
 	const price = priceFor(view, variantId, chosen);
-	const start = price.amount ?? view.variants[0]?.price ?? null;
+	const start = price.amount ?? startingPrice(view);
 	return {
 		id: view.id,
 		name: view.name,

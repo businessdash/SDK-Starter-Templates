@@ -24,3 +24,4 @@ export 'src/seo.dart';
 export 'src/shop.dart';
 export 'src/social_platforms.generated.dart';
 export 'src/socials.dart';
+export 'src/unlocks.dart';

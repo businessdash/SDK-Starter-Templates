@@ -22,7 +22,7 @@ class Shop
     /**
      * Shape a `storefront.getProduct` response for the product page.
      *
-     * @return array{id: string, name: string, description: string, categoryId: ?string, categoryName: ?string, images: list<string>, variants: list<array{id: string, name: string, price: int|float|null, stock: int|float|null, available: bool}>, variantImages: list<array{variantId: string, url: string, order: int|float}>, optionTitles: list<array{id: string, title: string, variantId: ?string}>, optionValues: list<array{id: string, titleId: string, value: string, price: int|float, stock: int|float|null, available: bool}>, features: list<string>, specs: list<array{name: string, rows: list<array{label: string, value: string}>}>}
+     * @return array{id: string, name: string, description: string, categoryId: ?string, categoryName: ?string, images: list<string>, variants: list<array{id: string, name: string, price: int|float|null, stock: int|float|null, available: bool}>, variantImages: list<array{variantId: string, url: string, order: int|float}>, optionTitles: list<array{id: string, title: string, variantId: ?string}>, optionValues: list<array{id: string, titleId: string, value: string, price: int|float, stock: int|float|null, available: bool}>, features: list<string>, specs: list<array{name: string, rows: list<array{label: string, value: string}>}>, priceRelease: ?array{name: string, currency: string, label: string, priceCents: int|float, remaining: int|float|null, tiers: list<array{label: string, priceCents: int|float, quantity: int|float|null, remaining: int|float|null, state: string}>}}
      */
     public static function productView(array $product): array
     {
@@ -79,6 +79,7 @@ class Shop
             ], self::records($product['crossVariants'] ?? null)),
             'features' => $specs['features'],
             'specs' => $specs['specs'],
+            'priceRelease' => self::priceRelease($product['priceRelease'] ?? null),
         ];
     }
 
@@ -163,9 +164,41 @@ class Shop
      * The price shown for a variant and the options chosen so far (`$chosen`
      * maps an option group's id to an option value's id).
      *
+     * While a price release runs, the amount is the release's price: checkout
+     * charges that for the product whatever variant and options are chosen,
+     * so options add nothing and there is no "from". What can be bought, the
+     * stock and `ready` are worked out as always.
+     *
      * @return array{amount: int|float|null, from: bool, stock: int|float|null, ready: bool}
      */
     public static function priceFor(array $view, string $variantId, array $chosen = []): array
+    {
+        $usual = self::usualPrice($view, $variantId, $chosen);
+        $release = $view['priceRelease'] ?? null;
+        if (! $release || $usual['amount'] === null) {
+            return $usual;
+        }
+
+        return ['amount' => $release['priceCents'] / 100, 'from' => false] + $usual;
+    }
+
+    /**
+     * The price a product is listed at when a choice has none (dollars): the
+     * release's while one runs, else the first variant's.
+     */
+    public static function startingPrice(array $view): int|float|null
+    {
+        $release = $view['priceRelease'] ?? null;
+
+        return $release ? $release['priceCents'] / 100 : ($view['variants'][0]['price'] ?? null);
+    }
+
+    /**
+     * The price without a price release: the variant's own, or its options'.
+     *
+     * @return array{amount: int|float|null, from: bool, stock: int|float|null, ready: bool}
+     */
+    private static function usualPrice(array $view, string $variantId, array $chosen): array
     {
         $variant = null;
         foreach ($view['variants'] as $candidate) {
@@ -223,7 +256,7 @@ class Shop
      */
     public static function productSummary(array $view, string $variantId, array $chosen = []): array
     {
-        $start = self::priceFor($view, $variantId, $chosen)['amount'] ?? ($view['variants'][0]['price'] ?? null);
+        $start = self::priceFor($view, $variantId, $chosen)['amount'] ?? self::startingPrice($view);
 
         return [
             'id' => $view['id'],
@@ -317,6 +350,41 @@ class Shop
         }
 
         return ['features' => $features, 'specs' => $specs];
+    }
+
+    /**
+     * Read `priceRelease`. null when it is absent, null, or has no numeric
+     * `priceCents`; a step without a numeric price is left out.
+     */
+    private static function priceRelease(mixed $raw): ?array
+    {
+        $priceCents = is_array($raw) ? self::num($raw['priceCents'] ?? null) : null;
+        if ($priceCents === null) {
+            return null;
+        }
+        $tiers = [];
+        foreach (self::records($raw['tiers'] ?? null) as $tier) {
+            $cents = self::num($tier['priceCents'] ?? null);
+            if ($cents === null) {
+                continue;
+            }
+            $tiers[] = [
+                'label' => self::text($tier['label'] ?? null),
+                'priceCents' => $cents,
+                'quantity' => self::num($tier['quantity'] ?? null),
+                'remaining' => self::num($tier['remaining'] ?? null),
+                'state' => self::text($tier['state'] ?? null),
+            ];
+        }
+
+        return [
+            'name' => self::text($raw['name'] ?? null),
+            'currency' => self::text($raw['currency'] ?? null) ?: 'usd',
+            'label' => self::text($raw['label'] ?? null),
+            'priceCents' => $priceCents,
+            'remaining' => self::num($raw['remaining'] ?? null),
+            'tiers' => $tiers,
+        ];
     }
 
     private static function text(mixed $value): string

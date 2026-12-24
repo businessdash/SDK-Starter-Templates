@@ -58,6 +58,91 @@ public data class ProductPrice(
     val ready: Boolean,
 )
 
+/** Where a price in a price release stands. */
+public enum class PriceReleaseTierState {
+    /** Every one at this price has been bought. */
+    SOLD,
+
+    /** The price checkout charges now. */
+    OPEN,
+
+    /** A later price, not reached yet. */
+    UPCOMING,
+
+    /** A state this version of the library doesn't know. */
+    UNKNOWN;
+
+    public companion object {
+        /** Read the server's word for it. Anything it doesn't know is [UNKNOWN], never an error. */
+        public fun parse(raw: String?): PriceReleaseTierState = when (raw) {
+            "sold" -> SOLD
+            "open" -> OPEN
+            "upcoming" -> UPCOMING
+            else -> UNKNOWN
+        }
+    }
+}
+
+/** One price in a price release: "First 500 founders" at $29.99. */
+public data class PriceReleaseTier(
+    val label: String,
+    /** **Cents.** */
+    val priceCents: Int,
+    /** How many the price is for. Null on a last price that stays open. */
+    val quantity: Int? = null,
+    /** How many are left at this price. Null when it is uncapped. */
+    val remaining: Int? = null,
+    val state: PriceReleaseTierState = PriceReleaseTierState.UNKNOWN,
+)
+
+/**
+ * A running price release on a product: a ladder of prices sold in order
+ * ("first 500 at $29.99, then $34.99"). [priceCents], [label] and [remaining]
+ * are the price checkout charges now; [tiers] is the whole ladder.
+ */
+public data class PriceRelease(
+    val name: String,
+    /** Lowercase, as the server sends it: "usd". */
+    val currency: String,
+    val label: String,
+    /** **Cents.** What checkout charges for one, whichever style or options are chosen. */
+    val priceCents: Int,
+    /** How many are left at this price. Null when it is uncapped. */
+    val remaining: Int? = null,
+    val tiers: List<PriceReleaseTier> = emptyList(),
+) {
+    /** [priceCents] in **dollars**, as variants and options carry their prices. */
+    public val price: Double get() = priceCents / 100.0
+
+    public companion object {
+        /**
+         * Read a product response's `priceRelease`. Null when there is none
+         * (absent or JSON null) or it has no numeric `priceCents`; a price in
+         * the ladder without one is left out. Never an error.
+         */
+        public fun from(json: JsonElement?): PriceRelease? {
+            val release = json as? JsonObject ?: return null
+            val priceCents = number(release["priceCents"])?.toInt() ?: return null
+            return PriceRelease(
+                name = text(release["name"]),
+                currency = text(release["currency"]).ifEmpty { "usd" },
+                label = text(release["label"]),
+                priceCents = priceCents,
+                remaining = number(release["remaining"])?.toInt(),
+                tiers = records(release["tiers"]).mapNotNull { tier ->
+                    PriceReleaseTier(
+                        label = text(tier["label"]),
+                        priceCents = number(tier["priceCents"])?.toInt() ?: return@mapNotNull null,
+                        quantity = number(tier["quantity"])?.toInt(),
+                        remaining = number(tier["remaining"])?.toInt(),
+                        state = PriceReleaseTierState.parse(text(tier["state"])),
+                    )
+                },
+            )
+        }
+    }
+}
+
 private data class OptionTitle(val id: String, val title: String, val variantId: String?)
 
 private data class VariantImage(val variantId: String, val url: String, val order: Double)
@@ -80,6 +165,12 @@ public class ProductView private constructor(
     public val optionValues: List<OptionValue>,
     public val features: List<String>,
     public val specs: List<SpecGroup>,
+    /**
+     * The product's running price release, or null without one. While it
+     * runs, checkout charges its price for the product, not a style's or an
+     * option's own, and [price] answers the same.
+     */
+    public val priceRelease: PriceRelease?,
 ) {
     /** The style a page opens on: the first one that can be bought. */
     public val defaultVariant: ProductVariant?
@@ -110,21 +201,28 @@ public class ProductView private constructor(
     /**
      * The price for a style and the options chosen so far ([chosen] maps an
      * option group's id to an option value's id).
+     *
+     * While a price release runs ([priceRelease]) the amount is the release's
+     * price, whichever style and options are chosen, because that is what
+     * checkout charges; it is never a "from" price. What can be bought, the
+     * stock and `ready` are worked out as without one.
      */
     public fun price(variantId: String, chosen: Map<String, String>): ProductPrice {
         val variant = variants.lastOrNull { it.id == variantId }
         if (variant == null || !variant.available) return ProductPrice(amount = null, from = false, stock = 0, ready = false)
         val groups = optionGroups(variantId)
-        if (groups.isEmpty()) return ProductPrice(variant.price, from = false, stock = variant.stock, ready = true)
+        val release = priceRelease?.price
+        if (groups.isEmpty()) return ProductPrice(release ?: variant.price, from = false, stock = variant.stock, ready = true)
         val picks = groups.map { group -> group.values.firstOrNull { it.id == chosen[group.id] } }
         if (picks.any { it == null }) {
+            if (release != null) return ProductPrice(release, from = false, ready = false)
             val lowest = groups.sumOf { group -> group.values.filter { it.available }.minOfOrNull { it.price } ?: 0.0 }
             return ProductPrice(lowest, from = true, ready = false)
         }
         val chosenValues = picks.filterNotNull()
         if (chosenValues.any { !it.available }) return ProductPrice(amount = null, from = false, stock = 0, ready = false)
         return ProductPrice(
-            amount = chosenValues.sumOf { it.price },
+            amount = release ?: chosenValues.sumOf { it.price },
             from = false,
             stock = chosenValues.mapNotNull { it.stock }.minOrNull(),
             ready = true,
@@ -195,6 +293,7 @@ public class ProductView private constructor(
                         )
                     }
                     .filter { it.name.isNotEmpty() && it.rows.isNotEmpty() },
+                priceRelease = PriceRelease.from(json["priceRelease"]),
             )
         }
     }

@@ -130,6 +130,134 @@ struct ProductViewTests {
     }
 }
 
+private func json(_ text: String) throws -> JSONValue {
+    try JSONDecoder.bd.decode(JSONValue.self, from: Data(text.utf8))
+}
+
+@Suite("Price releases")
+struct PriceReleaseTests {
+    static let release = """
+    {"name":"Founder's Edition","currency":"usd","label":"First 500 founders","priceCents":2999,"remaining":500,"tiers":[{"label":"First 500 founders","priceCents":2999,"quantity":500,"remaining":500,"state":"open"},{"label":"Next 1,000 founders","priceCents":3499,"quantity":1000,"remaining":1000,"state":"upcoming"},{"label":"Final founder release","priceCents":3999,"quantity":null,"remaining":null,"state":"upcoming"}]}
+    """
+
+    /// The shoe of "Product page", with `priceRelease` set to `release`.
+    static func shoe(priceRelease release: String) -> String {
+        String(ProductViewTests.shoe.dropLast(1)) + #","priceRelease":"# + release + "}"
+    }
+
+    @Test("A running release reads with its whole ladder")
+    func parses() throws {
+        let release = try #require(try view(Self.shoe(priceRelease: Self.release)).priceRelease)
+        #expect(release.name == "Founder's Edition")
+        #expect(release.currency == "usd")
+        #expect(release.label == "First 500 founders")
+        #expect(release.priceCents == 2999)
+        #expect(release.price == 29.99)
+        #expect(release.remaining == 500)
+        #expect(release.tiers == [
+            .init(label: "First 500 founders", priceCents: 2999, quantity: 500, remaining: 500, state: .open),
+            .init(label: "Next 1,000 founders", priceCents: 3499, quantity: 1000, remaining: 1000, state: .upcoming),
+            .init(label: "Final founder release", priceCents: 3999, quantity: nil, remaining: nil, state: .upcoming),
+        ])
+    }
+
+    @Test("Absent, null and malformed all read as no release")
+    func missing() throws {
+        #expect(try view(ProductViewTests.shoe).priceRelease == nil)
+        #expect(try view(Self.shoe(priceRelease: "null")).priceRelease == nil)
+        #expect(try view(Self.shoe(priceRelease: #""soon""#)).priceRelease == nil)
+        #expect(try view(Self.shoe(priceRelease: "[]")).priceRelease == nil)
+        #expect(try view(Self.shoe(priceRelease: #"{"name":"x","label":"y"}"#)).priceRelease == nil)
+        #expect(try view(Self.shoe(priceRelease: #"{"priceCents":"2999"}"#)).priceRelease == nil)
+    }
+
+    @Test("A state added later and a step without a price don't break the ladder")
+    func lenient() throws {
+        let release = try #require(try view(Self.shoe(priceRelease: """
+        {"priceCents":2999,"tiers":[{"label":"A","priceCents":2999,"state":"paused"},{"label":"B"},"x"]}
+        """)).priceRelease)
+        #expect(release.currency == "usd")
+        #expect(release.remaining == nil)
+        #expect(release.tiers == [.init(label: "A", priceCents: 2999, quantity: nil, remaining: nil, state: .unknown("paused"))])
+    }
+
+    @Test("While a release runs the price is the release's, whatever is chosen")
+    func price() throws {
+        let product = try view(Self.shoe(priceRelease: Self.release))
+
+        // Options still open: no "from", checkout charges the one price.
+        #expect(product.price(variantID: "v2", chosen: [:]) == ProductPrice(amount: 29.99, from: false, stock: nil, ready: false))
+        // The $125 option adds nothing; its stock still counts.
+        #expect(product.price(variantID: "v2", chosen: ["t1": "o3"]) == ProductPrice(amount: 29.99, from: false, stock: 3, ready: true))
+        // What can't be bought still can't.
+        #expect(product.price(variantID: "v2", chosen: ["t1": "o2"]) == ProductPrice(amount: nil, from: false, stock: 0, ready: false))
+        #expect(product.price(variantID: "v1", chosen: [:]).amount == nil)
+
+        // A product with no options: the release's price, not the variant's.
+        let plain = try view(#"{"id":"p2","name":"Founders","variants":[{"id":"v","name":"Default","price":39.99}],"priceRelease":"# + Self.release + "}")
+        #expect(plain.price(variantID: "v", chosen: [:]) == ProductPrice(amount: 29.99, from: false, stock: nil, ready: true))
+    }
+}
+
+@Suite("Already unlocked")
+struct UnlocksTests {
+    /// Plus and Arcade each open one unlock; Founders is the bundle, listed
+    /// under both. The shirt is in the shop and under no unlock.
+    static let catalog = """
+    {"unlocks":[
+      {"name":"plus","trialDays":0,"products":[
+        {"id":"plus-product","variantId":"v1","name":"Plus","priceCents":1999,"currency":"usd"},
+        {"id":"founders","variantId":"v3","name":"Founders Edition","priceCents":2999,"currency":"usd"}],"plans":[]},
+      {"name":"games","trialDays":7,"products":[
+        {"id":"arcade","variantId":"v2","name":"Arcade","priceCents":999,"currency":"usd"},
+        {"id":"founders","variantId":"v3","name":"Founders Edition","priceCents":2999,"currency":"usd"}],"plans":[]}],
+     "storage":{}}
+    """
+
+    private func already(_ productID: String, _ customerUnlocks: String) throws -> Bool {
+        try Unlocks.alreadyUnlocked(productID: productID, catalog: json(Self.catalog), customerUnlocks: json(customerUnlocks))
+    }
+
+    @Test("A product the customer bought is already unlocked")
+    func boughtItself() throws {
+        let mine = #"{"unlocks":["plus"],"unlocked":["plus"]}"#
+        #expect(try already("plus-product", mine))
+        #expect(try !already("arcade", mine))
+        #expect(try Unlocks.unlockedForGood(json(mine)) == ["plus"])
+    }
+
+    @Test("What a bought bundle includes is already unlocked, and so is the bundle")
+    func includedInBundle() throws {
+        let mine = #"{"unlocks":["games","plus"],"unlocked":["games","plus"]}"#
+        #expect(try already("plus-product", mine))
+        #expect(try already("arcade", mine))
+        #expect(try already("founders", mine))
+        #expect(try Unlocks.unlockedForGood(json(mine)) == ["games", "plus"])
+    }
+
+    @Test("A bundle can still be bought while one of its unlocks is missing")
+    func bundleStillBuyable() throws {
+        #expect(try !already("founders", #"{"unlocked":["plus"]}"#))
+    }
+
+    @Test("A product no unlock lists is never already unlocked")
+    func unlisted() throws {
+        #expect(try !already("shirt", #"{"unlocked":["games","plus"]}"#))
+    }
+
+    @Test("Without `unlocked` nothing is already unlocked")
+    func olderServer() throws {
+        // A plan or a trial opens `plus` here, which is not for good.
+        let mine = #"{"unlocks":["games","plus"]}"#
+        #expect(try !already("plus-product", mine))
+        #expect(try !already("founders", mine))
+        #expect(try Unlocks.unlockedForGood(json(mine)).isEmpty)
+        #expect(try !already("plus-product", "null"))
+        #expect(try !already("plus-product", #"{"unlocked":"plus"}"#))
+        #expect(try !Unlocks.alreadyUnlocked(productID: "plus-product", catalog: json("{}"), customerUnlocks: json(#"{"unlocked":["plus"]}"#)))
+    }
+}
+
 @Suite("Shop and blog wire shapes")
 struct ShopWireTests {
     @Test("The grid's category counts carry categoryId, and the price range is in dollars")

@@ -60,6 +60,39 @@ enum Shop {
         let rows: [SpecRow]
     }
 
+    /// A running launch price ("first 500 at $29.99, then $34.99"). While one
+    /// runs, checkout charges its price for the product, whatever variant and
+    /// options are chosen.
+    struct PriceRelease: Codable, Equatable {
+        /// One step of the ladder.
+        struct Tier: Codable, Equatable {
+            let label: String
+            /// Cents.
+            let priceCents: Double
+            /// How many the price is for; nil on a last price that stays open.
+            let quantity: Double?
+            /// How many are left at this price; nil when it is uncapped.
+            let remaining: Double?
+            /// "sold", "open" (what checkout charges now) or "upcoming".
+            let state: String
+        }
+
+        let name: String
+        /// Lowercase, as the server sends it ("usd").
+        let currency: String
+        /// The open step's label ("First 500 founders").
+        let label: String
+        /// Cents: what checkout charges now.
+        let priceCents: Double
+        /// How many are left at this price; nil when it is uncapped.
+        let remaining: Double?
+        /// The whole ladder, in order.
+        let tiers: [Tier]
+
+        /// Dollars, as variants and options carry them.
+        var price: Double { priceCents / 100 }
+    }
+
     struct ProductView: Codable, Equatable {
         let id: String
         let name: String
@@ -73,6 +106,9 @@ enum Shop {
         let optionValues: [OptionValue]
         let features: [String]
         let specs: [SpecGroup]
+        /// The running launch price, or nil without one. While it runs,
+        /// `priceFor` gives its price, as checkout charges it.
+        let priceRelease: PriceRelease?
     }
 
     struct PhotoSet: Codable, Equatable {
@@ -155,7 +191,8 @@ enum Shop {
                 )
             },
             features: features,
-            specs: specs
+            specs: specs,
+            priceRelease: readPriceRelease(product["priceRelease"])
         )
     }
 
@@ -204,7 +241,25 @@ enum Shop {
 
     /// The price shown for a variant and the options chosen so far (`chosen`
     /// maps an option group's id to an option value's id).
+    ///
+    /// While a price release runs, the amount is the release's price: checkout
+    /// charges that for the product whatever variant and options are chosen,
+    /// so options add nothing and there is no "from". What can be bought, the
+    /// stock and `ready` are worked out as always.
     static func priceFor(_ view: ProductView, _ variantId: String, _ chosen: [String: String] = [:]) -> Price {
+        let usual = usualPrice(view, variantId, chosen)
+        guard let release = view.priceRelease, usual.amount != nil else { return usual }
+        return Price(amount: release.price, from: false, stock: usual.stock, ready: usual.ready)
+    }
+
+    /// The price a product is listed at when a choice has none (dollars): the
+    /// release's while one runs, else the first variant's.
+    static func startingPrice(_ view: ProductView) -> Double? {
+        view.priceRelease?.price ?? view.variants.first?.price
+    }
+
+    /// The price without a price release: the variant's own, or its options'.
+    private static func usualPrice(_ view: ProductView, _ variantId: String, _ chosen: [String: String]) -> Price {
         guard let variant = view.variants.first(where: { $0.id == variantId }), variant.available else {
             return Price(amount: nil, from: false, stock: 0, ready: false)
         }
@@ -229,7 +284,7 @@ enum Shop {
 
     /// The product as the saved lists keep it, priced for what's chosen.
     static func productSummary(_ view: ProductView, _ variantId: String, _ chosen: [String: String] = [:]) -> SavedProduct {
-        let start = priceFor(view, variantId, chosen).amount ?? view.variants.first?.price
+        let start = priceFor(view, variantId, chosen).amount ?? startingPrice(view)
         return SavedProduct(
             id: view.id,
             name: view.name,
@@ -283,6 +338,29 @@ enum Shop {
             }
             .filter { !$0.name.isEmpty && !$0.rows.isEmpty }
         return (features, specs)
+    }
+
+    /// Reads `priceRelease`. nil when it is absent, null, or has no numeric
+    /// `priceCents`; a step without a numeric price is left out.
+    private static func readPriceRelease(_ raw: JSONValue?) -> PriceRelease? {
+        guard let raw, case .object = raw, let priceCents = num(raw["priceCents"]) else { return nil }
+        return PriceRelease(
+            name: text(raw["name"]),
+            currency: text(raw["currency"]).nilIfEmpty ?? "usd",
+            label: text(raw["label"]),
+            priceCents: priceCents,
+            remaining: num(raw["remaining"]),
+            tiers: records(raw["tiers"]).compactMap { tier in
+                guard let cents = num(tier["priceCents"]) else { return nil }
+                return PriceRelease.Tier(
+                    label: text(tier["label"]),
+                    priceCents: cents,
+                    quantity: num(tier["quantity"]),
+                    remaining: num(tier["remaining"]),
+                    state: text(tier["state"])
+                )
+            }
+        )
     }
 
     /// Sorted, keeping the order of equal elements (as JavaScript's sort does).

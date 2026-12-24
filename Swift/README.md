@@ -106,7 +106,10 @@ Sources/BusinessDashKit/
                           reviews · subscriptions · marketing · parallel pages
                           · data model
   Shop.swift              the product page's rules: photos per option, size
-                          order, "from" prices, the cart line's options
+                          order, "from" prices, launch prices (`priceRelease`),
+                          the cart line's options
+  Unlocks.swift           what a customer has unlocked for good, and whether a
+                          product would give them nothing new
   PostHtml.swift          the post HTML allowlist, reading time and dates —
                           the same rules as the web starters
   PostBlocks.swift        a post's safe HTML as native blocks to draw
@@ -162,6 +165,32 @@ ForEach(view.optionGroups(for: variantID)) { group in
 }
 AddToCartButton(price: price, isAdding: false) { /* cart.add(…) */ }
 ```
+
+**Launch prices.** A product with a running price release ("first 500 at
+$29.99, then $34.99") carries it as `view.priceRelease`: its `label`,
+`priceCents`, how many are `remaining`, and the whole ladder in `tiers` (each
+`sold`, `open` or `upcoming`). While it runs, `view.price(variantID:chosen:)`
+gives the release's price, because checkout charges that for the product
+whatever variant and options are chosen. Without one it is nil.
+
+**Already unlocked.** A product a customer has already unlocked for good
+should not be offered again (a bundle they bought includes it). `Unlocks`
+answers that from the two responses the kit already reads:
+
+```swift
+let api = client.api(sessionToken: session.token)
+let catalog = try await api.storefront.getUnlockCatalog()  // unlocks/catalog
+let mine = try await api.customerPortal.getUnlocks()       // customer-portal/unlocks
+Unlocks.unlockedForGood(mine)                              // ["games", "plus"]
+if Unlocks.alreadyUnlocked(productID: product.id, catalog: catalog, customerUnlocks: mine) {
+    // show "Unlocked" in place of the buy button
+}
+```
+
+A product is already unlocked when at least one unlock lists it and the
+customer has unlocked every one that does. A product no unlock lists (a shirt,
+a gift card) never is. Checkout refuses one anyway, with the code
+`already_unlocked`.
 
 ## Five things that will bite you
 

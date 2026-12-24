@@ -22,6 +22,7 @@ import {
 	galleryFor,
 	optionGroupsFor,
 	priceFor,
+	startingPrice,
 	type SavedProduct,
 	toProductView,
 } from "#shared/bd/shop";
@@ -84,7 +85,7 @@ const gallery = computed(() => galleryFor(view.value, variantId.value));
 const groups = computed(() => optionGroupsFor(view.value, variantId.value));
 const price = computed(() => priceFor(view.value, variantId.value, chosen.value));
 const summary = computed<SavedProduct>(() => {
-	const dollars = price.value.amount ?? view.value.variants[0]?.price ?? null;
+	const dollars = price.value.amount ?? startingPrice(view.value);
 	return {
 		id: view.value.id,
 		name: view.value.name,

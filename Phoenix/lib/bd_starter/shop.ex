@@ -83,7 +83,8 @@ defmodule BdStarter.Shop do
           }
         end,
       features: features,
-      specs: specs
+      specs: specs,
+      price_release: read_price_release(product["priceRelease"])
     }
   end
 
@@ -140,8 +141,37 @@ defmodule BdStarter.Shop do
   @doc """
   The price shown for a variant and the options chosen so far (`chosen` maps
   an option group's id to an option value's id).
+
+  While a price release runs, the amount is the release's price: checkout
+  charges that for the product whatever variant and options are chosen, so
+  options add nothing and there is no "from". What can be bought, the stock
+  and `ready` are worked out as always.
   """
   def price_for(view, variant_id, chosen \\ %{}) do
+    usual = usual_price(view, variant_id, chosen)
+
+    case view[:price_release] do
+      %{price_cents: cents} when not is_nil(usual.amount) ->
+        %{usual | amount: cents / 100, from: false}
+
+      _ ->
+        usual
+    end
+  end
+
+  @doc """
+  The price a product is listed at when a choice has none (dollars): the
+  release's while one runs, else the first variant's.
+  """
+  def starting_price(view) do
+    case view[:price_release] do
+      %{price_cents: cents} -> cents / 100
+      _ -> with %{price: price} <- List.first(view.variants), do: price
+    end
+  end
+
+  # The price without a price release: the variant's own, or its options'.
+  defp usual_price(view, variant_id, chosen) do
     variant = Enum.find(view.variants, &(&1.id == variant_id))
     groups = if variant && variant.available, do: option_groups_for(view, variant_id), else: []
 
@@ -186,8 +216,7 @@ defmodule BdStarter.Shop do
   to the browser as is, so its keys are the elements' (`priceCents`).
   """
   def product_summary(view, variant_id, chosen \\ %{}) do
-    first = List.first(view.variants)
-    start = price_for(view, variant_id, chosen).amount || (first && first.price)
+    start = price_for(view, variant_id, chosen).amount || starting_price(view)
 
     %{
       id: view.id,
@@ -276,6 +305,30 @@ defmodule BdStarter.Shop do
 
     %{features: features, specs: specs}
   end
+
+  # Reads `priceRelease`. nil when it is absent, null, or has no numeric
+  # `priceCents`; a step without a numeric price is left out.
+  defp read_price_release(%{"priceCents" => cents} = raw) when is_number(cents) do
+    %{
+      name: text(raw["name"]),
+      currency: blank_as(text(raw["currency"]), "usd"),
+      label: text(raw["label"]),
+      price_cents: cents,
+      remaining: num(raw["remaining"]),
+      tiers:
+        for tier <- records(raw["tiers"]), is_number(tier["priceCents"]) do
+          %{
+            label: text(tier["label"]),
+            price_cents: tier["priceCents"],
+            quantity: num(tier["quantity"]),
+            remaining: num(tier["remaining"]),
+            state: text(tier["state"])
+          }
+        end
+    }
+  end
+
+  defp read_price_release(_), do: nil
 
   defp text(value) when is_binary(value), do: String.trim(value)
   defp text(_), do: ""

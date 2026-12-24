@@ -32,6 +32,7 @@ import {
   optionGroupsFor,
   priceFor,
   type ProductView,
+  startingPrice,
   toProductView,
 } from '@/shop/shop'
 
@@ -270,7 +271,8 @@ function ProductBody({
 
 /** What the saved lists keep of this product. */
 function summary(view: ProductView, variantId: string): SavedProduct {
-  const price = defaultVariant(view)?.price
+  // While a price release runs, its price: what checkout charges.
+  const price = view.priceRelease ? startingPrice(view) : defaultVariant(view)?.price
   return {
     id: view.id,
     name: view.name,

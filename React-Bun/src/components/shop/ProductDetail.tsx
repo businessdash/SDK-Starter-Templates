@@ -31,6 +31,7 @@ import {
 	type ProductView,
 	recentlyViewed,
 	type SavedProduct,
+	startingPrice,
 	toProductView,
 } from "./shop";
 import { VariantPicker } from "./VariantPicker";
@@ -123,13 +124,13 @@ export function ProductDetail({
 	const gallery = galleryFor(view, variantId);
 	const groups = optionGroupsFor(view, variantId);
 	const price = priceFor(view, variantId, chosen);
-	const startDollars = price.amount ?? view.variants[0]?.price ?? null;
+	const startDollars = price.amount ?? startingPrice(view);
 	const summary = savedSummary(view, startDollars);
 
 	// Recently viewed: read before this one is added, so it isn't in its own list.
 	useEffect(() => {
 		const start = defaultVariant(view)?.id ?? "";
-		const dollars = priceFor(view, start, {}).amount ?? view.variants[0]?.price ?? null;
+		const dollars = priceFor(view, start, {}).amount ?? startingPrice(view);
 		recentlyViewed.add(savedSummary(view, dollars));
 	}, [view]);
 

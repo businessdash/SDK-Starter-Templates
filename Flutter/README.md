@@ -108,6 +108,8 @@ Every screen is laid out from public widgets, each taking plain values and callb
 - **Blog** (`lib/ui/blog_parts.dart`): `BlogFilters` / `ChipRow`, `PostCard`, `PostMeta`, `PostCover`, `PostBody` (`post_body.dart`), `MembersOnly`, `PostCta`, `PostTags`, `LikeButton`, `PostComments` / `CommentTile`, `InfoBox`.
 - **Reviews** (`lib/ui/review_parts.dart`): `ReviewSummaryCard`, `ReviewSourceFilter`, `ReviewCard`, `ReviewWriter`.
 
+While a product has a running launch price, `view.priceRelease` carries its ladder of prices and `view.price(variantId, chosen)` answers the launch price, because that is what checkout charges. `Unlocks.alreadyUnlocked(catalog, unlocks, productId)` says whether a product would give a signed-in customer nothing new (they bought it, or a bundle that includes it), so an app can hide its "buy".
+
 The rules the parts follow are `ProductView`'s, in the pure-Dart package:
 
 ```dart

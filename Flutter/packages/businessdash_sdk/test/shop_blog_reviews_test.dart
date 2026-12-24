@@ -142,6 +142,173 @@ void main() {
     });
   });
 
+  group('launch price', () {
+    const release = '''
+      {"name":"Founder's Edition","currency":"usd","label":"First 500 founders","priceCents":2999,"remaining":500,
+       "tiers":[
+         {"label":"First 500 founders","priceCents":2999,"quantity":500,"remaining":500,"state":"open"},
+         {"label":"Next 1,000 founders","priceCents":3499,"quantity":1000,"remaining":1000,"state":"upcoming"},
+         {"label":"Final founder release","priceCents":3999,"quantity":null,"remaining":null,"state":"upcoming"}]}
+    ''';
+
+    ProductView product(String priceRelease, {bool options = false}) =>
+        ProductView.fromJson(jsonDecode('''
+          {"id":"p1","name":"Founder's Edition",
+           "variants":[{"id":"v1","name":"Default","price":39.99,"stock":7},{"id":"v2","name":"Gone","price":39.99,"stock":0}],
+           "crossVariantTitles":${options ? '[{"id":"t1","title":"Size","variantId":null}]' : '[]'},
+           "crossVariants":[
+             {"id":"o1","crossVariantTitleId":"t1","value":"S","price":45},
+             {"id":"o2","crossVariantTitleId":"t1","value":"L","price":50,"stock":3},
+             {"id":"o3","crossVariantTitleId":"t1","value":"M","price":45,"isLive":false}]
+           $priceRelease}
+        ''') as Map<String, dynamic>);
+
+    test('reads the release and its steps', () {
+      final read = product(',"priceRelease":$release').priceRelease!;
+      expect(read.name, "Founder's Edition");
+      expect(read.currency, 'usd');
+      expect(read.label, 'First 500 founders');
+      expect(read.priceCents, 2999);
+      expect(read.price, 29.99);
+      expect(read.remaining, 500);
+      expect(read.tiers.map((tier) => tier.label), [
+        'First 500 founders',
+        'Next 1,000 founders',
+        'Final founder release'
+      ]);
+      expect(read.tiers.map((tier) => tier.priceCents), [2999, 3499, 3999]);
+      expect(read.tiers.map((tier) => tier.quantity), [500, 1000, null]);
+      expect(read.tiers.map((tier) => tier.remaining), [500, 1000, null]);
+      expect(read.tiers.map((tier) => tier.state),
+          ['open', 'upcoming', 'upcoming']);
+      expect(read.tiers.first.isOpen, isTrue);
+      expect(read.tiers.last.isUpcoming, isTrue);
+    });
+
+    test('is null when absent, null or malformed', () {
+      expect(product('').priceRelease, isNull);
+      expect(product(',"priceRelease":null').priceRelease, isNull);
+      expect(product(',"priceRelease":"soon"').priceRelease, isNull);
+      expect(product(',"priceRelease":[]').priceRelease, isNull);
+      expect(product(',"priceRelease":{"name":"x","tiers":[]}').priceRelease,
+          isNull);
+      expect(product(',"priceRelease":{"priceCents":"2999"}').priceRelease,
+          isNull);
+    });
+
+    test('keeps a state it does not know, and drops a step with no price', () {
+      final read = product(
+              ',"priceRelease":{"priceCents":2999,"tiers":[{"label":"A","priceCents":2999,"state":"paused"},{"label":"B"},7]}')
+          .priceRelease!;
+      expect(read.name, '');
+      expect(read.currency, 'usd');
+      expect(read.remaining, isNull);
+      expect(read.tiers.single.state, 'paused');
+      expect(read.tiers.single.isOpen, isFalse);
+      expect(read.tiers.single.isSold, isFalse);
+    });
+
+    test('the price is the release\'s while it runs', () {
+      expect(
+          product('').price('v1', {}),
+          const ProductPrice(
+              amount: 39.99, from: false, stock: 7, ready: true));
+      expect(
+          product(',"priceRelease":$release').price('v1', {}),
+          const ProductPrice(
+              amount: 29.99, from: false, stock: 7, ready: true));
+      // A style that can't be bought still has no price.
+      expect(
+          product(',"priceRelease":$release').price('v2', {}).amount, isNull);
+    });
+
+    test('options add nothing to a release price', () {
+      final plain = product('', options: true);
+      final launched = product(',"priceRelease":$release', options: true);
+      expect(plain.price('v1', {}),
+          const ProductPrice(amount: 45, from: true, ready: false));
+      expect(launched.price('v1', {}),
+          const ProductPrice(amount: 29.99, from: false, ready: false));
+      expect(plain.price('v1', {'t1': 'o2'}),
+          const ProductPrice(amount: 50, from: false, stock: 3, ready: true));
+      expect(
+          launched.price('v1', {'t1': 'o2'}),
+          const ProductPrice(
+              amount: 29.99, from: false, stock: 3, ready: true));
+      expect(launched.price('v1', {'t1': 'o3'}),
+          const ProductPrice(from: false, stock: 0, ready: false));
+    });
+  });
+
+  group('already unlocked', () {
+    final catalog = jsonDecode('''
+      {"unlocks":[
+        {"name":"plus","trialDays":0,"products":[
+          {"id":"plus-product","variantId":"v1","name":"Plus","priceCents":1999,"currency":"usd"},
+          {"id":"bundle","variantId":"v3","name":"Founder's Edition","priceCents":2999,"currency":"usd"}],"plans":[]},
+        {"name":"games","trialDays":7,"products":[
+          {"id":"games-product","variantId":"v2","name":"Arcade","priceCents":999,"currency":"usd"},
+          {"id":"bundle","variantId":"v3","name":"Founder's Edition","priceCents":2999,"currency":"usd"}],"plans":[]}],
+       "storage":{}}
+    ''') as Map<String, dynamic>;
+    Map<String, dynamic> has(List<String> unlocked) =>
+        {'unlocks': unlocked, 'unlocked': unlocked};
+
+    test('the product they bought', () {
+      final mine = has(['plus']);
+      expect(Unlocks.unlocked(mine), ['plus']);
+      expect(Unlocks.alreadyUnlocked(catalog, mine, 'plus-product'), isTrue);
+      expect(Unlocks.alreadyUnlocked(catalog, mine, 'games-product'), isFalse);
+    });
+
+    test('a product that came in a bundle they bought', () {
+      final mine = has(['games', 'plus']);
+      expect(Unlocks.alreadyUnlocked(catalog, mine, 'plus-product'), isTrue);
+      expect(Unlocks.alreadyUnlocked(catalog, mine, 'games-product'), isTrue);
+      expect(Unlocks.alreadyUnlocked(catalog, mine, 'bundle'), isTrue);
+    });
+
+    test('a bundle can still be bought while part of it is locked', () {
+      expect(
+          Unlocks.alreadyUnlocked(catalog, has(['plus']), 'bundle'), isFalse);
+      expect(
+          Unlocks.alreadyUnlocked(catalog, has(['games']), 'bundle'), isFalse);
+    });
+
+    test('a product no unlock lists can always be bought', () {
+      expect(Unlocks.alreadyUnlocked(catalog, has(['games', 'plus']), 'shirt'),
+          isFalse);
+    });
+
+    test('nothing is unlocked when the list is absent or the maps are not', () {
+      // An older server: what's open now, but not what's unlocked for good.
+      final older = <String, dynamic>{
+        'unlocks': ['games', 'plus']
+      };
+      expect(Unlocks.unlocked(older), isEmpty);
+      expect(Unlocks.alreadyUnlocked(catalog, older, 'plus-product'), isFalse);
+      expect(Unlocks.unlocked(null), isEmpty);
+      expect(Unlocks.unlocked({'unlocked': 'plus'}), isEmpty);
+      expect(
+          Unlocks.unlocked({
+            'unlocked': ['plus', 3, null]
+          }),
+          ['plus']);
+      expect(Unlocks.alreadyUnlocked(catalog, null, 'plus-product'), isFalse);
+      expect(Unlocks.alreadyUnlocked(null, has(['plus']), 'plus-product'),
+          isFalse);
+      expect(
+          Unlocks.alreadyUnlocked({
+            'unlocks': [
+              7,
+              {'name': 'plus'},
+              {'name': 'plus', 'products': 'x'}
+            ]
+          }, has(['plus']), 'plus-product'),
+          isFalse);
+    });
+  });
+
   group('reviews', () {
     test('summarizes from the bundle counts', () {
       final summary = Reviews.summarize(ReviewTotals.fromJson({

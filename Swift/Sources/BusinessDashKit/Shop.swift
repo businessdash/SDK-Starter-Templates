@@ -54,6 +54,87 @@ public struct ProductPrice: Sendable, Equatable {
     public let ready: Bool
 }
 
+/// A running launch price ("first 500 at $29.99, then $34.99"): the ladder of
+/// prices a product goes through as it sells. While one runs, checkout charges
+/// its price for the product, whatever variant and options are chosen.
+public struct PriceRelease: Sendable, Equatable {
+    /// One step of the ladder.
+    public struct Tier: Sendable, Equatable {
+        /// Where a step stands. A value this kit doesn't know yet reads as
+        /// `.unknown`, so a state added later doesn't break the page.
+        public enum State: Sendable, Equatable {
+            /// All gone at this price.
+            case sold
+            /// The price checkout charges now.
+            case open
+            /// Comes after the open one sells out.
+            case upcoming
+            case unknown(String)
+
+            init(_ raw: String) {
+                switch raw {
+                case "sold": self = .sold
+                case "open": self = .open
+                case "upcoming": self = .upcoming
+                default: self = .unknown(raw)
+                }
+            }
+        }
+
+        public let label: String
+        /// Integer cents.
+        public let priceCents: Int
+        /// How many the price is for. nil on a last price that stays open.
+        public let quantity: Int?
+        /// How many are left at this price. nil when it is uncapped.
+        public let remaining: Int?
+        public let state: State
+    }
+
+    public let name: String
+    /// Lowercase, as the server sends it (`"usd"`).
+    public let currency: String
+    /// The open step's label ("First 500 founders").
+    public let label: String
+    /// Integer cents: what checkout charges now.
+    public let priceCents: Int
+    /// How many are left at this price. nil when it is uncapped.
+    public let remaining: Int?
+    /// The whole ladder, in order.
+    public let tiers: [Tier]
+
+    /// Dollars: `priceCents` as the product page's prices are.
+    public var price: Double { Double(priceCents) / 100 }
+
+    /// Reads `priceRelease` leniently. nil when it is absent, null, or has no
+    /// numeric `priceCents`; a step without a numeric price is left out.
+    init?(_ raw: JSONValue?) {
+        func text(_ value: JSONValue?) -> String {
+            (value?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func whole(_ value: JSONValue?) -> Int? {
+            guard let n = value?.doubleValue, n.isFinite, abs(n) < 1e15 else { return nil }
+            return Int(n.rounded())
+        }
+        guard let raw, raw.objectValue != nil, let priceCents = whole(raw["priceCents"]) else { return nil }
+        name = text(raw["name"])
+        currency = text(raw["currency"]).isEmpty ? "usd" : text(raw["currency"])
+        label = text(raw["label"])
+        self.priceCents = priceCents
+        remaining = whole(raw["remaining"])
+        tiers = (raw["tiers"]?.arrayValue ?? []).compactMap { tier in
+            guard tier.objectValue != nil, let cents = whole(tier["priceCents"]) else { return nil }
+            return Tier(
+                label: text(tier["label"]),
+                priceCents: cents,
+                quantity: whole(tier["quantity"]),
+                remaining: whole(tier["remaining"]),
+                state: Tier.State(text(tier["state"]))
+            )
+        }
+    }
+}
+
 /// A `storefront/products/{id}` response, read leniently: every field is
 /// checked before use, so a column added or left empty doesn't break the page.
 public struct ProductView: Sendable, Equatable {
@@ -66,6 +147,10 @@ public struct ProductView: Sendable, Equatable {
     public let variants: [ProductVariant]
     public let features: [String]
     public let specs: [SpecGroup]
+    /// The running launch price, or nil without one (and from a server that
+    /// doesn't send it yet). While it runs, `price(variantID:chosen:)` gives
+    /// its price, as checkout charges it.
+    public let priceRelease: PriceRelease?
 
     struct VariantImage: Sendable, Equatable {
         let variantID: String
@@ -140,6 +225,8 @@ public struct ProductView: Sendable, Equatable {
             )
         }
 
+        priceRelease = PriceRelease(raw["priceRelease"])
+
         // The specifications column: `{ features, groups: [{ name, rows }] }`.
         let specifications = raw["specifications"]
         features = (specifications?["features"]?.arrayValue ?? []).map { text($0) }.filter { !$0.isEmpty }
@@ -194,7 +281,20 @@ public struct ProductView: Sendable, Equatable {
 
     /// The price for a variant and the picks so far (`chosen` maps an option
     /// group's id to an option value's id).
+    ///
+    /// While a price release runs, the amount is the release's price: checkout
+    /// charges that for the product whatever variant and options are chosen,
+    /// so options add nothing and there is no "from". What can be bought, the
+    /// stock and `ready` are worked out as always. Checkout also refuses more
+    /// than `priceRelease.remaining` in one order.
     public func price(variantID: String, chosen: [String: String]) -> ProductPrice {
+        let usual = usualPrice(variantID: variantID, chosen: chosen)
+        guard let priceRelease, usual.amount != nil else { return usual }
+        return ProductPrice(amount: priceRelease.price, from: false, stock: usual.stock, ready: usual.ready)
+    }
+
+    /// The price without a price release: the variant's own, or its options'.
+    private func usualPrice(variantID: String, chosen: [String: String]) -> ProductPrice {
         guard let variant = variants.first(where: { $0.id == variantID }), variant.available else {
             return ProductPrice(amount: nil, from: false, stock: 0, ready: false)
         }

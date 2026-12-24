@@ -162,6 +162,156 @@ class ProductPageTest {
     }
 }
 
+class PriceReleaseTest {
+    private val release = """
+        {"name":"Founder's Edition","currency":"usd","label":"First 500 founders","priceCents":2999,"remaining":500,
+         "tiers":[{"label":"First 500 founders","priceCents":2999,"quantity":500,"remaining":500,"state":"open"},
+                  {"label":"Next 1,000 founders","priceCents":3499,"quantity":1000,"remaining":1000,"state":"upcoming"},
+                  {"label":"Final founder release","priceCents":3999,"quantity":null,"remaining":null,"state":"upcoming"}]}
+    """
+
+    /** A product with a style at $40 and sizes at $40 and $45, and [priceRelease] as its `priceRelease`. */
+    private fun product(priceRelease: String?, sizes: Boolean = true): ProductView = ProductView.from(
+        json(
+            """
+            {"id":"p1","name":"Founder's Edition",
+             "variants":[{"id":"v1","name":"Default","price":40,"stock":7},{"id":"v2","name":"Gone","price":40,"stock":0}],
+             "crossVariantTitles":[${if (sizes) """{"id":"t1","title":"Size","variantId":null}""" else ""}],
+             "crossVariants":[
+               {"id":"o1","crossVariantTitleId":"t1","value":"S","price":40},
+               {"id":"o2","crossVariantTitleId":"t1","value":"L","price":45,"stock":3},
+               {"id":"o3","crossVariantTitleId":"t1","value":"M","price":40,"isLive":false}]
+             ${if (priceRelease == null) "" else ""","priceRelease":$priceRelease"""}}
+            """,
+        ).jsonObject,
+    )
+
+    @Test
+    fun `a running price release reads with its whole ladder`() {
+        val read = product(release).priceRelease!!
+        assertEquals("Founder's Edition", read.name)
+        assertEquals("usd", read.currency)
+        assertEquals("First 500 founders", read.label)
+        assertEquals(2999, read.priceCents)
+        assertEquals(29.99, read.price)
+        assertEquals(500, read.remaining)
+        assertEquals(
+            listOf(
+                PriceReleaseTier("First 500 founders", 2999, 500, 500, PriceReleaseTierState.OPEN),
+                PriceReleaseTier("Next 1,000 founders", 3499, 1000, 1000, PriceReleaseTierState.UPCOMING),
+                PriceReleaseTier("Final founder release", 3999, null, null, PriceReleaseTierState.UPCOMING),
+            ),
+            read.tiers,
+        )
+    }
+
+    @Test
+    fun `no price release, a null one and a malformed one all read as none`() {
+        assertNull(product(null).priceRelease)
+        assertNull(product("null").priceRelease)
+        assertNull(product("""{"name":"Launch","label":"First 500"}""").priceRelease)
+        assertNull(product("""{"name":"Launch","priceCents":"2999"}""").priceRelease)
+        assertNull(product(""""soon"""").priceRelease)
+        assertNull(product("[]").priceRelease)
+    }
+
+    @Test
+    fun `a state it doesn't know and a price without cents never fail`() {
+        val read = product(
+            """{"priceCents":2999,"tiers":[{"label":"A","priceCents":2999,"state":"paused"},{"label":"B"},"odd"]}""",
+        ).priceRelease!!
+        assertEquals(listOf(PriceReleaseTier("A", 2999, null, null, PriceReleaseTierState.UNKNOWN)), read.tiers)
+        assertEquals("usd", read.currency)
+        assertNull(read.remaining)
+        assertEquals(PriceReleaseTierState.SOLD, PriceReleaseTierState.parse("sold"))
+    }
+
+    @Test
+    fun `the price is the release's while one runs, whichever options are chosen`() {
+        val running = product(release)
+        // Not a "from" price: every choice costs the same.
+        assertEquals(ProductPrice(amount = 29.99, from = false, ready = false), running.price("v1", emptyMap()))
+        assertEquals(ProductPrice(amount = 29.99, from = false, ready = true), running.price("v1", mapOf("t1" to "o1")))
+        assertEquals(ProductPrice(amount = 29.99, from = false, stock = 3, ready = true), running.price("v1", mapOf("t1" to "o2")))
+        assertEquals(ProductPrice(amount = 29.99, from = false, stock = 7, ready = true), product(release, sizes = false).price("v1", emptyMap()))
+        // What can't be bought still can't.
+        assertNull(running.price("v1", mapOf("t1" to "o3")).amount)
+        assertNull(running.price("v2", emptyMap()).amount)
+    }
+
+    @Test
+    fun `without a price release the prices are the product's own`() {
+        val plain = product(null)
+        assertEquals(ProductPrice(amount = 40.0, from = true, ready = false), plain.price("v1", emptyMap()))
+        assertEquals(ProductPrice(amount = 45.0, from = false, stock = 3, ready = true), plain.price("v1", mapOf("t1" to "o2")))
+        assertEquals(ProductPrice(amount = 40.0, from = false, stock = 7, ready = true), product(null, sizes = false).price("v1", emptyMap()))
+    }
+}
+
+class UnlocksTest {
+    /** "plus" and "games" each have their own product; the bundle opens both. A shirt opens nothing. */
+    private val catalog = json(
+        """
+        {"unlocks":[
+           {"name":"plus","trialDays":0,"plans":[],
+            "products":[{"id":"plus-product","variantId":"v1","name":"Plus","priceCents":1999,"currency":"usd"},
+                        {"id":"bundle","variantId":"v3","name":"Founder's Edition","priceCents":2999,"currency":"usd"}]},
+           {"name":"games","trialDays":7,"plans":[],
+            "products":[{"id":"games-product","variantId":"v2","name":"Arcade","priceCents":999,"currency":"usd"},
+                        {"id":"bundle","variantId":"v3","name":"Founder's Edition","priceCents":2999,"currency":"usd"}]}],
+         "storage":{}}
+        """,
+    )
+
+    private fun customer(unlocked: String?): JsonElement =
+        json("""{"unlocks":["games","plus"],"products":[]${if (unlocked == null) "" else ""","unlocked":$unlocked"""}}""")
+
+    @Test
+    fun `the names unlocked for good read from the customer's answer`() {
+        assertEquals(listOf("games", "plus"), Unlocks.unlocked(customer("""["games","plus"]""")))
+        assertEquals(emptyList(), Unlocks.unlocked(customer(null)))
+        assertEquals(emptyList(), Unlocks.unlocked(customer("null")))
+        assertEquals(listOf("plus"), Unlocks.unlocked(customer("""["plus",7,null,""]""")))
+        assertEquals(emptyList(), Unlocks.unlocked(null))
+        assertEquals(emptyList(), Unlocks.unlocked(json("[]")))
+    }
+
+    @Test
+    fun `a product they bought is already unlocked`() {
+        val bought = customer("""["plus"]""")
+        assertTrue(Unlocks.alreadyUnlocked("plus-product", catalog, bought))
+        assertFalse(Unlocks.alreadyUnlocked("games-product", catalog, bought))
+    }
+
+    @Test
+    fun `a product that came with a bundle they bought is already unlocked`() {
+        val bought = customer("""["games","plus"]""")
+        assertTrue(Unlocks.alreadyUnlocked("plus-product", catalog, bought))
+        assertTrue(Unlocks.alreadyUnlocked("games-product", catalog, bought))
+        assertTrue(Unlocks.alreadyUnlocked("bundle", catalog, bought))
+    }
+
+    @Test
+    fun `a bundle can still be bought while one of its unlocks is missing`() {
+        assertFalse(Unlocks.alreadyUnlocked("bundle", catalog, customer("""["plus"]""")))
+    }
+
+    @Test
+    fun `a product no unlock lists is never already unlocked`() {
+        assertFalse(Unlocks.alreadyUnlocked("shirt", catalog, customer("""["games","plus"]""")))
+    }
+
+    @Test
+    fun `nothing is already unlocked when the answer has no unlocked names`() {
+        // An older server: `unlocks` says what is open now, not what is theirs for good.
+        assertFalse(Unlocks.alreadyUnlocked("plus-product", catalog, customer(null)))
+        assertFalse(Unlocks.alreadyUnlocked("bundle", catalog, customer(null)))
+        assertFalse(Unlocks.alreadyUnlocked("plus-product", catalog, null))
+        assertFalse(Unlocks.alreadyUnlocked("plus-product", null, customer("""["plus"]""")))
+        assertFalse(Unlocks.alreadyUnlocked("plus-product", json("""{"unlocks":"odd"}"""), customer("""["plus"]""")))
+    }
+}
+
 class ReviewRulesTest {
     private fun review(source: String, url: String) =
         Review(id = "r", rating = 5.0, source = source, reviewUrl = url)

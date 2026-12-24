@@ -5,7 +5,15 @@ import { describe, it } from 'node:test'
 import { formatPostDate, readingMinutes, safePostHtml } from '../blog'
 import { type PostBlock, plainText, postBlocks } from '../post-blocks'
 import { checkReview, reviewLink, summarizeReviews } from '../reviews'
-import { chosenOptions, defaultVariant, galleryFor, optionGroupsFor, priceFor, toProductView } from '../shop'
+import {
+  chosenOptions,
+  defaultVariant,
+  galleryFor,
+  optionGroupsFor,
+  priceFor,
+  startingPrice,
+  toProductView,
+} from '../shop'
 
 // Post HTML in, and what safePostHtml gives back; every BD starter checks
 // its port against the same cases.
@@ -108,7 +116,7 @@ describe('post HTML', () => {
 })
 
 describe('product page', () => {
-  const shoe = toProductView({
+  const product = {
     id: 'p1',
     name: 'Trainer',
     category: { name: 'Shoes' },
@@ -139,7 +147,8 @@ describe('product page', () => {
         },
       ],
     },
-  })
+  }
+  const shoe = toProductView(product)
 
   it('opens on the first variant that can be bought, with its own photos', () => {
     assert.equal(defaultVariant(shoe)?.id, 'v2')
@@ -166,6 +175,65 @@ describe('product page', () => {
     assert.deepEqual(chosenOptions(shoe, 'v2', { t1: 'o3' }), { Size: 'L' })
     assert.equal(priceFor(shoe, 'v2', { t1: 'o2' }).ready, false)
     assert.equal(priceFor(shoe, 'v1', {}).amount, null)
+  })
+
+  // A running launch price, as `storefront/products/{id}` sends it.
+  const release = {
+    name: "Founder's Edition",
+    currency: 'usd',
+    label: 'First 500 founders',
+    priceCents: 2999,
+    remaining: 500,
+    tiers: [
+      { label: 'First 500 founders', priceCents: 2999, quantity: 500, remaining: 500, state: 'open' },
+      { label: 'Next 1,000 founders', priceCents: 3499, quantity: 1000, remaining: 1000, state: 'upcoming' },
+      { label: 'Final founder release', priceCents: 3999, quantity: null, remaining: null, state: 'upcoming' },
+    ],
+  }
+
+  it('reads a running price release with its whole ladder, and none as null', () => {
+    assert.deepEqual(toProductView({ ...product, priceRelease: release }).priceRelease, release)
+    assert.equal(shoe.priceRelease, null)
+    for (const none of [null, 'soon', [], { name: 'x', label: 'y' }, { priceCents: '2999' }]) {
+      assert.equal(toProductView({ ...product, priceRelease: none }).priceRelease, null)
+    }
+    // A state added later is kept; a step without a price is left out.
+    assert.deepEqual(
+      toProductView({
+        ...product,
+        priceRelease: { priceCents: 2999, tiers: [{ label: 'A', priceCents: 2999, state: 'paused' }, { label: 'B' }, 'x'] },
+      }).priceRelease,
+      {
+        name: '',
+        currency: 'usd',
+        label: '',
+        priceCents: 2999,
+        remaining: null,
+        tiers: [{ label: 'A', priceCents: 2999, quantity: null, remaining: null, state: 'paused' }],
+      },
+    )
+  })
+
+  it("while a release runs the price is the release's, whatever is chosen", () => {
+    const founders = toProductView({ ...product, priceRelease: release })
+    // Options still open: no "from", checkout charges the one price.
+    assert.deepEqual(priceFor(founders, 'v2', {}), { amount: 29.99, from: false, stock: null, ready: false })
+    // The $125 option adds nothing; its stock still counts.
+    assert.deepEqual(priceFor(founders, 'v2', { t1: 'o3' }), { amount: 29.99, from: false, stock: 3, ready: true })
+    // What can't be bought still can't.
+    assert.deepEqual(priceFor(founders, 'v2', { t1: 'o2' }), { amount: null, from: false, stock: 0, ready: false })
+    assert.equal(priceFor(founders, 'v1', {}).amount, null)
+    assert.equal(startingPrice(founders), 29.99)
+    assert.equal(startingPrice(shoe), 120)
+
+    // A product with no options: the release's price, not the variant's.
+    const plain = toProductView({
+      id: 'p2',
+      name: 'Founders',
+      variants: [{ id: 'v', name: 'Default', price: 39.99 }],
+      priceRelease: release,
+    })
+    assert.deepEqual(priceFor(plain, 'v', {}), { amount: 29.99, from: false, stock: null, ready: true })
   })
 })
 
