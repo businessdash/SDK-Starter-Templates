@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.2
+
+Tracks `@businessdash/sdk` 1.2.2.
+
+## 1.2.1
+
+Tracks `@businessdash/sdk` 1.2.1.
+
 ## 1.2.0
 
 Tracks `@businessdash/sdk` 1.2.0.

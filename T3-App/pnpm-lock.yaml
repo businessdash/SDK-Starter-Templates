@@ -14,8 +14,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^1.1.0
-        version: 1.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^1.2.2
+        version: 1.2.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@t3-oss/env-nextjs':
         specifier: ^0.13.11
         version: 0.13.11(typescript@5.9.3)(zod@4.6.7)
@@ -158,8 +158,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@businessdash/sdk@1.1.0':
-    resolution: {integrity: sha512-eIqsnDE1aHOcxJ8NdleZTXHMnDspM0udvCISztKD5cK19RK6HAxNLus9/d77RYJIYALjXLFbefqQPfrY22K1vw==}
+  '@businessdash/sdk@1.2.2':
+    resolution: {integrity: sha512-lZbpUHtT/BjIZw/qPZ8dLzxZvEcV++0yUOAJoBd/joL0+ij/3trDcgUFD1mpqG5WCPl9eLs27D27LBidAcdKqA==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -1185,7 +1185,7 @@ snapshots:
   '@biomejs/cli-win32-x64@2.6.8':
     optional: true
 
-  '@businessdash/sdk@1.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@businessdash/sdk@1.2.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

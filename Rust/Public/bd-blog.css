@@ -237,12 +237,14 @@
 		float: right;
 		margin: 0.4rem 0 1.25rem 1.75rem;
 	}
-	/* A new section, a table or code starts below the picture; lists and
-	   quotes sit beside it with their bullets and background intact. */
+	/* A new section, a table or code starts below the picture. A quote
+	   stays beside it, and so does a list by a left-hand one, which would cover
+	   its bullets. By a right-hand one, a long list widens again below it. */
 	.post__body :is(.bd-img-left, .bd-img-right) ~ :is(h2, hr, table, pre) {
 		clear: both;
 	}
-	.post__body :is(.bd-img-left, .bd-img-right) ~ :is(ul, ol, blockquote) {
+	.post__body .bd-img-left ~ :is(ul, ol),
+	.post__body :is(.bd-img-left, .bd-img-right) ~ blockquote {
 		display: flow-root !important;
 	}
 }

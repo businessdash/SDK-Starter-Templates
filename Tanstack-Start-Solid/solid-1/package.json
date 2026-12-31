@@ -24,7 +24,7 @@
 		"seed": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-records --records-dir ./bd-records"
 	},
 	"dependencies": {
-		"@businessdash/sdk": "^1.2.0",
+		"@businessdash/sdk": "^1.2.2",
 		"@fontsource/inter": "^5.1.1",
 		"@t3-oss/env-core": "^0.13.10",
 		"@tailwindcss/vite": "^4.1.18",

@@ -11,7 +11,7 @@
 Pod::Spec.new do |s|
   s.name = 'BusinessDashKit'
   # tools/release-sdk.sh keeps this on the SDK's version.
-  s.version = '1.2.0'
+  s.version = '1.2.2'
   s.summary = 'The BusinessDash Package API for Swift apps, with a publishable key.'
   s.description = <<~DESC
     Storefront, cart, checkout, blog, forms, chat, booking and the customer

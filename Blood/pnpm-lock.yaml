@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@businessdash/sdk':
-        specifier: ^1.1.0
-        version: 1.1.0
+        specifier: ^1.2.2
+        version: 1.2.2
       tsx:
         specifier: ^4.22.4
         version: 4.23.12
@@ -20,8 +20,8 @@ importers:
 
 packages:
 
-  '@businessdash/sdk@1.1.0':
-    resolution: {integrity: sha512-eIqsnDE1aHOcxJ8NdleZTXHMnDspM0udvCISztKD5cK19RK6HAxNLus9/d77RYJIYALjXLFbefqQPfrY22K1vw==}
+  '@businessdash/sdk@1.2.2':
+    resolution: {integrity: sha512-lZbpUHtT/BjIZw/qPZ8dLzxZvEcV++0yUOAJoBd/joL0+ij/3trDcgUFD1mpqG5WCPl9eLs27D27LBidAcdKqA==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -224,7 +224,7 @@ packages:
 
 snapshots:
 
-  '@businessdash/sdk@1.1.0':
+  '@businessdash/sdk@1.2.2':
     dependencies:
       zod: 4.6.7
 
