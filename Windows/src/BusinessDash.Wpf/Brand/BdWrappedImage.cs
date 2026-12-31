@@ -132,7 +132,7 @@ public class BdWrappedImage : ContentControl
     /// <summary>Paragraphs, headings and lists of your own, in place of <see cref="Text"/>.</summary>
     public ObservableCollection<Block> Blocks { get; } = [];
 
-    /// <summary>A third, half or the full width of the column. Half unless told otherwise.</summary>
+    /// <summary>How much of the column it takes, from a quarter to the full width. Half unless told otherwise.</summary>
     public BdWrappedImageSize Size
     {
         get => (BdWrappedImageSize)GetValue(SizeProperty);

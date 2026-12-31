@@ -204,11 +204,20 @@
    with none of these classes is untouched. The switch goes by the width of
    the text column, not the screen: in a narrow one every picture is full
    width and the text runs above and below it. */
-.post__body:has(.bd-img-left, .bd-img-right) {
+.post__body:has(.bd-img-left, .bd-img-right, .bd-img-center) {
 	container-type: inline-size;
 	width: 100%;
 }
-.post__body :is(.bd-img-third, .bd-img-half, .bd-img-full) {
+.post__body
+	:is(
+		.bd-img-quarter,
+		.bd-img-third,
+		.bd-img-half,
+		.bd-img-two-thirds,
+		.bd-img-three-quarters,
+		.bd-img-full
+	) {
+	--bd-img: 100%;
 	display: block;
 	width: 100%;
 	max-width: 100%;
@@ -216,16 +225,29 @@
 	margin-block: 1rem;
 }
 @container (min-width: 34rem) {
+	.post__body .bd-img-quarter {
+		--bd-img: 25%;
+		width: 25%;
+	}
 	.post__body .bd-img-third {
+		--bd-img: 33.333%;
 		width: 33.333%;
 	}
 	.post__body .bd-img-half {
+		--bd-img: 50%;
 		width: 50%;
+	}
+	.post__body .bd-img-two-thirds {
+		--bd-img: 66.666%;
+		width: 66.666%;
+	}
+	.post__body .bd-img-three-quarters {
+		--bd-img: 75%;
+		width: 75%;
 	}
 	.post__body .bd-img-center {
 		margin-inline: auto;
 	}
-	/* Two in a row stack; they never sit side by side. */
 	.post__body :is(.bd-img-left, .bd-img-right) {
 		clear: both;
 	}
@@ -236,6 +258,19 @@
 	.post__body .bd-img-right {
 		float: right;
 		margin: 0.4rem 0 1.25rem 1.75rem;
+	}
+	/* A left one right before a right one shares its row when both widths
+	   fit, with any room left blank between them. The text starts below. */
+	.post__body .bd-img-left:has(+ .bd-img-right),
+	.post__body .bd-img-left + .bd-img-right {
+		width: calc(var(--bd-img) - 0.625rem);
+		margin-inline: 0;
+	}
+	.post__body .bd-img-left + .bd-img-right {
+		clear: none;
+	}
+	.post__body .bd-img-left + .bd-img-right + * {
+		clear: both;
 	}
 	/* A new section, a table or code starts below the picture. A quote
 	   stays beside it, and so does a list by a left-hand one, which would cover

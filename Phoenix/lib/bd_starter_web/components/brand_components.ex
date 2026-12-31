@@ -66,7 +66,7 @@ defmodule BdStarterWeb.BrandComponents do
   """
   attr :src, :string, required: true
   attr :alt, :string, required: true
-  attr :size, :string, default: "half", values: ~w(third half full)
+  attr :size, :string, default: "half", values: ~w(quarter third half two-thirds three-quarters full)
   attr :side, :string, default: "right", values: ~w(left right center)
   attr :rest, :global
   slot :inner_block
@@ -83,12 +83,18 @@ defmodule BdStarterWeb.BrandComponents do
   end
 
   @wrapped_image "display:block;height:auto;max-width:100%"
+  @wrapped_shares %{
+    "quarter" => "25%",
+    "third" => "33.333%",
+    "two-thirds" => "66.666%",
+    "three-quarters" => "75%"
+  }
   @wrapped_gap "clamp(0px, (100% - 34rem) * 9999, 1.75rem)"
 
   defp wrapped_image_css("full", _side), do: @wrapped_image <> ";width:100%;margin:0 0 1.25rem"
 
   defp wrapped_image_css(size, side) do
-    width = if size == "third", do: "33.333%", else: "50%"
+    width = Map.get(@wrapped_shares, size, "50%")
 
     placed =
       case side do

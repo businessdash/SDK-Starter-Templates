@@ -17,8 +17,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^1.2.2
-        version: 1.2.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: ^1.2.3
+        version: 1.2.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@expo/metro-runtime':
         specifier: ~58.0.17
         version: 58.0.17(@expo/log-box@58.0.15)(expo@58.0.26)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
@@ -508,8 +508,8 @@ packages:
     resolution: {integrity: sha512-UjI/dKmwJwT9pOszJitq2G6EObZPnsZUfdCr92z2TlF3EZK9J3EdfOKUrCzHl6wFthbzwhzl1Soc/UIwxRiq6w==}
     engines: {node: '>=6.9.0'}
 
-  '@businessdash/sdk@1.2.2':
-    resolution: {integrity: sha512-lZbpUHtT/BjIZw/qPZ8dLzxZvEcV++0yUOAJoBd/joL0+ij/3trDcgUFD1mpqG5WCPl9eLs27D27LBidAcdKqA==}
+  '@businessdash/sdk@1.2.3':
+    resolution: {integrity: sha512-snYr4esCW85UnNU7898GfXuCVlHQp85R2BZf4k3Tcuk2uOQeUtaBOA/728TZZdcAsb8FdccDceJTohYAGvRPEw==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -3535,7 +3535,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.14
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@businessdash/sdk@1.2.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@businessdash/sdk@1.2.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

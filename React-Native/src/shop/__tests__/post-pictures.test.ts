@@ -10,12 +10,14 @@ import {
   type PostPictureLayout,
   postPictureLayout,
   postRows,
+  sharesRow,
 } from '../post-pictures'
 
 type Answers = {
   collapseBelow: number
   classes: { classes: string | null; layout: PostPictureLayout | null }[]
   fits: (PostPictureLayout & { column: number; collapseBelow: number; fit: PostPictureFit })[]
+  pairs: { first: string; second: string; shareRow: boolean }[]
 }
 
 /** The SDK's answers, written by `gen-native-forms.ts`: the Swift, Kotlin, Flutter and Windows apps replay them too. */
@@ -37,6 +39,21 @@ describe("a post's pictures", () => {
     for (const { size, side, column, collapseBelow, fit } of answers.fits) {
       assert.deepEqual(fitPostPicture({ size, side }, column, collapseBelow), fit, `${size} ${side} in ${column}`)
     }
+  })
+
+  it('share a row as the SDK says', () => {
+    assert.ok(answers.pairs.length >= 10)
+    for (const { first, second, shareRow } of answers.pairs) {
+      const [a, b] = [postPictureLayout(first), postPictureLayout(second)]
+      assert.ok(a && b)
+      assert.equal(sharesRow(a, b), shareRow, `${first} then ${second}`)
+    }
+    const rows = postRows(
+      postBlocks(
+        '<img src="https://img.example/a.jpg" class="bd-img-quarter bd-img-left"><img src="https://img.example/b.jpg" class="bd-img-three-quarters bd-img-right"><p>After</p>',
+      ),
+    )
+    assert.deepEqual(rows.map((row) => row.kind), ['pair', 'block'])
   })
 
   it('carry their layout from the post', () => {
@@ -78,7 +95,7 @@ describe("a post's pictures", () => {
       '<table><tr><td>1</td></tr></table>',
       '<hr>',
       '<div class="bd-form-embed bd-form--x"><a href="https://acme.example/f/x">X</a></div>',
-      '<img src="https://img.example/b.jpg" class="bd-img-third bd-img-right">',
+      '<img src="https://img.example/b.jpg" class="bd-img-third bd-img-left">',
     ]) {
       const rows = postRows(postBlocks(`<img src="https://img.example/a.jpg" class="bd-img-half bd-img-left">${next}<p>After</p>`))
       const first = rows[0]

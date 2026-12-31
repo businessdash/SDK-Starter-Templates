@@ -13,8 +13,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^1.2.2
-        version: 1.2.2(solid-js@2.0.3)
+        specifier: ^1.2.3
+        version: 1.2.3(solid-js@2.0.3)
       '@fontsource/inter':
         specifier: ^5.1.1
         version: 5.3.0
@@ -256,8 +256,8 @@ packages:
     resolution: {integrity: sha512-0GEz8qJWokkUVYQYRukmkSHIFNoBH8QTreeHrAFbvz1XFYc3Y+puhMs8PQ5x8GNugiC2l5jvDBXKLbBIByeSBw==}
     hasBin: true
 
-  '@businessdash/sdk@1.2.2':
-    resolution: {integrity: sha512-lZbpUHtT/BjIZw/qPZ8dLzxZvEcV++0yUOAJoBd/joL0+ij/3trDcgUFD1mpqG5WCPl9eLs27D27LBidAcdKqA==}
+  '@businessdash/sdk@1.2.3':
+    resolution: {integrity: sha512-snYr4esCW85UnNU7898GfXuCVlHQp85R2BZf4k3Tcuk2uOQeUtaBOA/728TZZdcAsb8FdccDceJTohYAGvRPEw==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -2272,7 +2272,7 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@businessdash/sdk@1.2.2(solid-js@2.0.3)':
+  '@businessdash/sdk@1.2.3(solid-js@2.0.3)':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

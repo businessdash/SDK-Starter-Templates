@@ -25,7 +25,7 @@ class PostPicturesTest {
     ).jsonObject
 
     private fun layout(json: JsonObject) = PostPictureLayout(
-        PostPictureLayout.Size.valueOf(json.getValue("size").jsonPrimitive.content.replaceFirstChar { it.uppercase() }),
+        PostPictureLayout.Size.entries.first { it.css == json.getValue("size").jsonPrimitive.content },
         side(json),
     )
 
@@ -114,7 +114,7 @@ class PostPicturesTest {
             "<table><tr><td>1</td></tr></table>",
             "<hr>",
             """<div class="bd-form-embed bd-form--x"><a href="https://acme.example/f/x">X</a></div>""",
-            """<img src="https://img.example/b.jpg" class="bd-img-third bd-img-right">""",
+            """<img src="https://img.example/b.jpg" class="bd-img-third bd-img-left">""",
         )) {
             val rows = rows("$picture$next<p>After</p>")
             assertEquals(emptyList(), assertIs<PostRow.Picture>(rows[0]).beside, next)
@@ -129,6 +129,26 @@ class PostPicturesTest {
             assertEquals(emptyList(), assertIs<PostRow.Picture>(rows[0]).beside, classes)
             assertIs<PostRow.One>(rows[1])
         }
+    }
+
+    @Test
+    fun `two pictures share a row as the SDK says`() {
+        val cases = answers.getValue("pairs").jsonArray.map { it.jsonObject }
+        assertTrue(cases.size >= 10)
+        for (case in cases) {
+            val (first, second) = listOf("first", "second").map {
+                PostPictureLayout.fromClasses(case.getValue(it).jsonPrimitive.content)!!
+            }
+            assertEquals(case.getValue("shareRow").jsonPrimitive.boolean, first.sharesRow(second), "$case")
+        }
+        val rows = rows(
+            """<img src="https://img.example/a.jpg" class="bd-img-quarter bd-img-left"><img src="https://img.example/b.jpg" class="bd-img-three-quarters bd-img-right"><p>After</p>""",
+        )
+        assertEquals(2, rows.size)
+        val pair = assertIs<PostRow.Pair>(rows[0])
+        assertEquals(PostPictureLayout.Size.Quarter, pair.left.layout.size)
+        assertEquals(PostPictureLayout.Size.ThreeQuarters, pair.right.layout.size)
+        assertIs<PostRow.One>(rows[1])
     }
 
     @Test

@@ -25,10 +25,10 @@ your local Maven repository (`~/.m2`) first, from the starter's folder:
 ./gradlew :bd:publishToMavenLocal
 ```
 
-Its coordinates are then `us.businessdash:sdk:1.2.2` (group, artifact, version):
+Its coordinates are then `us.businessdash:sdk:1.2.3` (group, artifact, version):
 
 ```kotlin
-implementation("us.businessdash:sdk:1.2.2")
+implementation("us.businessdash:sdk:1.2.3")
 ```
 
 Pure Kotlin/JVM — no Android dependency, so it builds and tests without the

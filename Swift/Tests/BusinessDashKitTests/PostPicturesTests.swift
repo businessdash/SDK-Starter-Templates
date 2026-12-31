@@ -33,9 +33,16 @@ struct PostPicturesTests {
             let fit: Answer
         }
 
+        struct Pair: Decodable {
+            let first: String
+            let second: String
+            let shareRow: Bool
+        }
+
         let collapseBelow: Double
         let classes: [Classes]
         let fits: [Fit]
+        let pairs: [Pair]
     }
 
     static let fixture: Fixture? = {
@@ -123,7 +130,7 @@ struct PostPicturesTests {
         arguments: [
             "<blockquote>Q</blockquote>", "<pre>code</pre>", "<table><tr><td>1</td></tr></table>", "<hr>",
             #"<div class="bd-form-embed bd-form--x"><a href="https://acme.example/f/x">X</a></div>"#,
-            #"<img src="https://img.example/b.jpg" class="bd-img-third bd-img-right">"#,
+            #"<img src="https://img.example/b.jpg" class="bd-img-third bd-img-left">"#,
         ]
     )
     func below(_ next: String) {
@@ -139,6 +146,23 @@ struct PostPicturesTests {
         let rows = rows(#"<img src="https://img.example/a.jpg" class="\#(classes)"><p>After</p>"#)
         guard case .picture(let first) = rows.first else { Issue.record("no picture"); return }
         #expect(first.beside.isEmpty)
+        guard case .block = rows[1] else { Issue.record("no block"); return }
+    }
+
+    @Test("two pictures share a row as the SDK says")
+    func pairs() throws {
+        let fixture = try #require(Self.fixture)
+        #expect(fixture.pairs.count >= 10)
+        for each in fixture.pairs {
+            let first = try #require(PostPictureLayout.from(classes: each.first))
+            let second = try #require(PostPictureLayout.from(classes: each.second))
+            #expect(first.sharesRow(with: second) == each.shareRow, "\(each)")
+        }
+        let rows = rows(#"<img src="https://img.example/a.jpg" class="bd-img-quarter bd-img-left"><img src="https://img.example/b.jpg" class="bd-img-three-quarters bd-img-right"><p>After</p>"#)
+        #expect(rows.count == 2)
+        guard case .pair(let left, let right) = rows.first else { Issue.record("no pair"); return }
+        #expect(left.layout.size == .quarter)
+        #expect(right.layout.size == .threeQuarters)
         guard case .block = rows[1] else { Issue.record("no block"); return }
     }
 

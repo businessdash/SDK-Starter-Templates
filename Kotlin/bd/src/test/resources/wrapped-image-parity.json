@@ -1,5 +1,5 @@
 {
-	"about": "A blog post picture's class in, and the width and side the SDK's wrappedImageFromClasses reads from it (null: no width, shown as it is). Then a layout in a column of a given width, and where the SDK's fitWrappedImage puts it. Each app's port must give the same. Written by sdk/scripts/gen-native-forms.ts from the cases in wrapped-image-parity.ts: don't edit it here.",
+	"about": "A blog post picture's class in, and the width and side the SDK's wrappedImageFromClasses reads from it (null: no width, shown as it is). Then a layout in a column of a given width, and where the SDK's fitWrappedImage puts it. Then two pictures in a row, and whether the SDK's wrappedImagesShareRow puts them side by side. Each app's port must give the same. Written by sdk/scripts/gen-native-forms.ts from the cases in wrapped-image-parity.ts: don't edit it here.",
 	"collapseBelow": 544,
 	"classes": [
 		{
@@ -38,6 +38,27 @@
 			}
 		},
 		{
+			"classes": "bd-img-quarter bd-img-left",
+			"layout": {
+				"size": "quarter",
+				"side": "left"
+			}
+		},
+		{
+			"classes": "bd-img-two-thirds bd-img-right",
+			"layout": {
+				"size": "two-thirds",
+				"side": "right"
+			}
+		},
+		{
+			"classes": "bd-img-three-quarters bd-img-center",
+			"layout": {
+				"size": "three-quarters",
+				"side": "center"
+			}
+		},
+		{
 			"classes": "bd-img-full",
 			"layout": {
 				"size": "full",
@@ -62,6 +83,13 @@
 			"classes": "bd-img-half bd-img-full",
 			"layout": {
 				"size": "half",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-three-quarters bd-img-two-thirds bd-img-quarter",
+			"layout": {
+				"size": "quarter",
 				"side": "center"
 			}
 		},
@@ -148,6 +176,50 @@
 				"width": 340,
 				"side": "right",
 				"wraps": true
+			}
+		},
+		{
+			"size": "quarter",
+			"side": "left",
+			"column": 800,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 200,
+				"side": "left",
+				"wraps": true
+			}
+		},
+		{
+			"size": "two-thirds",
+			"side": "right",
+			"column": 900,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 600,
+				"side": "right",
+				"wraps": true
+			}
+		},
+		{
+			"size": "three-quarters",
+			"side": "center",
+			"column": 800,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 600,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "two-thirds",
+			"side": "left",
+			"column": 500,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 500,
+				"side": "center",
+				"wraps": false
 			}
 		},
 		{
@@ -270,6 +342,63 @@
 				"side": "left",
 				"wraps": true
 			}
+		}
+	],
+	"pairs": [
+		{
+			"first": "bd-img-half bd-img-left",
+			"second": "bd-img-half bd-img-right",
+			"shareRow": true
+		},
+		{
+			"first": "bd-img-third bd-img-left",
+			"second": "bd-img-two-thirds bd-img-right",
+			"shareRow": true
+		},
+		{
+			"first": "bd-img-two-thirds bd-img-left",
+			"second": "bd-img-third bd-img-right",
+			"shareRow": true
+		},
+		{
+			"first": "bd-img-three-quarters bd-img-left",
+			"second": "bd-img-quarter bd-img-right",
+			"shareRow": true
+		},
+		{
+			"first": "bd-img-quarter bd-img-left",
+			"second": "bd-img-quarter bd-img-right",
+			"shareRow": true
+		},
+		{
+			"first": "bd-img-half bd-img-left",
+			"second": "bd-img-two-thirds bd-img-right",
+			"shareRow": false
+		},
+		{
+			"first": "bd-img-three-quarters bd-img-left",
+			"second": "bd-img-third bd-img-right",
+			"shareRow": false
+		},
+		{
+			"first": "bd-img-half bd-img-right",
+			"second": "bd-img-half bd-img-left",
+			"shareRow": false
+		},
+		{
+			"first": "bd-img-third bd-img-left",
+			"second": "bd-img-third bd-img-left",
+			"shareRow": false
+		},
+		{
+			"first": "bd-img-third bd-img-center",
+			"second": "bd-img-third bd-img-right",
+			"shareRow": false
+		},
+		{
+			"first": "bd-img-full bd-img-left",
+			"second": "bd-img-quarter bd-img-right",
+			"shareRow": false
 		}
 	]
 }

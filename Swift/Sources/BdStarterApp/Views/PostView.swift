@@ -122,11 +122,28 @@ public struct PostBodyView: View {
                             view(for: block)
                         }
                     }
+                case .pair(let left, let right):
+                    if Double(width) >= PostPictureLayout.collapseBelow {
+                        HStack(alignment: .top, spacing: 0) {
+                            shared(left)
+                            Spacer(minLength: 0)
+                            shared(right)
+                        }
+                    } else {
+                        PostPictureView(picture: left, wraps: false)
+                        PostPictureView(picture: right, wraps: false)
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// One of two pictures in a row, at its share of the column.
+    private func shared(_ picture: PostPicture) -> some View {
+        PostPictureView(picture: picture, wraps: false, fills: true)
+            .frame(width: width * picture.layout.size.share - PostPictureLayout.rowGap / 2)
     }
 
     @ViewBuilder private func view(for block: PostBlock) -> some View {
@@ -198,11 +215,13 @@ public struct PostBodyView: View {
 struct PostPictureView: View {
     let picture: PostPicture
     let wraps: Bool
+    /// All of the width it is given, in a row with another.
+    var fills = false
 
     var body: some View {
         BdWrappedImage(
             wraps ? Self.text(picture.beside) : AttributedString(),
-            size: picture.layout.size.wrapped,
+            size: fills ? .full : picture.layout.size.wrapped,
             side: picture.layout.side.wrapped
         ) {
             VStack(spacing: 8) {
@@ -254,8 +273,11 @@ struct PostPictureView: View {
 private extension PostPictureLayout.Size {
     var wrapped: BdWrappedImageSize {
         switch self {
+        case .quarter: .quarter
         case .third: .third
         case .half: .half
+        case .twoThirds: .twoThirds
+        case .threeQuarters: .threeQuarters
         case .full: .full
         }
     }

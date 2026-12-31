@@ -4,7 +4,7 @@ import { Image, Linking, Platform, ScrollView, type StyleProp, StyleSheet, Text,
 
 import { BdWrappedImage } from '@/bd/wrapped-image'
 import { type PostBlock, type Run } from '@/shop/post-blocks'
-import { fitPostPicture, type PostRow, postRows } from '@/shop/post-pictures'
+import { COLLAPSE_BELOW, fitPostPicture, type PostPictureRow, postRows, ROW_GAP, SHARES } from '@/shop/post-pictures'
 import { PostForm } from './PostForm'
 import { shop } from './shop'
 
@@ -28,6 +28,8 @@ export function PostBody({ blocks, slug }: { blocks: PostBlock[]; slug: string }
         // Rows have no ids; a post's rows never reorder, so the index is the key.
         row.kind === 'block' ? (
           <Block key={index} block={row.block} post={slug} />
+        ) : row.kind === 'pair' ? (
+          <Pair key={index} left={row.left} right={row.right} column={width} post={slug} />
         ) : (
           <Picture key={index} row={row} column={width} post={slug} />
         ),
@@ -41,7 +43,18 @@ export function PostBody({ blocks, slug }: { blocks: PostBlock[]; slug: string }
  * around it when the column has room; when it hasn't, the picture takes the
  * whole width and the text follows as usual.
  */
-function Picture({ row, column, post }: { row: Extract<PostRow, { kind: 'picture' }>; column: number; post: string }) {
+function Picture({
+  row,
+  column,
+  post,
+  fills = false,
+}: {
+  row: PostPictureRow
+  column: number
+  post: string
+  /** All of the width it is given, in a row with another. */
+  fills?: boolean
+}) {
   const ratio = usePictureRatio(row.image.url)
   const fit = fitPostPicture(row.layout, column)
   return (
@@ -51,7 +64,7 @@ function Picture({ row, column, post }: { row: Extract<PostRow, { kind: 'picture
         alt={row.image.alt}
         aspectRatio={ratio}
         text={fit.wraps ? besideRuns(row.beside) : ''}
-        size={row.layout.size}
+        size={fills ? 'full' : row.layout.size}
         side={row.layout.side}
         textStyle={styles.body}
         radius={10}
@@ -60,6 +73,30 @@ function Picture({ row, column, post }: { row: Extract<PostRow, { kind: 'picture
       />
       {fit.wraps ? null : row.beside.map((block, index) => <Block key={index} block={block} post={post} />)}
     </>
+  )
+}
+
+/** Two pictures in one row at their shares of the column, or one under the other when it's narrow. */
+function Pair({ left, right, column, post }: { left: PostPictureRow; right: PostPictureRow; column: number; post: string }) {
+  if (column < COLLAPSE_BELOW) {
+    return (
+      <>
+        <Picture row={left} column={column} post={post} />
+        <Picture row={right} column={column} post={post} />
+      </>
+    )
+  }
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      {[left, right].map((row) => {
+        const width = column * SHARES[row.layout.size] - ROW_GAP / 2
+        return (
+          <View key={row.layout.side} style={{ width }}>
+            <Picture row={row} column={width} post={post} fills />
+          </View>
+        )
+      })}
+    </View>
   )
 }
 

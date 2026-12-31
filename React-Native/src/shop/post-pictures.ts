@@ -3,7 +3,7 @@ import type { PostBlock, Run } from './post-blocks'
 /**
  * A post's pictures at the width and side the writer picked. The post editor
  * saves them as classes on the picture (`bd-img-half bd-img-right`); the web
- * lays them out with CSS, and the app with `BdWrappedImage`: a third or half
+ * lays them out with CSS, and the app with `BdWrappedImage`: its share
  * of the column with the text beside it, or the whole width with the text
  * under it once the column is narrower than 544 points, as on a phone.
  *
@@ -12,7 +12,7 @@ import type { PostBlock, Run } from './post-blocks'
  * The Swift, Kotlin, Flutter and Windows starters read pictures the same way.
  */
 
-export type PostPictureSize = 'third' | 'half' | 'full'
+export type PostPictureSize = 'quarter' | 'third' | 'half' | 'two-thirds' | 'three-quarters' | 'full'
 export type PostPictureSide = 'left' | 'right' | 'center'
 
 export type PostPictureLayout = { size: PostPictureSize; side: PostPictureSide }
@@ -29,7 +29,19 @@ export type PostPictureFit = {
 /** The column width, in points, below which a picture takes all of it. */
 export const COLLAPSE_BELOW = 544
 
-const SIZES: PostPictureSize[] = ['third', 'half', 'full']
+/** The room between two pictures that fill a row, in points. */
+export const ROW_GAP = 20
+
+const SIZES: PostPictureSize[] = ['quarter', 'third', 'half', 'two-thirds', 'three-quarters', 'full']
+/** Each width's part of the column. */
+export const SHARES: Record<PostPictureSize, number> = {
+  quarter: 1 / 4,
+  third: 1 / 3,
+  half: 1 / 2,
+  'two-thirds': 2 / 3,
+  'three-quarters': 3 / 4,
+  full: 1,
+}
 const SIDES: PostPictureSide[] = ['left', 'right', 'center']
 
 /**
@@ -50,6 +62,15 @@ export function canWrap(layout: PostPictureLayout): boolean {
   return layout.size !== 'full' && layout.side !== 'center'
 }
 
+/**
+ * Whether two pictures, one right after the other, share a row: the first on
+ * the left and the second on the right, in widths that fit together. Any room
+ * left over stays blank between them.
+ */
+export function sharesRow(first: PostPictureLayout, next: PostPictureLayout): boolean {
+  return first.side === 'left' && next.side === 'right' && SHARES[first.size] + SHARES[next.size] <= 1
+}
+
 /** Where the picture goes in a column this wide. */
 export function fitPostPicture(
   layout: PostPictureLayout,
@@ -59,7 +80,7 @@ export function fitPostPicture(
   const width = Number.isFinite(column) && column > 0 ? column : 0
   if (width < collapseBelow || layout.size === 'full') return { width, side: 'center', wraps: false }
   return {
-    width: layout.size === 'third' ? width / 3 : width / 2,
+    width: width * SHARES[layout.size],
     side: layout.side,
     wraps: layout.side !== 'center',
   }
@@ -70,20 +91,28 @@ type PostImage = Extract<PostBlock, { kind: 'image' }>
 /** One row of a post: a block on its own, or a picture with what sits beside it. */
 export type PostRow =
   | { kind: 'block'; block: PostBlock }
-  | {
-      kind: 'picture'
-      image: PostImage
-      layout: PostPictureLayout
-      /** Its own caption, drawn under it. */
-      caption: Run[] | null
-      /** Wraps around it when the column has room, and goes under it when it hasn't. */
-      beside: PostBlock[]
-    }
+  | PostPictureRow
+  /**
+   * Two pictures side by side when the column has room, one under the other
+   * when it hasn't. Nothing sits beside them.
+   */
+  | { kind: 'pair'; left: PostPictureRow; right: PostPictureRow }
+
+export type PostPictureRow = {
+  kind: 'picture'
+  image: PostImage
+  layout: PostPictureLayout
+  /** Its own caption, drawn under it. */
+  caption: Run[] | null
+  /** Wraps around it when the column has room, and goes under it when it hasn't. */
+  beside: PostBlock[]
+}
 
 /**
  * A post's blocks as rows. Text, smaller headings and lists sit beside a
  * picture, and a section heading, a quote, a table, code, a line, a form or
- * another picture starts below it, as in the Windows app. A picture with no
+ * another picture starts below it, as in the Windows app. A picture on the
+ * left and one on the right directly after it share a row when they fit. A picture with no
  * layout of its own is a row like any other block.
  */
 export function postRows(blocks: PostBlock[]): PostRow[] {
@@ -98,6 +127,17 @@ export function postRows(blocks: PostBlock[]): PostRow[] {
     const next = blocks[at + 1]
     const caption = next?.kind === 'caption' ? next.text : null
     if (caption) at++
+    if (next?.kind === 'image' && next.layout && sharesRow(layout, next.layout)) {
+      const after = blocks[at + 2]
+      const nextCaption = after?.kind === 'caption' ? after.text : null
+      rows.push({
+        kind: 'pair',
+        left: { kind: 'picture', image: block, layout, caption: null, beside: [] },
+        right: { kind: 'picture', image: next, layout: next.layout, caption: nextCaption, beside: [] },
+      })
+      at += nextCaption ? 2 : 1
+      continue
+    }
     const beside: PostBlock[] = []
     while (canWrap(layout) && at + 1 < blocks.length && sitsBeside(blocks[at + 1])) {
       beside.push(blocks[at + 1])

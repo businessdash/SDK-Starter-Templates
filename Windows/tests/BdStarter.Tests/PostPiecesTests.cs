@@ -151,7 +151,7 @@ public class PostLayoutTests
     [InlineData("<pre>code</pre>")]
     [InlineData("<table><tr><td>1</td></tr></table>")]
     [InlineData("<hr>")]
-    [InlineData("""<img src="https://img.example/b.jpg" class="bd-img-third bd-img-right">""")]
+    [InlineData("""<img src="https://img.example/b.jpg" class="bd-img-third bd-img-left">""")]
     public void AQuoteCodeATableALineOrAnotherPictureStartsBelowIt(string next)
     {
         var rows = Rows($"{Picture}{next}<p>After</p>");
@@ -167,6 +167,16 @@ public class PostLayoutTests
     {
         var rows = Rows($"""<img src="https://img.example/a.jpg" class="{classes}"><p>After</p>""");
         Assert.Empty(Assert.IsType<PostRow.Picture>(rows[0]).Beside);
+        Assert.IsType<PostRow.One>(rows[1]);
+    }
+
+    [Fact]
+    public void ALeftPictureAndTheRightOneAfterItShareARow()
+    {
+        var rows = Rows("""<img src="https://img.example/a.jpg" class="bd-img-quarter bd-img-left"><img src="https://img.example/b.jpg" class="bd-img-three-quarters bd-img-right"><p>After</p>""");
+        Assert.Equal(2, rows.Count);
+        var pair = Assert.IsType<PostRow.Pair>(rows[0]);
+        Assert.Equal((BdWrappedImageSize.Quarter, BdWrappedImageSize.ThreeQuarters), (pair.Left.Layout.Size, pair.Right.Layout.Size));
         Assert.IsType<PostRow.One>(rows[1]);
     }
 

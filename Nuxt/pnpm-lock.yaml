@@ -17,8 +17,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^1.2.2
-        version: 1.2.2(vue@3.5.45(typescript@5.9.3))
+        specifier: ^1.2.3
+        version: 1.2.3(vue@3.5.45(typescript@5.9.3))
       nuxt:
         specifier: ^4.7.1
         version: 4.7.1(r3cjjugkd35jif6y27kkhebqri)
@@ -195,8 +195,8 @@ packages:
     resolution: {integrity: sha512-uXt6qt2f5G61jZwNIzK1RKu7l5Xjt1VXtPPOGuVveha9fxbx0QM94U1kM4pFZKTRLjWK+X8vmwjwbIemJjiQTA==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@businessdash/sdk@1.2.2':
-    resolution: {integrity: sha512-lZbpUHtT/BjIZw/qPZ8dLzxZvEcV++0yUOAJoBd/joL0+ij/3trDcgUFD1mpqG5WCPl9eLs27D27LBidAcdKqA==}
+  '@businessdash/sdk@1.2.3':
+    resolution: {integrity: sha512-snYr4esCW85UnNU7898GfXuCVlHQp85R2BZf4k3Tcuk2uOQeUtaBOA/728TZZdcAsb8FdccDceJTohYAGvRPEw==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -3446,7 +3446,7 @@ snapshots:
       '@babel/helper-string-parser': 8.1.2
       '@babel/helper-validator-identifier': 8.0.6
 
-  '@businessdash/sdk@1.2.2(vue@3.5.45(typescript@5.9.3))':
+  '@businessdash/sdk@1.2.3(vue@3.5.45(typescript@5.9.3))':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

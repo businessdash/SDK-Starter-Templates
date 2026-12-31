@@ -38,11 +38,18 @@ public class WrappedImageTests
             }
         }
 
+        foreach (var each in file.GetProperty("pairs").EnumerateArray())
+        {
+            var first = BdWrappedImageLayout.FromClasses(each.GetProperty("first").GetString())!;
+            var second = BdWrappedImageLayout.FromClasses(each.GetProperty("second").GetString())!;
+            if (first.SharesRow(second) != each.GetProperty("shareRow").GetBoolean()) misses.Add(each.GetRawText());
+        }
+
         Assert.True(misses.Count == 0, string.Join("\n", misses));
     }
 
     private static BdWrappedImageSize Size(JsonElement layout) =>
-        Enum.Parse<BdWrappedImageSize>(layout.GetProperty("size").GetString()!, ignoreCase: true);
+        Enum.Parse<BdWrappedImageSize>(layout.GetProperty("size").GetString()!.Replace("-", ""), ignoreCase: true);
 
     private static BdWrappedImageSide Side(JsonElement layout) =>
         Enum.Parse<BdWrappedImageSide>(layout.GetProperty("side").GetString()!, ignoreCase: true);

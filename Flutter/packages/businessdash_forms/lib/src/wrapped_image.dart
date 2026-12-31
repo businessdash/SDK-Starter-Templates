@@ -2,8 +2,11 @@ import 'package:flutter/widgets.dart';
 
 /// How much of the width a [BdWrappedImage]'s picture takes.
 enum BdWrappedImageSize {
+  quarter(1 / 4),
   third(1 / 3),
   half(1 / 2),
+  twoThirds(2 / 3),
+  threeQuarters(3 / 4),
   full(1);
 
   const BdWrappedImageSize(this.fraction);

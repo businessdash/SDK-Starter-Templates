@@ -355,6 +355,17 @@ fun PostBody(blocks: List<PostBlock>, slug: String, modifier: Modifier = Modifie
                         // No room beside it: the text goes on under it as usual.
                         if (!wraps) for (block in row.beside) PostBlockView(block, slug)
                     }
+                    is PostRow.Pair -> if (column >= PostPictureLayout.COLLAPSE_BELOW) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            for (picture in listOf(row.left, row.right)) {
+                                val width = column * picture.layout.size.share - PostPictureLayout.ROW_GAP / 2
+                                Box(Modifier.width(width.dp)) { PostPicture(picture, wraps = false, fills = true) }
+                            }
+                        }
+                    } else {
+                        PostPicture(row.left, wraps = false)
+                        PostPicture(row.right, wraps = false)
+                    }
                 }
             }
         }
@@ -366,7 +377,7 @@ fun PostBody(blocks: List<PostBlock>, slug: String, modifier: Modifier = Modifie
  * its looks and links.
  */
 @Composable
-private fun PostPicture(row: PostRow.Picture, wraps: Boolean) {
+private fun PostPicture(row: PostRow.Picture, wraps: Boolean, fills: Boolean = false) {
     val type = MaterialTheme.typography
     val linkColor = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -380,9 +391,12 @@ private fun PostPicture(row: PostRow.Picture, wraps: Boolean) {
         painter = rememberAsyncImagePainter(row.image.url),
         contentDescription = row.image.alt.ifEmpty { null },
         text = text,
-        size = when (row.layout.size) {
+        size = when (if (fills) PostPictureLayout.Size.Full else row.layout.size) {
+            PostPictureLayout.Size.Quarter -> BdWrappedImageSize.Quarter
             PostPictureLayout.Size.Third -> BdWrappedImageSize.Third
             PostPictureLayout.Size.Half -> BdWrappedImageSize.Half
+            PostPictureLayout.Size.TwoThirds -> BdWrappedImageSize.TwoThirds
+            PostPictureLayout.Size.ThreeQuarters -> BdWrappedImageSize.ThreeQuarters
             PostPictureLayout.Size.Full -> BdWrappedImageSize.Full
         },
         side = when (row.layout.side) {

@@ -3,8 +3,11 @@ namespace BusinessDash;
 /// <summary>How much of the column a picture takes.</summary>
 public enum BdWrappedImageSize
 {
+    Quarter,
     Third,
     Half,
+    TwoThirds,
+    ThreeQuarters,
     Full,
 }
 
@@ -27,7 +30,7 @@ public readonly record struct BdWrappedImageFit(double Width, BdWrappedImageSide
 /// behind <c>BdWrappedImage</c> and the blog's pictures, without a window.
 /// </summary>
 /// <remarks>
-/// The same rules as the web's: a third or half of the column with the text
+/// The same rules as the web's: its share of the column with the text
 /// wrapped around it, and the full width of the column, with the text under the
 /// picture, once the column is narrower than <see cref="CollapseBelow"/> (34rem).
 /// </remarks>
@@ -36,6 +39,9 @@ public sealed record BdWrappedImageLayout(
 {
     /// <summary>The column width, in device-independent units, below which a picture takes all of it.</summary>
     public const double CollapseBelow = 544;
+
+    /// <summary>The room between two pictures that fill a row.</summary>
+    public const double RowGap = 20;
 
     private const string Prefix = "bd-img-";
 
@@ -65,7 +71,31 @@ public sealed record BdWrappedImageLayout(
     }
 
     private static string Name<T>(T value)
-        where T : struct, Enum => Prefix + value.ToString().ToLowerInvariant();
+        where T : struct, Enum => Prefix + value switch
+        {
+            BdWrappedImageSize.TwoThirds => "two-thirds",
+            BdWrappedImageSize.ThreeQuarters => "three-quarters",
+            _ => value.ToString().ToLowerInvariant(),
+        };
+
+    /// <summary>The picture's part of the column's width.</summary>
+    public double Share => Size switch
+    {
+        BdWrappedImageSize.Quarter => 1 / 4d,
+        BdWrappedImageSize.Third => 1 / 3d,
+        BdWrappedImageSize.Half => 1 / 2d,
+        BdWrappedImageSize.TwoThirds => 2 / 3d,
+        BdWrappedImageSize.ThreeQuarters => 3 / 4d,
+        _ => 1,
+    };
+
+    /// <summary>
+    /// Whether this picture and the one right after it share a row: this one on the left,
+    /// that one on the right, in widths that fit together. Any room left over stays blank
+    /// between them.
+    /// </summary>
+    public bool SharesRow(BdWrappedImageLayout next) =>
+        Side == BdWrappedImageSide.Left && next.Side == BdWrappedImageSide.Right && Share + next.Share <= 1;
 
     /// <summary>Whether text can go beside the picture when there's room.</summary>
     public bool CanWrap => Size != BdWrappedImageSize.Full && Side != BdWrappedImageSide.Center;
@@ -77,7 +107,6 @@ public sealed record BdWrappedImageLayout(
     {
         var width = double.IsFinite(column) && column > 0 ? column : 0;
         if (width < collapseBelow || Size == BdWrappedImageSize.Full) return new(width, BdWrappedImageSide.Center, Wraps: false);
-        var share = Size == BdWrappedImageSize.Third ? width / 3 : width / 2;
-        return new(share, Side, Wraps: Side != BdWrappedImageSide.Center);
+        return new(width * Share, Side, Wraps: Side != BdWrappedImageSide.Center);
     }
 }

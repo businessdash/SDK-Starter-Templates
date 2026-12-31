@@ -1,14 +1,29 @@
 import 'post_blocks.dart';
 
 /// How much of the column a post's picture takes.
-enum PostPictureSize { third, half, full }
+enum PostPictureSize {
+  quarter(1 / 4, 'quarter'),
+  third(1 / 3, 'third'),
+  half(1 / 2, 'half'),
+  twoThirds(2 / 3, 'two-thirds'),
+  threeQuarters(3 / 4, 'three-quarters'),
+  full(1, 'full');
+
+  const PostPictureSize(this.share, this.css);
+
+  /// Its part of the column's width.
+  final double share;
+
+  /// Its name in the class: `bd-img-two-thirds`.
+  final String css;
+}
 
 /// The side a post's picture sits on. [center] has no text beside it.
 enum PostPictureSide { left, right, center }
 
 /// The width and side the post editor gave a picture, saved as classes on
 /// it: `bd-img-half bd-img-right`. The web lays them out with CSS; an app has
-/// none, so it draws the picture with `BdWrappedImage`: a third or half of
+/// none, so it draws the picture with `BdWrappedImage`: its share of
 /// the column with the text beside it, or the whole width with the text under
 /// it once the column is narrower than [collapseBelow], as on a phone.
 ///
@@ -26,6 +41,9 @@ class PostPictureLayout {
   /// it: 34rem.
   static const collapseBelow = 544.0;
 
+  /// The room between two pictures that fill a row.
+  static const rowGap = 20.0;
+
   /// The whole width of the column with nothing beside it, as `bd-img-full`
   /// asks.
   static const whole =
@@ -41,7 +59,7 @@ class PostPictureLayout {
         (classes ?? '').split(_space).where((n) => n.isNotEmpty).toSet();
     PostPictureSize? size;
     for (final each in PostPictureSize.values) {
-      if (names.contains('bd-img-${each.name}')) {
+      if (names.contains('bd-img-${each.css}')) {
         size = each;
         break;
       }
@@ -62,14 +80,21 @@ class PostPictureLayout {
   bool get canWrap =>
       size != PostPictureSize.full && side != PostPictureSide.center;
 
+  /// Whether this picture and the one right after it share a row: this one on
+  /// the left, that one on the right, in widths that fit together. Any room
+  /// left over stays blank between them.
+  bool sharesRow(PostPictureLayout next) =>
+      side == PostPictureSide.left &&
+      next.side == PostPictureSide.right &&
+      size.share + next.size.share <= 1;
+
   /// Where the picture goes in a column [column] wide.
   PostPictureFit fit(double column, {double collapseBelow = collapseBelow}) {
     final width = column.isFinite && column > 0 ? column : 0.0;
     if (width < collapseBelow || size == PostPictureSize.full) {
       return PostPictureFit(width, PostPictureSide.center, wraps: false);
     }
-    final share = size == PostPictureSize.third ? width / 3 : width / 2;
-    return PostPictureFit(share, side, wraps: side != PostPictureSide.center);
+    return PostPictureFit(width * size.share, side, wraps: side != PostPictureSide.center);
   }
 
   @override
@@ -129,9 +154,18 @@ class PostRowPicture extends PostRow {
   final List<PostBlock> beside;
 }
 
+/// Two pictures side by side when the column has room, one under the other
+/// when it hasn't. Nothing sits beside them.
+class PostRowPair extends PostRow {
+  const PostRowPair(this.left, this.right);
+  final PostRowPicture left;
+  final PostRowPicture right;
+}
+
 /// Which of a post's blocks sit beside a picture. Text, smaller headings and
 /// lists do; a section heading, a quote, a table, code, a line, a form or
-/// another picture starts below it, as in the Windows app. A picture with no
+/// another picture starts below it, as in the Windows app. A picture on the
+/// left and one on the right directly after it share a row when they fit. A picture with no
 /// layout of its own is a row like any other block.
 class PostLayout {
   const PostLayout._();
@@ -148,6 +182,18 @@ class PostLayout {
       final next = at + 1 < blocks.length ? blocks[at + 1] : null;
       final caption = next is PostCaption ? next : null;
       if (caption != null) at++;
+      if (next is PostImage) {
+        final nextLayout = next.layout;
+        if (nextLayout != null && layout.sharesRow(nextLayout)) {
+          final after = at + 2 < blocks.length ? blocks[at + 2] : null;
+          final nextCaption = after is PostCaption ? after : null;
+          rows.add(PostRowPair(
+              PostRowPicture(block, layout, null, const []),
+              PostRowPicture(next, nextLayout, nextCaption, const [])));
+          at += nextCaption == null ? 1 : 2;
+          continue;
+        }
+      }
       final beside = <PostBlock>[];
       while (layout.canWrap &&
           at + 1 < blocks.length &&

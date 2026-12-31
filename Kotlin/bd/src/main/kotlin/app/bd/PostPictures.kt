@@ -3,7 +3,7 @@ package app.bd
 /**
  * The width and side the post editor gave a picture, saved as classes on it:
  * `bd-img-half bd-img-right`. The web lays them out with CSS; an app has
- * none, so it draws the picture with `BdWrappedImage`: a third or half of the
+ * none, so it draws the picture with `BdWrappedImage`: its share of the
  * column with the text beside it, or the whole width with the text under it
  * once the column is narrower than [COLLAPSE_BELOW], as on a phone.
  *
@@ -14,7 +14,19 @@ package app.bd
  */
 public data class PostPictureLayout(val size: Size, val side: Side) {
     /** How much of the column the picture takes. */
-    public enum class Size { Third, Half, Full }
+    public enum class Size(
+        /** Its part of the column's width. */
+        public val share: Double,
+        /** Its name in the class: `bd-img-two-thirds`. */
+        public val css: String,
+    ) {
+        Quarter(1 / 4.0, "quarter"),
+        Third(1 / 3.0, "third"),
+        Half(1 / 2.0, "half"),
+        TwoThirds(2 / 3.0, "two-thirds"),
+        ThreeQuarters(3 / 4.0, "three-quarters"),
+        Full(1.0, "full"),
+    }
 
     /** The side it sits on. [Center] has no text beside it. */
     public enum class Side { Left, Right, Center }
@@ -22,17 +34,27 @@ public data class PostPictureLayout(val size: Size, val side: Side) {
     /** Whether text can go beside the picture when there's room. */
     public val canWrap: Boolean get() = size != Size.Full && side != Side.Center
 
+    /**
+     * Whether this picture and the one right after it share a row: this one on
+     * the left, that one on the right, in widths that fit together. Any room
+     * left over stays blank between them.
+     */
+    public fun sharesRow(next: PostPictureLayout): Boolean =
+        side == Side.Left && next.side == Side.Right && size.share + next.size.share <= 1
+
     /** Where the picture goes in a column [column] wide; below [collapseBelow] it takes all of it. */
     public fun fit(column: Double, collapseBelow: Double = COLLAPSE_BELOW): PostPictureFit {
         val width = if (column.isFinite() && column > 0) column else 0.0
         if (width < collapseBelow || size == Size.Full) return PostPictureFit(width, Side.Center, wraps = false)
-        val share = if (size == Size.Third) width / 3 else width / 2
-        return PostPictureFit(share, side, wraps = side != Side.Center)
+        return PostPictureFit(width * size.share, side, wraps = side != Side.Center)
     }
 
     public companion object {
         /** The column width, in dp, below which a picture takes all of it: 34rem. */
         public const val COLLAPSE_BELOW: Double = 544.0
+
+        /** The room between two pictures that fill a row, in dp. */
+        public const val ROW_GAP: Double = 20.0
 
         /** The whole width of the column with nothing beside it, as `bd-img-full` asks. */
         public val Whole: PostPictureLayout = PostPictureLayout(Size.Full, Side.Center)
@@ -47,7 +69,7 @@ public data class PostPictureLayout(val size: Size, val side: Side) {
          */
         public fun fromClasses(classes: String?): PostPictureLayout? {
             val names = classes.orEmpty().split(SPACE).filter { it.isNotEmpty() }.toSet()
-            val size = Size.entries.firstOrNull { PREFIX + it.name.lowercase() in names } ?: return null
+            val size = Size.entries.firstOrNull { PREFIX + it.css in names } ?: return null
             if (size == Size.Full) return Whole
             val side = Side.entries.firstOrNull { PREFIX + it.name.lowercase() in names } ?: Side.Center
             return PostPictureLayout(size, side)
@@ -73,12 +95,19 @@ public sealed interface PostRow {
         val caption: PostBlock.Caption?,
         val beside: List<PostBlock>,
     ) : PostRow
+
+    /**
+     * Two pictures side by side when the column has room, one under the other
+     * when it hasn't. Nothing sits beside them.
+     */
+    public data class Pair(val left: Picture, val right: Picture) : PostRow
 }
 
 /**
  * Which of a post's blocks sit beside a picture. Text, smaller headings and
  * lists do; a section heading, a quote, a table, code, a line, a form or
- * another picture starts below it, as in the Windows app. A picture with no
+ * another picture starts below it, as in the Windows app. A picture on the
+ * left and one on the right directly after it share a row when they fit. A picture with no
  * layout of its own is a row like any other block.
  */
 public object PostLayout {
@@ -95,6 +124,17 @@ public object PostLayout {
             }
             val caption = blocks.getOrNull(at + 1) as? PostBlock.Caption
             if (caption != null) at++
+            val next = blocks.getOrNull(at + 1) as? PostBlock.Image
+            val nextLayout = next?.layout
+            if (caption == null && nextLayout != null && layout.sharesRow(nextLayout)) {
+                val nextCaption = blocks.getOrNull(at + 2) as? PostBlock.Caption
+                rows += PostRow.Pair(
+                    PostRow.Picture(block, layout, null, emptyList()),
+                    PostRow.Picture(next, nextLayout, nextCaption, emptyList()),
+                )
+                at += if (nextCaption == null) 2 else 3
+                continue
+            }
             val beside = mutableListOf<PostBlock>()
             while (layout.canWrap && at + 1 < blocks.size && sitsBeside(blocks[at + 1])) beside += blocks[++at]
             rows += PostRow.Picture(block, layout, caption, beside)

@@ -33,13 +33,20 @@ public abstract record PostRow
     /// <param name="Caption">Its own caption, drawn under it.</param>
     public sealed record Picture(PostBlock.Image Image, BdWrappedImageLayout Layout, PostBlock.Caption? Caption, IReadOnlyList<PostBlock> Beside)
         : PostRow;
+
+    /// <summary>
+    /// Two pictures side by side when the column has room, one under the other when it hasn't.
+    /// Nothing sits beside them.
+    /// </summary>
+    public sealed record Pair(Picture Left, Picture Right) : PostRow;
 }
 
 /// <summary>
 /// Which of a post's blocks sit beside a picture. Text, smaller headings and lists do, and
 /// a section heading, a table, code, a line or another picture starts below it, as on the
 /// web. A quote starts below it too, where the web keeps it beside: its bar would be under
-/// a picture on the left. A picture with no layout of its own is a row like any other block.
+/// a picture on the left. A picture on the left and one on the right directly after it share
+/// a row when they fit. A picture with no layout of its own is a row like any other block.
 /// </summary>
 public static class PostLayout
 {
@@ -56,6 +63,16 @@ public static class PostLayout
 
             var caption = at + 1 < blocks.Count ? blocks[at + 1] as PostBlock.Caption : null;
             if (caption is not null) at++;
+            if (caption is null && at + 1 < blocks.Count
+                && blocks[at + 1] is PostBlock.Image { Layout: { } nextLayout } next && layout.SharesRow(nextLayout))
+            {
+                at++;
+                var nextCaption = at + 1 < blocks.Count ? blocks[at + 1] as PostBlock.Caption : null;
+                if (nextCaption is not null) at++;
+                rows.Add(new PostRow.Pair(new(image, layout, null, []), new(next, nextLayout, nextCaption, [])));
+                continue;
+            }
+
             var beside = new List<PostBlock>();
             while (layout.CanWrap && at + 1 < blocks.Count && SitsBeside(blocks[at + 1])) beside.Add(blocks[++at]);
             rows.Add(new PostRow.Picture(image, layout, caption, beside));

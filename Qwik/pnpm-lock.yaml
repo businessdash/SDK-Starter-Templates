@@ -19,8 +19,8 @@ importers:
   .:
     dependencies:
       '@businessdash/sdk':
-        specifier: ^1.2.2
-        version: 1.2.2(@builder.io/qwik@1.20.4(vite@7.3.8(@types/node@20.19.0)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.108.2)(stylus@0.62.0)(tsx@4.23.15)(yaml@2.9.1)))
+        specifier: ^1.2.3
+        version: 1.2.3(@builder.io/qwik@1.20.4(vite@7.3.8(@types/node@20.19.0)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.108.2)(stylus@0.62.0)(tsx@4.23.15)(yaml@2.9.1)))
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -93,8 +93,8 @@ packages:
     peerDependencies:
       vite: '>=5 <8'
 
-  '@businessdash/sdk@1.2.2':
-    resolution: {integrity: sha512-lZbpUHtT/BjIZw/qPZ8dLzxZvEcV++0yUOAJoBd/joL0+ij/3trDcgUFD1mpqG5WCPl9eLs27D27LBidAcdKqA==}
+  '@businessdash/sdk@1.2.3':
+    resolution: {integrity: sha512-snYr4esCW85UnNU7898GfXuCVlHQp85R2BZf4k3Tcuk2uOQeUtaBOA/728TZZdcAsb8FdccDceJTohYAGvRPEw==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -2511,7 +2511,7 @@ snapshots:
       rollup: 4.68.7
       vite: 7.3.8(@types/node@20.19.0)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.108.2)(stylus@0.62.0)(tsx@4.23.15)(yaml@2.9.1)
 
-  '@businessdash/sdk@1.2.2(@builder.io/qwik@1.20.4(vite@7.3.8(@types/node@20.19.0)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.108.2)(stylus@0.62.0)(tsx@4.23.15)(yaml@2.9.1)))':
+  '@businessdash/sdk@1.2.3(@builder.io/qwik@1.20.4(vite@7.3.8(@types/node@20.19.0)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.33.0)(sass@1.108.2)(stylus@0.62.0)(tsx@4.23.15)(yaml@2.9.1)))':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

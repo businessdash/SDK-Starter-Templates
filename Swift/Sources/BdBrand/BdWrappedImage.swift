@@ -3,7 +3,7 @@ import SwiftUI
 
 /// How much of the width a `BdWrappedImage`'s picture takes.
 public enum BdWrappedImageSize: Sendable {
-    case third, half, full
+    case quarter, third, half, twoThirds, threeQuarters, full
 }
 
 /// Where the picture sits. `.center` has no text beside it.
@@ -104,8 +104,11 @@ public struct BdWrappedImage<Picture: View>: View {
     private var pictureWidth: CGFloat {
         guard isRoomy else { return width }
         return switch size {
+        case .quarter: width / 4
         case .third: width / 3
         case .half: width / 2
+        case .twoThirds: width * 2 / 3
+        case .threeQuarters: width * 3 / 4
         case .full: width
         }
     }

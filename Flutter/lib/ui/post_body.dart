@@ -35,6 +35,8 @@ class PostBody extends StatelessWidget {
               PostRowBlock(:final block) => [_PostBlock(block, slug: slug)],
               final PostRowPicture picture =>
                 _picture(picture, constraints.maxWidth),
+              PostRowPair(:final left, :final right) =>
+                _pair(left, right, constraints.maxWidth),
             },
         ],
       );
@@ -49,6 +51,30 @@ class PostBody extends StatelessWidget {
       _PostPicture(picture, wraps: wraps),
       if (!wraps)
         for (final block in picture.beside) _PostBlock(block, slug: slug),
+    ];
+  }
+
+  /// Two pictures in one row at their shares of the column, or one under the
+  /// other when it's narrow.
+  List<Widget> _pair(PostRowPicture left, PostRowPicture right, double column) {
+    if (column < PostPictureLayout.collapseBelow) {
+      return [
+        for (final each in [left, right]) _PostPicture(each, wraps: false),
+      ];
+    }
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final each in [left, right])
+            SizedBox(
+              width: column * each.layout.size.share -
+                  PostPictureLayout.rowGap / 2,
+              child: _PostPicture(each, wraps: false, fills: true),
+            ),
+        ],
+      ),
     ];
   }
 }
@@ -168,10 +194,13 @@ class _PostBlock extends StatelessWidget {
 /// With [wraps], the text that sits beside it goes around it, keeping its
 /// looks and links.
 class _PostPicture extends StatefulWidget {
-  const _PostPicture(this.row, {required this.wraps});
+  const _PostPicture(this.row, {required this.wraps, this.fills = false});
 
   final PostRowPicture row;
   final bool wraps;
+
+  /// All of the width it is given, in a row with another.
+  final bool fills;
 
   @override
   State<_PostPicture> createState() => _PostPictureState();
@@ -251,9 +280,12 @@ class _PostPictureState extends State<_PostPicture> {
       ),
       aspectRatio: _ratio,
       textSpan: widget.wraps ? _beside(context, row.beside) : null,
-      size: switch (row.layout.size) {
+      size: switch (widget.fills ? PostPictureSize.full : row.layout.size) {
+        PostPictureSize.quarter => BdWrappedImageSize.quarter,
         PostPictureSize.third => BdWrappedImageSize.third,
         PostPictureSize.half => BdWrappedImageSize.half,
+        PostPictureSize.twoThirds => BdWrappedImageSize.twoThirds,
+        PostPictureSize.threeQuarters => BdWrappedImageSize.threeQuarters,
         PostPictureSize.full => BdWrappedImageSize.full,
       },
       side: switch (row.layout.side) {

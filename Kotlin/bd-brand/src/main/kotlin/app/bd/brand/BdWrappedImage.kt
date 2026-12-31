@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** How much of the width a [BdWrappedImage]'s picture takes. */
-public enum class BdWrappedImageSize(internal val fraction: Float) { Third(1 / 3f), Half(1 / 2f), Full(1f) }
+public enum class BdWrappedImageSize(internal val fraction: Float) {
+    Quarter(1 / 4f), Third(1 / 3f), Half(1 / 2f), TwoThirds(2 / 3f), ThreeQuarters(3 / 4f), Full(1f)
+}
 
 /** Where the picture sits. [Center] has no text beside it. */
 public enum class BdWrappedImageSide { Start, End, Center }

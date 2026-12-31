@@ -13,7 +13,7 @@ void main() {
       as Map<String, Object?>;
 
   PostPictureLayout layout(Map<String, Object?> json) => PostPictureLayout(
-        PostPictureSize.values.byName(json['size']! as String),
+        PostPictureSize.values.firstWhere((each) => each.css == json['size']),
         PostPictureSide.values.byName(json['side']! as String),
       );
 
@@ -99,7 +99,7 @@ void main() {
       '<table><tr><td>1</td></tr></table>',
       '<hr>',
       '<div class="bd-form-embed bd-form--x"><a href="https://acme.example/f/x">X</a></div>',
-      '<img src="https://img.example/b.jpg" class="bd-img-third bd-img-right">',
+      '<img src="https://img.example/b.jpg" class="bd-img-third bd-img-left">',
     ]) {
       final all = rows('$picture$next<p>After</p>');
       expect((all[0] as PostRowPicture).beside, isEmpty, reason: next);
@@ -118,6 +118,22 @@ void main() {
       expect((all[0] as PostRowPicture).beside, isEmpty, reason: classes);
       expect(all[1], isA<PostRowBlock>(), reason: classes);
     }
+  });
+
+  test('two pictures share a row as the SDK says', () {
+    final cases = (answers['pairs']! as List).cast<Map<String, Object?>>();
+    expect(cases.length, greaterThanOrEqualTo(10));
+    for (final each in cases) {
+      final first = PostPictureLayout.fromClasses(each['first']! as String)!;
+      final second = PostPictureLayout.fromClasses(each['second']! as String)!;
+      expect(first.sharesRow(second), each['shareRow'], reason: '$each');
+    }
+    final all = rows('<img src="https://img.example/a.jpg" class="bd-img-quarter bd-img-left"><img src="https://img.example/b.jpg" class="bd-img-three-quarters bd-img-right"><p>After</p>');
+    expect(all, hasLength(2));
+    final pair = all[0] as PostRowPair;
+    expect(pair.left.layout.size, PostPictureSize.quarter);
+    expect(pair.right.layout.size, PostPictureSize.threeQuarters);
+    expect(all[1], isA<PostRowBlock>());
   });
 
   test('a picture from before the choice is a row like any other', () {

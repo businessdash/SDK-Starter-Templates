@@ -44,7 +44,12 @@ public sealed class PostBody : StackPanel
 
             foreach (var row in ((PostPiece.Text)piece).Rows)
             {
-                FrameworkElement view = row is PostRow.Picture picture ? Wrapped(picture) : View(((PostRow.One)row).Block);
+                FrameworkElement view = row switch
+                {
+                    PostRow.Picture picture => Wrapped(picture),
+                    PostRow.Pair pair => SideBySide(pair),
+                    _ => View(((PostRow.One)row).Block),
+                };
                 view.Margin = new Thickness(view.Margin.Left, row is PostRow.One { Block: PostBlock.Heading } ? 24 : 12, 0, 0);
                 Children.Add(view);
             }
@@ -89,6 +94,35 @@ public sealed class PostBody : StackPanel
         }
 
         return wrapped;
+    }
+
+    /// <summary>Two pictures at their shares of the column in one row, or one under the other
+    /// when the column is narrow.</summary>
+    private Grid SideBySide(PostRow.Pair pair)
+    {
+        // Each fills what it's given here; its share of the column is set below.
+        var left = Wrapped(pair.Left with { Layout = BdWrappedImageLayout.Whole });
+        var right = Wrapped(pair.Right with { Layout = BdWrappedImageLayout.Whole });
+        left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Top;
+        var grid = new Grid { Children = { left, right } };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        void Place(double column)
+        {
+            var beside = column >= BdWrappedImageLayout.CollapseBelow;
+            left.HorizontalAlignment = beside ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            right.HorizontalAlignment = beside ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+            left.Width = beside ? column * pair.Left.Layout.Share - BdWrappedImageLayout.RowGap / 2 : double.NaN;
+            right.Width = beside ? column * pair.Right.Layout.Share - BdWrappedImageLayout.RowGap / 2 : double.NaN;
+            Grid.SetRow(right, beside ? 0 : 1);
+            right.Margin = new Thickness(0, beside ? 0 : 12, 0, 0);
+        }
+
+        grid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) Place(e.NewSize.Width);
+        };
+        return grid;
     }
 
     /// <summary>A block that sits beside a picture, as text the picture's control can wrap.</summary>

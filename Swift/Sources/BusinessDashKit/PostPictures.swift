@@ -2,7 +2,7 @@ import Foundation
 
 /// The width and side the post editor gave a picture, saved as classes on it:
 /// `bd-img-half bd-img-right`. The web lays them out with CSS; an app has none,
-/// so it draws the picture with `BdWrappedImage`: a third or half of the column
+/// so it draws the picture with `BdWrappedImage`: its share of the column
 /// with the text beside it, or the whole width with the text under it once the
 /// column is narrower than ``collapseBelow``, as on an iPhone.
 ///
@@ -13,7 +13,22 @@ import Foundation
 public struct PostPictureLayout: Sendable, Equatable, Hashable {
     /// How much of the column the picture takes.
     public enum Size: String, Sendable, CaseIterable {
-        case third, half, full
+        case quarter, third, half
+        case twoThirds = "two-thirds"
+        case threeQuarters = "three-quarters"
+        case full
+
+        /// Its part of the column's width.
+        public var share: Double {
+            switch self {
+            case .quarter: 1 / 4
+            case .third: 1 / 3
+            case .half: 1 / 2
+            case .twoThirds: 2 / 3
+            case .threeQuarters: 3 / 4
+            case .full: 1
+            }
+        }
     }
 
     /// The side it sits on. `.center` has no text beside it.
@@ -49,13 +64,23 @@ public struct PostPictureLayout: Sendable, Equatable, Hashable {
     /// Whether text can go beside the picture when there's room.
     public var canWrap: Bool { size != .full && side != .center }
 
+    /// The room between two pictures that fill a row.
+    public static let rowGap: Double = 20
+
+    /// Whether this picture and the one right after it share a row: this one on
+    /// the left, that one on the right, in widths that fit together. Any room
+    /// left over stays blank between them.
+    public func sharesRow(with next: PostPictureLayout) -> Bool {
+        side == .left && next.side == .right && size.share + next.size.share <= 1
+    }
+
     /// Where the picture goes in a column `column` wide.
     public func fit(column: Double, collapseBelow: Double = Self.collapseBelow) -> PostPictureFit {
         let width = column.isFinite && column > 0 ? column : 0
         if width < collapseBelow || size == .full {
             return PostPictureFit(width: width, side: .center, wraps: false)
         }
-        return PostPictureFit(width: size == .third ? width / 3 : width / 2, side: side, wraps: side != .center)
+        return PostPictureFit(width: width * size.share, side: side, wraps: side != .center)
     }
 }
 
@@ -90,11 +115,15 @@ public struct PostPicture: Sendable, Equatable {
 public enum PostRow: Sendable, Equatable {
     case block(PostBlock)
     case picture(PostPicture)
+    /// Two pictures side by side when the column has room, one under the other
+    /// when it hasn't. Nothing sits beside them.
+    case pair(PostPicture, PostPicture)
 }
 
 /// Which of a post's blocks sit beside a picture. Text, smaller headings and
 /// lists do; a section heading, a quote, a table, code, a line, a form or
-/// another picture starts below it, as in the Windows app. A picture with no
+/// another picture starts below it, as in the Windows app. A picture on the
+/// left and one on the right directly after it share a row when they fit. A picture with no
 /// layout of its own is a row like any other block.
 public enum PostLayout {
     public static func rows(_ blocks: [PostBlock]) -> [PostRow] {
@@ -110,6 +139,20 @@ public enum PostLayout {
             if at + 1 < blocks.count, case .caption(let text) = blocks[at + 1] {
                 caption = text
                 at += 1
+            }
+            if caption == nil, at + 1 < blocks.count, case .image(let nextURL, let nextAlt, let next?) = blocks[at + 1],
+               layout.sharesRow(with: next) {
+                at += 2
+                var nextCaption: AttributedString?
+                if at < blocks.count, case .caption(let text) = blocks[at] {
+                    nextCaption = text
+                    at += 1
+                }
+                rows.append(.pair(
+                    PostPicture(url: url, alt: alt, layout: layout, caption: nil, beside: []),
+                    PostPicture(url: nextURL, alt: nextAlt, layout: next, caption: nextCaption, beside: [])
+                ))
+                continue
             }
             var beside: [PostBlock] = []
             while layout.canWrap, at + 1 < blocks.count, sitsBeside(blocks[at + 1]) {
