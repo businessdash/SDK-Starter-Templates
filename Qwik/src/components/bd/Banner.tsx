@@ -25,7 +25,7 @@ export const Banner = component$<{ messages: BundleBannerMessage[] }>(
 						href={message.linkUrl}
 						target={message.openInNewTab ? "_blank" : undefined}
 						rel={message.openInNewTab ? "noopener noreferrer" : undefined}
-						style="font-weight: 600;"
+						style="display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600;"
 					>
 						{message.buttonText || "Learn more"}
 					</a>
@@ -35,7 +35,7 @@ export const Banner = component$<{ messages: BundleBannerMessage[] }>(
 					onClick$={() => {
 						dismissed.value = true;
 					}}
-					style="background: transparent; border: none; color: inherit; font-size: 1.1rem; line-height: 1; padding: 0 0.25rem;"
+					style="background: transparent; border: none; color: inherit; font-size: 1.1rem; line-height: 1; min-width: 2.75rem; min-height: 2.75rem;"
 					type="button"
 				>
 					×

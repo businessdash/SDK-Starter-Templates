@@ -1,0 +1,120 @@
+/// One person taking one quiz: the engine (namespace `forms`), the calls to
+/// Business Dash, and the clock. A run waits on the `Desk` between requests.
+namespace web
+
+pub struct QuizRun {
+    id: str
+    source: bd.QuizSource
+    /// The page's `{eyebrow, title, description, facts}`.
+    header: js.Val
+    options: js.Val
+    quiz: forms.Quiz
+    state: forms.QuizState
+    /// The answers last kept at Business Dash.
+    draft: js.Val
+    /// Who is taking it, for the clock to submit as them at zero.
+    session: Option<str>
+}
+
+/// `options` as `forms.new_quiz` reads them, and what Business Dash kept.
+pub fn new_run(source: bd.QuizSource, header: js.Val, options: js.Val, kept: js.Ref, session: Option<str>) -> QuizRun needs { std.sys.Clock, std.sys.Random } {
+    let seed = txt.or(options.k("seed").s(), token())
+    let quiz = forms.new_quiz(options.r(), seed)
+    let state = quiz.begin(kept, forms.now_ms())
+    let draft = state.answers.clone()
+    QuizRun { id: token(), source: source.clone(), header: header.clone(), options: options.clone(), quiz, state, draft, session: session.clone() }
+}
+
+pub fn QuizRun.screen(r: QuizRun) -> js.Val needs { std.sys.Clock } { r.quiz.screen(r.state, forms.now_ms()) }
+
+fn QuizRun.sample(r: QuizRun) -> bool { r.source is .Sample }
+fn QuizRun.invited(r: QuizRun) -> bool { r.source is .Invitation { token: _ } }
+
+pub fn QuizRun.answer(mut r: QuizRun, id: str, value: js.Val) { r.quiz.set_answer(mut r.state, id, value) }
+
+pub fn QuizRun.dont_know(mut r: QuizRun, id: str) { r.quiz.choose_dont_know(mut r.state, id) }
+
+/// An invitation graded at the end keeps a draft at Business Dash.
+pub fn QuizRun.save_draft(mut r: QuizRun) needs { bd.Site, http.Client } {
+    if !r.invited() || r.quiz.immediate || (r.quiz.timed && r.state.started_at.is_none()) || !r.state.completion.r().nil() { return }
+    if js.same(r.state.answers.r(), r.draft.r(), 0.0) { return }
+    r.draft = r.state.answers.clone()
+    if bd.quiz_draft(r.source, r.state.answers, r.session) is .Err(t) { r.state.error = .Some(txt.or(t.message, forms.word("draftFailed"))) }
+}
+
+/// One of the screen's buttons.
+pub fn QuizRun.perform(mut r: QuizRun, action: str) needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    match action {
+        "start" => r.start()
+        "back" => r.quiz.back(mut r.state)
+        "retake" => r.again()
+        _ => match r.quiz.advance(mut r.state, forms.now_ms()) {
+            .Stay => {}
+            .Lock { id, answer } => r.lock(id, answer)
+            .Submit => r.submit("submitFailed")
+        }
+    }
+}
+
+priv fn QuizRun.start(mut r: QuizRun) needs { bd.Site, http.Client, std.sys.Clock } {
+    if r.state.started_at.is_some() || r.state.pending.is_some() { return }
+    if !r.invited() { let now = forms.now_ms(); r.state.started(r.quiz.local_start(now).r(), now); return }
+    match bd.quiz_start(r.source, r.session) {
+        .Ok(info) => r.state.started(info.r(), forms.now_ms())
+        .Err(t) => r.state.failed(txt.or(t.message, forms.word("startFailed")))
+    }
+}
+
+/// A practice quiz from the start, with a new seed so a shuffled one comes
+/// out in another order.
+priv fn QuizRun.again(mut r: QuizRun) needs { std.sys.Clock, std.sys.Random } {
+    if !r.quiz.can_restart { return }
+    r.quiz = forms.new_quiz(r.options.r(), token())
+    r.state = r.quiz.begin(js.none(), forms.now_ms())
+    r.draft = js.obj()
+}
+
+priv fn QuizRun.lock(mut r: QuizRun, id: str, answer: js.Val) needs { bd.Site, http.Client, std.sys.Clock } {
+    let got: Result<js.Val, bd.QuizTrouble> = if r.sample() { .Ok(r.quiz.local_result(id, answer)) } else { bd.quiz_check(r.source, id, answer, r.session) }
+    match got {
+        .Ok(v) => if v.r().is_obj() {
+            r.quiz.locked(mut r.state, id, answer, forms.read_result(v.r()), forms.now_ms())
+        } else { r.state.failed(forms.word("unscorable")) }
+        .Err(t) => r.state.failed(txt.or(t.message, forms.word("lockFailed")))
+    }
+}
+
+priv fn QuizRun.submit(mut r: QuizRun, failure: str) needs { bd.Site, http.Client, std.sys.Clock } {
+    if r.sample() { r.state.completed(r.quiz.local_completion(r.state, forms.now_ms())); return }
+    let ids = js.list()
+    for f in r.quiz.questions.r().items() { ids.push(.Str(forms.id_of(f))) }
+    match bd.quiz_finish(r.source, r.state.answers, ids, r.session) {
+        .Ok(v) => {
+            let done = forms.read_completion(v.r())
+            // Graded there but timed here.
+            if r.quiz.local { r.state.add_timing(mut done, forms.now_ms()) }
+            r.state.completed(done)
+        }
+        .Err(t) => r.state.failed(txt.or(t.message, forms.word(failure)))
+    }
+}
+
+/// The clock, read again. At zero the quiz submits what it has.
+pub fn QuizRun.tick(mut r: QuizRun) needs { bd.Site, http.Client, std.sys.Clock } {
+    if !r.quiz.past_deadline(r.state, forms.now_ms()) { return }
+    r.state.stop_clock()
+    // The submit carries the answers too. The draft is there if it fails.
+    if r.invited() && !r.quiz.immediate { let _ = bd.quiz_draft(r.source, r.state.answers, r.session) }
+    r.submit("timedSubmitFailed")
+}
+
+/// Submits each timed quiz at zero, its page open or not.
+pub fn submit_late_quizzes() needs { Desk, bd.Site, http.Client, std.sys.Clock } {
+    for id in Desk.late_runs(std.sys.Clock.now(), forms.now_ms()) {
+        if Desk.take_run(id, std.sys.Clock.now()) is .Yours { run } {
+            let r = run.clone()
+            r.tick()
+            Desk.give_run(r, std.sys.Clock.now())
+        }
+    }
+}

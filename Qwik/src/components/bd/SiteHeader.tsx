@@ -1,5 +1,6 @@
 import { component$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
+import { BdLogo } from "@businessdash/sdk/qwik";
 
 /**
  * Cross-page header for the SDK-surface routes (store, blog, reviews, …).
@@ -18,7 +19,7 @@ export const SiteHeader = component$<{ signedIn?: boolean }>(
 			<header class="app-header">
 				<div class="app-header__inner">
 					<Link class="app-header__brand" href="/">
-						Your Business
+						<BdLogo height={32}>Your Business</BdLogo>
 					</Link>
 					<nav>
 						{/* [bd:store] */}

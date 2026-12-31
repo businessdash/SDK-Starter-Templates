@@ -1,0 +1,253 @@
+/// `/give/manage`: a donor's monthly gifts, to pause, resume, change or end.
+///
+/// The donor is whoever holds the private link Business Dash emailed them, or
+/// a signed-in customer whose email is confirmed. The link's token moves into
+/// an HttpOnly cookie and the address is cleaned at once, so it doesn't stay in
+/// the browser's history or reach another site.
+namespace web
+
+priv const DONOR_COOKIE: str = "bd_donor"
+priv const MANAGE: str = "/give/manage"
+/// The page forgets a link after a day; the emailed one still opens it.
+priv const DONOR_SECONDS: u64 = 86_400
+
+/// A secret from a link, in a shape a header and a cookie can hold.
+pub fn token_ok(t: str) -> bool {
+    if t.len() < 8 || t.len() > 1200 { return false }
+    for i in 0..t.len() { let b = t.byte(i); if !(std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' || b == '=' || b == '+' || b == '/') { return false } }
+    true
+}
+
+pub fn manage_gifts(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if posted(req) && !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    if query(req, "bd_donor_token") is .Some(t) {
+        if !token_ok(t) { return clear_cookie(redirect("$MANAGE?done=expired"), req, DONOR_COOKIE, MANAGE) }
+        return set_cookie(redirect(MANAGE), req, DONOR_COOKIE, t, MANAGE, DONOR_SECONDS).with_header("Referrer-Policy", "no-referrer")
+    }
+    let .Ok(c) = try bd.client() else {
+        return gifts_page(200, html"<p class=\"notice\">Monthly gifts appear here once this site is connected to Business Dash. Nothing here is live yet.</p>")
+    }
+    if posted(req) { return change_gift(req, c) }
+    show_gifts(req, c, 200, "", done_words(query(req, "done") ?? ""))
+}
+
+priv fn done_words(done: str) -> str {
+    match done {
+        "pause" => "Your gift is paused. Nothing will be charged until it restarts."
+        "resume" => "Your gift is active again. The next one goes out on its usual day."
+        "amount" => "Your new amount starts with your next gift."
+        "end" => "Your monthly gift has ended. Thank you for everything you gave."
+        "sent" => "If that address has a monthly gift, a private link is on its way. It works for 24 hours."
+        "forget" => "This browser has forgotten your link."
+        _ => ""
+    }
+}
+
+priv fn donor(req: http.Request) -> Option<bd.donations.Donor> {
+    if cookie(req, DONOR_COOKIE) is .Some(t) { if token_ok(t) { return .Some(.Link(t)) } }
+    if cookie(req, SESSION_COOKIE) is .Some(t) { if token_ok(t) { return .Some(.Session(t)) } }
+    .None
+}
+
+priv fn show_gifts(req: http.Request, c: bd.Client, status: u16, problem: str, notice: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let said = html"""
+        ${if notice.len() > 0 { html"<p class=\"notice\" role=\"status\">${notice}</p>" } else { none() }}
+        ${if problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\">${problem}</p>" } else { none() }}
+        """
+    let .Some(who) = donor(req) else {
+        let expired = query(req, "done") == .Some("expired")
+        return gifts_page(status, html"""
+            ${said}
+            ${if expired { html"<p class=\"notice notice-error\" role=\"alert\">That link has expired. Ask for a new one below.</p>" } else { none() }}
+            ${link_form(true)}
+            """)
+    }
+    let by_link = who is .Link(_)
+    match (try bd.donations.recurring(c, who)) {
+        .Ok(found) => {
+            let gifts = found.k("gifts").items()
+            let terms = giving()
+            gifts_page(status, html"""
+                ${said}
+                ${if gifts.len() == 0 { html"<p>You have no monthly gifts here. <a href=\"/give\">Start one</a>.</p>" } else { html"<ul class=\"gifts\">${html.each(gifts, { g => gift_card(g, terms.r()) })}</ul>" }}
+                ${if by_link { html"<form method=\"post\" action=\"/give/manage\"><button class=\"quiet\" name=\"action\" value=\"forget\">Forget my link on this browser</button></form>" } else { link_form(false) }}
+                """)
+        }
+        .Err(e) => {
+            if e.status() == 401 {
+                // Only the link is thrown away: a customer's session may still
+                // be good for the rest of the site.
+                let r = gifts_page(if status == 200 { 401 } else { status }, html"""
+                    ${said}
+                    <p class="notice notice-error" role="alert">${if by_link { "That link has expired. Ask for a new one below." } else { "Sign in again, or ask for a link below." }}</p>
+                    ${link_form(true)}
+                    """)
+                return clear_cookie(move r, req, DONOR_COOKIE, MANAGE)
+            }
+            if e.status() == 403 {
+                return gifts_page(403, html"""
+                    ${said}
+                    <p class="notice" role="status">Confirm the email address on your account to see your gifts here, or ask for a link below.</p>
+                    ${link_form(false)}
+                    """)
+            }
+            std.sys.Stdio.eprintln(e.log_line())
+            gifts_page(502, html"""
+                ${said}
+                <p class="notice notice-error" role="alert">Your gifts couldn't be loaded just now. Nothing has changed. Try again in a moment.</p>
+                """)
+        }
+    }
+}
+
+priv fn gifts_page(status: u16, content: html.Html) -> http.Response needs { bd.Site } {
+    // Not "no-referrer": with that, browsers send `Origin: null` and every button here is refused.
+    give_shell(status, "Your monthly gifts", html"""
+        <h1>Your monthly gifts</h1>
+        ${content}
+        """).with_header("Referrer-Policy", "same-origin")
+}
+
+priv fn link_form(sign_in: bool) -> html.Html {
+    html"""
+        <section>
+          <h2>Email me a link</h2>
+          <p>Type the address you give with. If it has a monthly gift, we email you a private link to manage it.</p>
+          <form class="inline-form" method="post" action="/give/manage">
+            <input type="hidden" name="action" value="link">
+            <label for="donor-email">Email</label>
+            <input id="donor-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            <button type="submit">Email me a link</button>
+          </form>
+          ${if sign_in { html"<p class=\"muted\">Have an account? <a href=\"/my-account?next=%2Fgive%2Fmanage\">Sign in</a> instead.</p>" } else { none() }}
+        </section>
+        """
+}
+
+priv fn gift_card(g: js.Ref, page: js.Ref) -> html.Html {
+    let id = g.k("id").s()
+    let currency = g.k("currency").s()
+    let status = g.k("status").s()
+    let fee = g.k("coveredFeeCents").count()
+    let total = money.cents(g.k("totalAmountCents").or(g.k("amountCents")).int(), currency)
+    let next = txt.long_date(g.k("nextGiftAt").s())
+    let back = txt.long_date(g.k("pause").k("resumesOn").s())
+    let state = match status {
+        "paused" => if back.len() > 0 { "Paused. It restarts on $back." } else { "Paused until you resume it." }
+        "past_due" => "The last payment didn't go through. Stripe is trying again."
+        "ended" => "Ended${if g.k("endedAt").s().len() > 0 { " on ${txt.long_date(g.k("endedAt").s())}" } else { "" }}."
+        _ => if next.len() > 0 { "Active. The next gift is on $next." } else { "Active." }
+    }
+    html"""
+        <li class="card gift" data-status="${status}">
+          <h2>${total} a month</h2>
+          ${if fee > 0 { html"<p class=\"muted\">${money.cents(g.k("amountCents").int(), currency)} plus ${money.cents(.Some(fee), currency)} to cover the fee.</p>" } else { none() }}
+          <p>${state}</p>
+          ${if status == "ended" { html"<p><a href=\"/give\">Give again</a></p>" } else { gift_actions(g, id, status, page) }}
+        </li>
+        """
+}
+
+priv fn gift_actions(g: js.Ref, id: str, status: str, page: js.Ref) -> html.Html {
+    let paused = status == "paused"
+    let dollars = "${g.k("amountCents").count() / 100}.${txt.pad2(g.k("amountCents").count() % 100)}"
+    let terms = page.k("coverFee")
+    let rate = "${js.to_fixed((terms.k("rateBps").num() ?? 0.0) / 100.0, 1)}% + ${money.cents(terms.k("fixedCents").int(), g.k("currency").s())}"
+    let covers = page.k("offerCoverFees").yes()
+    html"""
+        ${if paused { html"""
+        <form method="post" action="/give/manage">
+          <input type="hidden" name="gift" value="${id}">
+          <button name="action" value="resume">Resume now</button>
+        </form>
+        """ } else { none() }}
+        <details>
+          <summary>${if paused { "Change how long it's paused" } else { "Pause" }}</summary>
+          <form class="buttons" method="post" action="/give/manage">
+            <input type="hidden" name="gift" value="${id}">
+            <input type="hidden" name="action" value="pause">
+            <button name="months" value="1">Skip 1 month</button>
+            <button name="months" value="2">Skip 2 months</button>
+            <button name="months" value="3">Skip 3 months</button>
+            <button name="months" value="until">Until I resume</button>
+          </form>
+        </details>
+        <details>
+          <summary>Change the amount</summary>
+          <form method="post" action="/give/manage">
+            <input type="hidden" name="gift" value="${id}">
+            <p class="field"><label for="amount-${id}">Each month</label>
+              <input id="amount-${id}" name="amount" inputmode="decimal" autocomplete="off" maxlength="20" required value="${dollars}"></p>
+            ${if covers { html"<p><label for=\"cover-${id}\"><input type=\"checkbox\" id=\"cover-${id}\" name=\"coverFees\"${html.flag("checked", g.k("coveredFeeCents").count() > 0)}> Cover the processing fee too (${rate})</label></p>" } else { none() }}
+            <button name="action" value="amount">Save the new amount</button>
+            <p class="muted">Nothing is charged now. It starts with your next gift.</p>
+          </form>
+        </details>
+        <details>
+          <summary>End this gift</summary>
+          <form method="post" action="/give/manage">
+            <input type="hidden" name="gift" value="${id}">
+            <p><label for="end-${id}"><input type="checkbox" id="end-${id}" name="confirm" value="yes" required> End my monthly gift. Nothing more will be charged.</label></p>
+            <button name="action" value="end">End my gift</button>
+          </form>
+        </details>
+        """
+}
+
+// ── the posts ────────────────────────────────────────────────────────────
+
+priv fn change_gift(req: http.Request, c: bd.Client) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let action = post.text("action")
+    if action == "forget" { return clear_cookie(redirect("$MANAGE?done=forget"), req, DONOR_COOKIE, MANAGE) }
+    if action == "link" {
+        let email = txt.trim(post.text("email"))
+        if email.len() > 254 || !forms.email_ok(email) { return show_gifts(req, c, 422, "Type an email address like name@example.com.", "") }
+        match (try bd.donations.request_manage_link(c, email, .Some("${bd.Site.settings().origin}$MANAGE"))) {
+            // The same words whether or not the address gives.
+            .Ok(_) => { return redirect("$MANAGE?done=sent") }
+            .Err(e) => {
+                std.sys.Stdio.eprintln("${e.log_line()}${if e.status() == 400 { ": ${e.message()}" } else { "" }}")
+                return show_gifts(req, c, 502, "The link couldn't be sent just now. Try again in a moment.", "")
+            }
+        }
+    }
+    let .Some(who) = donor(req) else { return show_gifts(req, c, 401, "", "") }
+    let gift = post.text("gift")
+    if gift.len() == 0 || gift.len() > 100 { return show_gifts(req, c, 422, "Choose a gift first.", "") }
+
+    let r: Result<js.Val, bd.Error> = match action {
+        "pause" => {
+            let months: Option<i64> = match post.text("months") { "1" => .Some(1), "2" => .Some(2), "3" => .Some(3), "until" => .None, _ => { return show_gifts(req, c, 422, "Choose how long to pause.", "") } }
+            try bd.donations.pause(c, who, gift, months)
+        }
+        "resume" => try bd.donations.resume(c, who, gift)
+        "amount" => {
+            let page = giving()
+            let amount = typed_cents(post.text("amount"))
+            let wrong = amount_problem(page.r(), amount)
+            if wrong.len() > 0 { return show_gifts(req, c, 422, wrong, "") }
+            try bd.donations.change_amount(c, who, gift, amount ?? 0, post.text("coverFees") == "on" && page.k("offerCoverFees").yes())
+        }
+        "end" => {
+            if post.text("confirm") != "yes" { return show_gifts(req, c, 422, "Tick the box to end your gift. Nothing has changed.", "") }
+            try bd.donations.end(c, who, gift)
+        }
+        _ => { return show_gifts(req, c, 422, "Choose what to do with your gift.", "") }
+    }
+    match r {
+        .Ok(_) => redirect("$MANAGE?done=$action")
+        .Err(e) => {
+            if e.status() != 401 { std.sys.Stdio.eprintln(e.log_line()) }
+            // A dead link says so when the page is drawn again.
+            let words = match e.status() {
+                401 => ""
+                404 => "That gift isn't yours to change, or it no longer exists."
+                409 => "That gift has already ended."
+                400 => txt.or(e.message(), "That change wasn't accepted.")
+                _ => "That didn't go through. Nothing has changed. Try again in a moment."
+            }
+            show_gifts(req, c, if e.status() >= 400 && e.status() < 500 { e.status() } else { 502 }, words, "")
+        }
+    }
+}

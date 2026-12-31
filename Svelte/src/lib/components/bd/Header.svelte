@@ -1,6 +1,10 @@
+<script lang="ts">
+	import { BdLogo } from '@businessdash/sdk/svelte';
+</script>
+
 <header class="app-header">
 	<div class="app-header__inner">
-		<a class="app-header__brand" href="/">Your Business</a>
+		<a class="app-header__brand" href="/"><BdLogo height={32}>Your Business</BdLogo></a>
 		<nav>
 			<a href="/#services">Services</a>
 			<!-- [bd:store] -->

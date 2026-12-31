@@ -37,8 +37,8 @@ class BdBuilder<T> extends StatelessWidget {
           final unavailable = error is BdException && error.isUnavailable;
           return _Notice(
             unavailable
-                ? 'Temporarily unavailable.\n$error'
-                : "Couldn't load.\n$error",
+                ? 'Temporarily unavailable. Please check back soon.'
+                : "Couldn't load. Please try again.",
           );
         }
 

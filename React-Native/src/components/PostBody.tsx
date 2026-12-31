@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Image, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import type { BdWrappedTextRun } from '@businessdash/sdk/react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { Image, Linking, Platform, ScrollView, type StyleProp, StyleSheet, Text, type TextStyle, View } from 'react-native'
 
+import { BdWrappedImage } from '@/bd/wrapped-image'
 import { type PostBlock, type Run } from '@/shop/post-blocks'
+import { fitPostPicture, type PostRow, postRows } from '@/shop/post-pictures'
+import { PostForm } from './PostForm'
 import { shop } from './shop'
 
 const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' })
@@ -9,22 +13,111 @@ const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'mon
 /**
  * A post's body drawn natively from `postBlocks(html)`: headings,
  * paragraphs, quotes, lists, code, photos with captions, tables and rules.
- * Nothing in a post runs in the app, and links open in the browser, mail or
- * phone app.
+ * A picture sits at the width and side the writer picked (`BdWrappedImage`),
+ * with the text beside it when there's room, as on a tablet, and under it
+ * when there isn't, as on a phone. A form in the post is filled in right
+ * there (`PostForm`). Nothing in a post runs in the app, and links open in
+ * the browser, mail or phone app.
  */
-export function PostBody({ blocks }: { blocks: PostBlock[] }) {
+export function PostBody({ blocks, slug }: { blocks: PostBlock[]; slug: string }) {
+  const rows = useMemo(() => postRows(blocks), [blocks])
+  const [width, setWidth] = useState(0)
   return (
-    <View style={{ gap: 14 }}>
-      {blocks.map((block, index) => (
-        // Blocks have no ids; a post's blocks never reorder, so the index is the key.
-        <Block key={index} block={block} />
-      ))}
+    <View style={{ gap: 14 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {rows.map((row, index) =>
+        // Rows have no ids; a post's rows never reorder, so the index is the key.
+        row.kind === 'block' ? (
+          <Block key={index} block={row.block} post={slug} />
+        ) : (
+          <Picture key={index} row={row} column={width} post={slug} />
+        ),
+      )}
     </View>
   )
 }
 
-function Block({ block }: { block: PostBlock }) {
+/**
+ * A picture the writer gave a width and side. The text beside it wraps
+ * around it when the column has room; when it hasn't, the picture takes the
+ * whole width and the text follows as usual.
+ */
+function Picture({ row, column, post }: { row: Extract<PostRow, { kind: 'picture' }>; column: number; post: string }) {
+  const ratio = usePictureRatio(row.image.url)
+  const fit = fitPostPicture(row.layout, column)
+  return (
+    <>
+      <BdWrappedImage
+        src={row.image.url}
+        alt={row.image.alt}
+        aspectRatio={ratio}
+        text={fit.wraps ? besideRuns(row.beside) : ''}
+        size={row.layout.size}
+        side={row.layout.side}
+        textStyle={styles.body}
+        radius={10}
+        caption={row.caption ? wrappedRuns(row.caption) : undefined}
+        captionStyle={styles.captionRun}
+      />
+      {fit.wraps ? null : row.beside.map((block, index) => <Block key={index} block={block} post={post} />)}
+    </>
+  )
+}
+
+type WrappedRun = BdWrappedTextRun<StyleProp<TextStyle>>
+
+/** A block's runs for `BdWrappedImage`, each in its own look; a link opens on a tap. */
+function wrappedRuns(runs: Run[], look?: StyleProp<TextStyle>): WrappedRun[] {
+  return runs.map((run) => {
+    const link = run.link
+    return {
+      text: run.text,
+      style: [look, runStyle(run)],
+      onPress: link ? () => void Linking.openURL(link) : undefined,
+      accessibilityRole: link ? 'link' : undefined,
+    }
+  })
+}
+
+/**
+ * The blocks beside a picture as one text, for `BdWrappedImage` to wrap:
+ * paragraphs, smaller headings and list items, each keeping its look and links.
+ */
+function besideRuns(blocks: PostBlock[]): WrappedRun[] {
+  const out: WrappedRun[] = []
+  const styled = (runs: Run[], look?: StyleProp<TextStyle>) => {
+    out.push(...wrappedRuns(runs, look))
+  }
+  blocks.forEach((block, index) => {
+    if (index > 0) out.push({ text: '\n\n' })
+    switch (block.kind) {
+      case 'heading':
+        styled(block.text, [styles.headingRun, headingSize(block.level)])
+        break
+      case 'list':
+        block.items.forEach((item, at) => {
+          if (at > 0) out.push({ text: '\n' })
+          const indent = '    '.repeat(item.depth)
+          out.push({ text: item.marker ? `${indent}${item.marker} ` : `${indent}   `, style: styles.markerRun })
+          styled(item.text)
+        })
+        break
+      case 'caption':
+        styled(block.text, styles.captionRun)
+        break
+      case 'paragraph':
+        styled(block.text)
+        break
+      default:
+        break
+    }
+  })
+  return out
+}
+
+function Block({ block, post }: { block: PostBlock; post: string }) {
   switch (block.kind) {
+    case 'form':
+      return <PostForm form={block} post={post} />
     case 'heading':
       return (
         <Text accessibilityRole="header" style={[styles.heading, headingSize(block.level)]}>
@@ -51,7 +144,7 @@ function Block({ block }: { block: PostBlock }) {
           {block.items.map((item, index) => (
             <View key={index} style={[styles.listItem, { paddingLeft: item.depth * 18 }]}>
               <Text style={[styles.body, styles.marker]}>{item.marker}</Text>
-              <Text style={[styles.body, { flex: 1 }]}>
+              <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>
                 <Runs runs={item.text} />
               </Text>
             </View>
@@ -93,6 +186,17 @@ function Block({ block }: { block: PostBlock }) {
   }
 }
 
+/** A run's own look: bold, italic, struck through, code or a link. */
+function runStyle(run: Run): StyleProp<TextStyle> {
+  return [
+    run.bold && { fontWeight: '700' },
+    run.italic && { fontStyle: 'italic' },
+    run.strike && { textDecorationLine: 'line-through' },
+    run.code && { fontFamily: MONO, backgroundColor: shop.soft },
+    run.link ? styles.link : null,
+  ]
+}
+
 /** Styled stretches inside one `Text`, so they wrap as one paragraph. */
 function Runs({ runs }: { runs: Run[] }) {
   return (
@@ -102,13 +206,7 @@ function Runs({ runs }: { runs: Run[] }) {
         return (
           <Text
             key={index}
-            style={[
-              run.bold && { fontWeight: '700' },
-              run.italic && { fontStyle: 'italic' },
-              run.strike && { textDecorationLine: 'line-through' },
-              run.code && { fontFamily: MONO, backgroundColor: shop.soft },
-              link ? styles.link : null,
-            ]}
+            style={runStyle(run)}
             accessibilityRole={link ? 'link' : undefined}
             onPress={link ? () => void Linking.openURL(link) : undefined}
           >
@@ -120,8 +218,8 @@ function Runs({ runs }: { runs: Run[] }) {
   )
 }
 
-/** A photo at its own shape once its size is known. */
-function PostImage({ url, alt }: { url: string; alt: string }) {
+/** A picture's width over its height, once it's known. */
+function usePictureRatio(url: string): number {
   const [ratio, setRatio] = useState(16 / 9)
   useEffect(() => {
     Image.getSize(
@@ -132,6 +230,12 @@ function PostImage({ url, alt }: { url: string; alt: string }) {
       () => {},
     )
   }, [url])
+  return ratio
+}
+
+/** A photo at its own shape once its size is known. */
+function PostImage({ url, alt }: { url: string; alt: string }) {
+  const ratio = usePictureRatio(url)
   return (
     <Image
       source={{ uri: url }}
@@ -161,4 +265,8 @@ const styles = StyleSheet.create({
   cell: { width: 140, padding: 8, color: shop.text },
   rule: { height: 1, backgroundColor: shop.border, marginVertical: 6 },
   link: { color: shop.accent, textDecorationLine: 'underline' },
+  // Beside a picture: one text, so a heading and a caption are runs in it.
+  headingRun: { fontWeight: '800' },
+  captionRun: { fontSize: 13, color: shop.muted },
+  markerRun: { color: shop.muted },
 })

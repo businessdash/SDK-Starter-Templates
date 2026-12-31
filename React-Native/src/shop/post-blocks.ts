@@ -1,4 +1,5 @@
 import { safePostHtml } from './blog'
+import { type PostPictureLayout, postPictureLayout } from './post-pictures'
 
 /**
  * A post's body as native pieces — a heading, a paragraph, a list, a
@@ -43,11 +44,14 @@ export type PostBlock =
   | { kind: 'quote'; text: Run[] }
   | { kind: 'list'; items: PostListItem[] }
   | { kind: 'code'; text: string }
-  | { kind: 'image'; url: string; alt: string }
+  /** `layout` is the width and side the writer picked; none on a picture from before. */
+  | { kind: 'image'; url: string; alt: string; layout?: PostPictureLayout }
   /** A photo's caption (`<figcaption>`) or a table's (`<caption>`). */
   | { kind: 'caption'; text: Run[] }
   | { kind: 'table'; rows: PostTableRow[] }
   | { kind: 'rule' }
+  /** A form the post has in it. `url` is a page to fill it in on the web. */
+  | { kind: 'form'; slug: string; name: string; url: string | null }
 
 /** A post's HTML as blocks. */
 export function postBlocks(html: string | null | undefined): PostBlock[] {
@@ -96,6 +100,8 @@ class Reader {
   private row: Run[][] | null = null
   private rowIsHeader = true
   private inHead = false
+  /** The slug of the form whose marker is open. */
+  private form: string | null = null
 
   read(html: string) {
     let at = 0
@@ -129,6 +135,9 @@ class Reader {
       case 'div':
         if (this.items.length > 0 || this.row) this.newLine()
         else this.finishParagraph()
+        if (name === 'div' && this.lists.length === 0 && !this.row && this.quoteDepth === 0) {
+          this.form = formSlug(attrs.class)
+        }
         break
       case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6':
         this.finishParagraph()
@@ -184,7 +193,10 @@ class Reader {
       case 'img': {
         this.finishParagraph()
         const src = attrs.src ?? ''
-        if (/^https?:\/\//i.test(src)) this.emit({ kind: 'image', url: src, alt: attrs.alt ?? '' })
+        if (/^https?:\/\//i.test(src)) {
+          const layout = postPictureLayout(attrs.class)
+          this.emit({ kind: 'image', url: src, alt: attrs.alt ?? '', ...(layout ? { layout } : {}) })
+        }
         break
       }
       case 'hr':
@@ -207,7 +219,13 @@ class Reader {
     switch (name) {
       case 'p':
       case 'div':
-        if (this.items.length === 0 && !this.row) this.finishParagraph()
+        if (name === 'div' && this.form !== null) {
+          const text = trimmed(this.inline)
+          this.inline = []
+          const url = text.find((run) => /^https?:/i.test(run.link ?? ''))?.link ?? null
+          this.emit({ kind: 'form', slug: this.form, name: plainText(text), url })
+          this.form = null
+        } else if (this.items.length === 0 && !this.row) this.finishParagraph()
         break
       case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6':
         this.finishParagraph()
@@ -341,6 +359,18 @@ function trimmed(runs: Run[]): Run[] {
     out.pop()
   }
   return out
+}
+
+/** The form a marker's class names: `bd-form-embed bd-form--SLUG`. */
+function formSlug(classes: string | undefined): string | null {
+  const names = (classes ?? '').split(/\s+/)
+  if (!names.includes('bd-form-embed')) return null
+  const slug = names.find((name) => name.startsWith('bd-form--'))?.slice('bd-form--'.length)
+  try {
+    return slug ? decodeURIComponent(slug) : null
+  } catch {
+    return null
+  }
 }
 
 /** Web, mail and phone links open from the app; a path or a #fragment of

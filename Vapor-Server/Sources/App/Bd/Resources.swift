@@ -138,8 +138,17 @@ extension BdClient {
         try await get("reviews", query: ["limit": String(limit), "offset": String(offset), "source": source])
     }
 
+    /// Every plan for sale, with all its ways to pay.
     func subscriptions() async throws -> SubscriptionListResponse {
-        try await get("subscriptions")
+        try await get("subscriptions", query: ["include": "prices"])
+    }
+
+    /// Sends the signed-in customer to pay for a plan. A plan belongs to a
+    /// person, so Business Dash refuses one without their session (401).
+    func startPlanCheckout(_ planId: String, _ checkout: PlanCheckout, session: String) async throws -> PlanCheckoutSession {
+        try await post(
+            "subscriptions/\(planId.pathEscaped)/checkout", body: checkout, headers: [("X-BD-Session-Token", session)]
+        )
     }
 
     func pageBundle(_ pageKey: String = "home") async throws -> JSONValue {

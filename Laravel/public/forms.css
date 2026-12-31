@@ -78,6 +78,10 @@
 	margin: 0;
 	font-size: 1.4rem;
 }
+/* The form's own title, when it has one, takes the place of the section's. */
+.contact:has(.bd-form__title) > h2 {
+	display: none;
+}
 .bd-form__description {
 	margin: 0;
 	color: var(--text-muted);
@@ -480,6 +484,7 @@
 	margin: 0.5rem auto 0;
 	font: inherit;
 	font-size: 0.85rem;
+	max-width: 100%;
 }
 .bd-file__list {
 	list-style: none;
@@ -616,7 +621,7 @@
 .bd-progress__dot--current,
 .bd-progress__dot--done {
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 	border-color: var(--accent);
 }
 .bd-progress__line {
@@ -1150,4 +1155,30 @@ textarea.bd-quiz__input {
 }
 .quiz-page {
 	padding-top: 0.5rem;
+}
+
+/* Phones and tablets: every choice is big enough for a thumb, and inputs are
+   16px, or an iPhone zooms the page when one is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+	.bd-radio-option,
+	.bd-checkbox-option,
+	.bd-boolean {
+		min-height: 2.75rem;
+	}
+	.bd-input,
+	.bd-select,
+	.bd-textarea {
+		min-height: 2.75rem;
+		font-size: 1rem;
+	}
+}
+
+/* Phones and tablets, touch or mouse: a field you type in is never under 16px,
+   or Safari on an iPhone or iPad zooms the page when it's tapped. 1em keeps a
+   field that sits in bigger text at that size. */
+@media (max-width: 1024px), (any-pointer: coarse) {
+	:is(select, textarea):is(.bd-select, .bd-textarea, .bd-input),
+	input.bd-input:where(:not([type="file"])) {
+		font-size: max(1rem, 1em);
+	}
 }

@@ -3,6 +3,9 @@ import "./bd-reviews.css";
 // [bd:store]
 import "./bd-shop.css";
 // [/bd:store]
+// [bd:subscriptions]
+import "./bd-plans.css";
+// [/bd:subscriptions]
 // [bd:blog]
 import "./bd-blog.css";
 // [/bd:blog]
@@ -35,7 +38,11 @@ import { BlogPostPage } from "./pages/BlogPostPage";
 import { Cart } from "./pages/Cart";
 import { Compare } from "./pages/Compare";
 // [/bd:store]
+// [bd:subscriptions]
+import { Members } from "./pages/Members";
+// [/bd:subscriptions]
 import { MyAccount } from "./pages/MyAccount";
+import { NotFound } from "./pages/NotFound";
 // [bd:ordering]
 import { Order } from "./pages/Order";
 // [/bd:ordering]
@@ -98,6 +105,7 @@ function Routed() {
 	// [/bd:blog]
 	// [bd:subscriptions]
 	if (path === "/subscriptions") return <Subscriptions />;
+	if (path === "/members") return <Members />;
 	// [/bd:subscriptions]
 	// [bd:ordering]
 	if (path === "/order") return <Order />;
@@ -108,7 +116,8 @@ function Routed() {
 	if (path === "/services") return <ServiceAreas />;
 	if (/^\/services\/[^/]+\/[^/]+$/.test(path)) return <ServiceArea />;
 	if (path === "/my-account") return <MyAccount />;
-	return <Home />;
+	if (path === "/" || path === "/index.html") return <Home />;
+	return <NotFound />;
 }
 
 function App() {

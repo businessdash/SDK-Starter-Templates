@@ -93,7 +93,8 @@ These run the SDK CLI via `tsx` against `bd.config.ts` (the marketing schema + b
 | `/store/wishlist` | `pages/wishlist.page.ts` | Products saved in this browser (`<bd-wishlist>`). | <!-- [bd-line:store] -->
 | `/store/compare?ids=a,b` | `pages/compare.page.ts` | Up to four products side by side (`<bd-compare>`). | <!-- [bd-line:store] -->
 | `/cart` | `pages/cart.page.ts` | Cart: qty update/remove, coupon apply/remove (reactive form), clear, Stripe checkout. | <!-- [bd-line:store] -->
-| `/subscriptions` | `pages/subscriptions.page.ts` | Recurring plans list. | <!-- [bd-line:subscriptions] -->
+| `/subscriptions` | `pages/subscriptions.page.ts` | Every plan with every way to pay, a Monthly / Yearly switch (`?billing=year`) and a compare table. Sample plans that can't be bought until you publish one in Business Dash (Store, then Plans). | <!-- [bd-line:subscriptions] -->
+| `/members` | `pages/members.page.ts` | A page for customers with a plan, linked from the account page. | <!-- [bd-line:subscriptions] -->
 | `/blog` | `pages/blog.page.ts` | Posts with category and tag filters and paging, all in the URL. | <!-- [bd-line:blog] -->
 | `/blog/:slug` | `pages/blog-post.page.ts` | One post, its HTML made safe on the server; likes and comments for signed-in customers. | <!-- [bd-line:blog] -->
 | `/my-account` | `pages/my-account.page.ts` | Signed-in user + work bundle (jobs) + review-submit form. |
@@ -120,7 +121,9 @@ Mounted by `mountBdApi(app)` in `src/server.ts`, all in `src/server/bd-api.ts`:
 | `GET /api/bd/store/products-meta` `…/categories` | `storefront.listProductsWithMeta` / `listCategories` | <!-- [bd-line:store] -->
 | `GET /api/bd/store/products/:id/reviews` `…/related` `…/addons` | `storefront.getProductReviews` / `getRelatedProducts` / `getProductAddons` | <!-- [bd-line:store] -->
 | `POST /api/bd/cart/add` | `cart.forVisitor(token).addItem` with options → `{ ok, itemCount }` | <!-- [bd-line:store] -->
-| `GET /api/bd/subscriptions` | `subscriptions.list` | <!-- [bd-line:subscriptions] -->
+| `GET /api/bd/subscriptions` | `subscriptions.listPlans` + `planPage(...)` | <!-- [bd-line:subscriptions] -->
+| `POST /api/bd/subscriptions/:id/checkout` | `subscriptions.withSession(token).startCheckout(id, { priceId, ... })` → Stripe URL | <!-- [bd-line:subscriptions] -->
+| `GET /members`, `GET /api/bd/members` | `paywall(null, session)`; the content is `src/server/members.ts` | <!-- [bd-line:subscriptions] -->
 | `GET /api/bd/cart`, `POST …/items`, `PATCH/DELETE …/items/:id`, `POST/DELETE …/coupon`, `POST …/clear` | `cart.forVisitor(token).*` | <!-- [bd-line:store] -->
 | `POST /api/bd/checkout/start` | `checkout.forVisitor(token).start` → Stripe URL | <!-- [bd-line:store] -->
 | `POST /api/bd/contact` | `forms.submit(slug, data, opts)` |
@@ -203,6 +206,19 @@ Cart mutations mint an httpOnly `bd_cart_visitor` cookie (UUID, 180-day) on firs
 
 `createAuthHandler` is mounted at `/api/bd-auth/*`. Sign-in / sign-up / sign-out are plain links (`<a href="/api/bd-auth/sign-in">`) that 302 through WorkOS; the handler sets an httpOnly `bd_session` cookie. `/my-account` reads it server-side and renders the user, their work bundle, and a review form.
 
+<!-- [bd:subscriptions] -->
+### Keep something for paying customers
+
+In an endpoint, one line decides, and the content is only sent when it says yes:
+
+```ts
+const access = await customerPaywall(readCookie(req, SESSION_COOKIE), "pro", "/reports"); // null for any plan
+if (!access.allowed) return res.json({ href: access.href });
+```
+
+For part of a page, put `*bdPaywall="access()"` from `@businessdash/sdk/angular` on it. For menus and buttons, `createPaywall("pro")` shares one answer across the browser; it only decides what to draw, so keep checking on the server.
+<!-- [/bd:subscriptions] -->
+
 ### SEO
 
 `localBusiness` + `website` JSON-LD is built server-side from the marketing bundle and spliced into the home `<head>` (see `src/server.ts`). `sitemap.xml` / `robots.txt` proxy the BD-generated artifacts.
@@ -219,9 +235,11 @@ src/
 ├── server/
 │   ├── bd-server.ts              # SDK client + TTL cache + suspension guard + session
 │   ├── bd-api.ts                 # all /api/bd* + /api/bd-auth + sitemap/robots endpoints
+│   ├── members.ts                # what the members page shows <!-- [bd-line:subscriptions] -->
 │   └── bd-seo.ts                 # localBusiness + website JSON-LD for the home head
 ├── styles.scss                     # global visual language (reaches routed components)
 ├── bd-shop.css                     # the store's styles <!-- [bd-line:store] -->
+├── bd-plans.css                    # the plans page's styles <!-- [bd-line:subscriptions] -->
 ├── bd-blog.css                     # the blog's styles <!-- [bd-line:blog] -->
 └── app/
     ├── app.ts / app.html           # shell: banner + header + <router-outlet> + footer
@@ -236,6 +254,7 @@ src/
     └── sections/                    # hero, about, services, reviews-summary, updates,
         ├── …                        # blog, contact-form, news-banner, header, footer, store-nav
         ├── shop/                    # the store's parts: product page, store, cart <!-- [bd-line:store] -->
+        ├── plans/                   # the plans page's parts: card, compare table <!-- [bd-line:subscriptions] -->
         ├── blog/                    # the blog's parts: post card, meta, body, likes, comments <!-- [bd-line:blog] -->
         └── reviews/                 # the reviews page's parts: summary, filter, card
 ```
@@ -347,53 +366,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+Copy `.env.example` to `.env` and fill these in. The site reads them, and so do
+the commands below:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
-| `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
+| `BD_SITE_ID` | Which site this is. |
+| `BD_PACKAGE_API_BASE_URL` | BusinessDash's address. `https://businessdash.us` if you leave it out. |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
-
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key is for the server and these commands. Never give it a name
+> your framework sends to the browser.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -403,18 +430,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

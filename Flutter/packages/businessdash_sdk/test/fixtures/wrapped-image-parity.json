@@ -1,0 +1,275 @@
+{
+	"about": "A blog post picture's class in, and the width and side the SDK's wrappedImageFromClasses reads from it (null: no width, shown as it is). Then a layout in a column of a given width, and where the SDK's fitWrappedImage puts it. Each app's port must give the same. Written by sdk/scripts/gen-native-forms.ts from the cases in wrapped-image-parity.ts: don't edit it here.",
+	"collapseBelow": 544,
+	"classes": [
+		{
+			"classes": "bd-img-half bd-img-right",
+			"layout": {
+				"size": "half",
+				"side": "right"
+			}
+		},
+		{
+			"classes": "bd-img-left bd-img-third",
+			"layout": {
+				"size": "third",
+				"side": "left"
+			}
+		},
+		{
+			"classes": "rounded bd-img-third   bd-img-center",
+			"layout": {
+				"size": "third",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-half",
+			"layout": {
+				"size": "half",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-third",
+			"layout": {
+				"size": "third",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-full",
+			"layout": {
+				"size": "full",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-full bd-img-left",
+			"layout": {
+				"size": "full",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-full bd-img-half bd-img-third bd-img-right",
+			"layout": {
+				"size": "third",
+				"side": "right"
+			}
+		},
+		{
+			"classes": "bd-img-half bd-img-full",
+			"layout": {
+				"size": "half",
+				"side": "center"
+			}
+		},
+		{
+			"classes": "bd-img-center bd-img-right bd-img-left bd-img-half",
+			"layout": {
+				"size": "half",
+				"side": "left"
+			}
+		},
+		{
+			"classes": "\tbd-img-half\nbd-img-left ",
+			"layout": {
+				"size": "half",
+				"side": "left"
+			}
+		},
+		{
+			"classes": null,
+			"layout": null
+		},
+		{
+			"classes": "",
+			"layout": null
+		},
+		{
+			"classes": "rounded",
+			"layout": null
+		},
+		{
+			"classes": "bd-img-left",
+			"layout": null
+		},
+		{
+			"classes": "bd-img-right bd-img-center",
+			"layout": null
+		},
+		{
+			"classes": "bd-img-halves bd-img-right",
+			"layout": null
+		},
+		{
+			"classes": "xbd-img-half",
+			"layout": null
+		},
+		{
+			"classes": "bd-img-",
+			"layout": null
+		},
+		{
+			"classes": "BD-IMG-HALF bd-img-right",
+			"layout": null
+		}
+	],
+	"fits": [
+		{
+			"size": "third",
+			"side": "left",
+			"column": 900,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 300,
+				"side": "left",
+				"wraps": true
+			}
+		},
+		{
+			"size": "third",
+			"side": "right",
+			"column": 1200,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 400,
+				"side": "right",
+				"wraps": true
+			}
+		},
+		{
+			"size": "half",
+			"side": "right",
+			"column": 680,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 340,
+				"side": "right",
+				"wraps": true
+			}
+		},
+		{
+			"size": "half",
+			"side": "left",
+			"column": 544,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 272,
+				"side": "left",
+				"wraps": true
+			}
+		},
+		{
+			"size": "half",
+			"side": "center",
+			"column": 680,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 340,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "third",
+			"side": "center",
+			"column": 600,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 200,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "full",
+			"side": "center",
+			"column": 900,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 900,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "full",
+			"side": "right",
+			"column": 680,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 680,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "third",
+			"side": "left",
+			"column": 543,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 543,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "half",
+			"side": "right",
+			"column": 360,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 360,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "half",
+			"side": "right",
+			"column": 0,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 0,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "half",
+			"side": "left",
+			"column": -20,
+			"collapseBelow": 544,
+			"fit": {
+				"width": 0,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "half",
+			"side": "left",
+			"column": 700,
+			"collapseBelow": 800,
+			"fit": {
+				"width": 700,
+				"side": "center",
+				"wraps": false
+			}
+		},
+		{
+			"size": "half",
+			"side": "left",
+			"column": 700,
+			"collapseBelow": 600,
+			"fit": {
+				"width": 350,
+				"side": "left",
+				"wraps": true
+			}
+		}
+	]
+}

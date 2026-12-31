@@ -1,0 +1,106 @@
+/* The plans page (/subscriptions) and the note shown in place of what's kept
+   for paying customers. Uses this starter's five colours from its main
+   stylesheet, so dark mode follows along. */
+
+.plans h1 { margin-bottom: 0.25rem; }
+.plans-note {
+	margin: 1rem 0;
+	padding: 0.75rem 1rem;
+	border: 1px dashed color-mix(in srgb, var(--fg) 30%, var(--bg));
+	border-radius: 0.5rem;
+}
+
+/* Monthly / Yearly: two links, so it works without JavaScript. */
+.plans-switch {
+	display: inline-flex;
+	gap: 0.25rem;
+	margin: 1rem 0;
+	padding: 0.25rem;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+}
+.plans-switch a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0 1.25rem;
+	border-radius: 999px;
+	color: var(--fg);
+	font-weight: 600;
+}
+.plans-switch a:hover { text-decoration: none; background: color-mix(in srgb, var(--fg) 6%, var(--bg)); }
+.plans-switch a[aria-current] { background: var(--fg); color: var(--bg); }
+
+.plans-list {
+	list-style: none;
+	margin: 1rem 0 0;
+	padding: 0;
+	display: grid;
+	gap: 1rem;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+.plan-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+	min-width: 0;
+	max-width: 32rem;
+	padding: 1.25rem;
+	border: 1px solid var(--line);
+	border-radius: 0.75rem;
+	overflow-wrap: anywhere;
+}
+.plan-card--featured { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.plan-card :is(h2, p, ul) { margin: 0; }
+.plan-card > img { width: 100%; max-height: 10rem; object-fit: cover; border-radius: 0.5rem; }
+.plan-card__head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+.plan-tag {
+	padding: 0.1rem 0.6rem;
+	border: 1px solid currentColor;
+	border-radius: 999px;
+	color: var(--muted);
+	font-size: 0.78rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.plan-tag--featured { color: var(--accent); }
+.plan-card__price strong { font-size: 2rem; line-height: 1.1; }
+.plan-card__features { padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+.plan-card__buy { display: grid; gap: 0.6rem; padding-top: 0.6rem; }
+.plan-card__other { display: grid; gap: 0.4rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.plan-card__buy button { min-height: 44px; width: 100%; }
+.plan-card__buy button:disabled { opacity: 0.6; cursor: not-allowed; }
+.plan-card__buy button.plan-quiet { background: transparent; color: var(--accent); }
+.plan-card__buy summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.plan-card__buy input[type="text"] { width: 100%; min-height: 44px; font-size: 1rem; }
+
+/* Wider than a phone, so it scrolls in its own box and the page doesn't. */
+.plans-compare { margin-top: 2.5rem; }
+.plans-compare__scroll { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 0.75rem; }
+.plans-compare table { width: 100%; border-collapse: collapse; }
+.plans-compare :is(th, td) { padding: 0.75rem 1rem; text-align: center; border-top: 1px solid var(--line); }
+.plans-compare thead :is(th, td) { border-top: 0; min-width: 7rem; }
+.plans-compare :is(tbody th, thead td) { min-width: 9rem; text-align: left; font-weight: 500; }
+
+.plans :is(a, button, input, summary, [tabindex]):focus-visible,
+.bd-paywall a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.plans-unseen {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.bd-paywall {
+	max-width: 560px;
+	margin: 24px auto;
+	padding: clamp(20px, 5vw, 40px);
+	border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+	border-radius: 16px;
+	text-align: center;
+}
+.bd-paywall h2 { margin-top: 0; }
+.bd-paywall__action { display: inline-flex; align-items: center; min-height: 44px; }

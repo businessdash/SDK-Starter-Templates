@@ -1,0 +1,46 @@
+[package]
+name = "bd-rust-starter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "A server-rendered website on Axum, drawn from BusinessDash."
+
+[lib]
+name = "bd_starter"
+
+[dependencies]
+aes-gcm = "0.11.1"
+axum = { version = "0.8.9", features = ["multipart"] }
+base64 = "0.23.1"
+dotenvy = "0.15.7"
+fancy-regex = "0.22.0"
+getrandom = "0.4.4"
+hmac = "0.13.0"
+# Its own copy of the time zones, so a small image needs none.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+maud = { version = "0.28.0", features = ["axum", "json"] }
+regex = "1.13.2"
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.7.1", features = ["fs"] }
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+
+[profile.release]
+lto = "thin"
+strip = true

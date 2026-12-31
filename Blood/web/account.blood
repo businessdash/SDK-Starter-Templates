@@ -1,0 +1,260 @@
+/// `/my-account`, and everything behind its sign-in screen.
+///
+/// Every step is one of Business Dash's `auth/customer/*` calls, which it runs
+/// through its hosted sign-in, so the accounts are the same ones. The key
+/// stays on this server, and the session token goes into the httpOnly
+/// `bd_session` cookie, never to page scripts.
+///
+/// The JSON routes are the twin of the JS SDK's `createAuthHandler`, for apps
+/// and pages that bring their own screen:
+///
+///     GET  options                      name, colors, providers
+///     POST sign-in | verify | id-token  sets `bd_session`
+///     POST sign-up | forgot-password    { pendingId, expiresAt }; a code is sent
+///     GET  oauth/google|apple|github|discord?returnTo=/path
+///     GET  oauth/callback?bd_oauth_code=...
+namespace web
+
+pub const UNAVAILABLE: str = "Sign-in isn't available just now. Try again in a minute."
+priv const OAUTH_PATH: str = "/api/bd-auth/customer/oauth"
+priv const PKCE_COOKIE: str = "bd_oauth_pkce"
+
+// ── one step at Business Dash ────────────────────────────────────────────
+
+pub enum Step {
+    /// The options, a code on its way (`pendingId`), or, from sign-in,
+    /// "confirm your email first" (a code was sent).
+    Answered { body: js.Val },
+    SignedIn { token: str, seconds: i64, body: js.Val },
+    Refused { status: u16, code: str, message: str },
+}
+
+pub fn customer_step(c: bd.Client, path: str, body: Option<js.Val>) -> Step needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let method: http.Method = if path == "options" { .Get } else { .Post }
+    let sent: Option<std.json.Value> = if body is .Some(b) { .Some(b.to_std()) } else { .None }
+    match (try bd.once(c, method, "auth/customer/$path", [], sent, [])) {
+        .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); unavailable_step() }
+        .Ok(a) => {
+            if a.status < 200 || a.status >= 300 { return refused(a) }
+            if path != "sign-in" && path != "verify" && path != "id-token" { return .Answered { body: a.body.clone() } }
+            if a.body.k("pendingId").text().is_some() && a.body.k("sessionToken").nil() { return .Answered { body: a.body.clone() } }
+            finished(a.body)
+        }
+    }
+}
+
+priv fn unavailable_step() -> Step { .Refused { status: 502, code: "unavailable", message: UNAVAILABLE } }
+
+priv fn finished(body: js.Val) -> Step needs { std.sys.Clock } {
+    let .Some(token) = body.k("sessionToken").text() else { return unavailable_step() }
+    let .Some(at) = txt.instant(body.k("expiresAt").s()) else { return unavailable_step() }
+    let left = at.saturating_sub(std.sys.Clock.wall().ns / 1_000_000_000)
+    .SignedIn { token, seconds: std.num.clamp<i64>(left, 60, 34_560_000), body: body.clone() }
+}
+
+/// Business Dash's own refusal (wrong password, expired code), passed on.
+priv fn refused(a: bd.Answer) -> Step {
+    let busy = a.status == 429
+    let said = txt.trim(a.body.k("message").s())
+    let fallback = if busy { "That's a lot of tries. Wait a few minutes, then try again." } else { UNAVAILABLE }
+    .Refused {
+        status: if a.status >= 400 && a.status < 600 { a.status } else { 502 },
+        code: a.body.k("error").text() ?? (if busy { "too_many_tries" } else { "unavailable" }),
+        message: txt.or(said, fallback),
+    }
+}
+
+/// The options with only the providers BD_OAUTH_PROVIDERS chose.
+pub fn chosen_options(body: js.Val, chosen: Vec<str>) -> js.Val {
+    let kept = js.list()
+    for p in body.k("oauth").strs() { if chosen.contains(p) { kept.push(js.str_of(p)) } }
+    body.clone().with("oauth", move kept)
+        .with("apple", .Bool(body.k("apple").yes() && chosen.contains("apple")))
+        .with("google", .Bool(body.k("google").yes() && chosen.contains("google")))
+}
+
+pub fn keep_session(move r: http.Response, req: http.Request, token: str, seconds: i64) -> http.Response {
+    set_cookie(move r, req, SESSION_COOKIE, token, "/", std.num.max<i64>(seconds, 60).to_u64())
+}
+
+// ── the page ─────────────────────────────────────────────────────────────
+
+pub fn account(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(who) = signed_in(req) else {
+        return private_page(200, page("My account", account_content(signin.section(req))))
+    }
+    // Signed in already, with somewhere to go back to, such as a quiz invitation.
+    if safe_next(query(req, "next")) is .Some(next) { return redirect(next) }
+
+    dashboard(200, who, query(req, "plan") ?? "", if query(req, "review") == .Some("sent") { REVIEW_SENT } else { "" }, Draft {})
+}
+
+pub fn account_content(body: html.Html) -> html.Html {
+    html"""
+        <h1>My account</h1>
+        ${body}
+        """
+}
+
+/// A page about one person: never stored by a browser or a proxy.
+pub fn private_page(status: u16, p: Page) -> http.Response needs { bd.Site } {
+    send(status, p).with_header("Cache-Control", "no-store")
+}
+
+pub fn sign_out(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    // Best effort: the cookie is cleared either way.
+    if (try bd.client()) is .Ok(c) {
+        if cookie(req, SESSION_COOKIE) is .Some(t) {
+            let _ = try bd.once(c, .Post, "auth/sign-out", [], .Some(js.obj().to_std()), [bd.pair("x-bd-session", t)])
+        }
+    }
+    let r = if posted(req) { json(200, js.obj().with("ok", .Bool(true))) } else { redirect("/") }
+    clear_cookie(move r, req, SESSION_COOKIE, "/")
+}
+
+// ── delete my account ────────────────────────────────────────────────────
+
+/// `/api/bd-auth/delete-account`. GET asks first; POST deletes the customer's
+/// account with this business (their record, settings and cart; orders and
+/// invoices stay with the business) and clears the cookie. App stores require
+/// every app that makes accounts to offer this.
+pub fn delete_account(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let .Some(who) = signed_in(req) else { return delete_page(200, "signed-out") }
+    if !(posted(req)) { return delete_page(200, "confirm") }
+    if !from_this_site(req) { return problem(403, "forbidden", "Forbidden.") }
+    let .Ok(c) = try bd.client() else { return delete_page(503, "failed") }
+    match (try bd.delete_customer_account(c, who.token)) {
+        .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); delete_page(503, "failed") }
+        .Ok(a) => {
+            if a.status >= 200 && a.status < 300 { return clear_cookie(delete_page(200, "deleted"), req, SESSION_COOKIE, "/") }
+            if a.status == 401 { return clear_cookie(delete_page(401, "signed-out"), req, SESSION_COOKIE, "/") }
+            delete_page(503, "failed")
+        }
+    }
+}
+
+priv fn delete_page(status: u16, state: str) -> http.Response needs { bd.Site } {
+    let content = match state {
+        "confirm" => html"""
+            <h1>Delete your account?</h1>
+            <p>This deletes your account with us: your profile, saved settings and anything waiting in your cart. You'll be signed out.</p>
+            <p class="muted">Records of past orders and invoices stay with us, as the law asks. This can't be undone.</p>
+            <form method="post" action="/api/bd-auth/delete-account">
+              <label><input type="checkbox" name="confirm" value="yes" required> I understand my account is deleted for good.</label>
+              <p><button type="submit">Delete my account</button> <a href="/my-account">Cancel</a></p>
+            </form>
+            """
+        "deleted" => html"""
+            <h1>Your account is deleted</h1>
+            <p>You're signed out. Thank you for being with us.</p>
+            <p><a href="/">Done</a></p>
+            """
+        "failed" => html"""
+            <h1>Something went wrong</h1>
+            <p>Your account couldn't be deleted just now. Please try again in a minute.</p>
+            <p><a href="/api/bd-auth/delete-account">Try again</a></p>
+            """
+        _ => html"""
+            <h1>Sign in first</h1>
+            <p>Sign in with the account you want to delete, then come back to this page.</p>
+            <p><a href="/my-account">Sign in</a></p>
+            """
+    }
+    private_page(status, page("Delete your account", content))
+}
+
+// ── the JSON routes ──────────────────────────────────────────────────────
+
+pub fn problem(status: u16, code: str, message: str) -> http.Response {
+    json(status, js.obj().with_s("error", code).with_s("message", message))
+}
+
+pub fn customer(req: http.Request, path: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Ok(c) = try bd.client() else { return problem(503, "unavailable", "Sign-in isn't set up yet.") }
+    if !["options", "sign-in", "sign-up", "forgot-password", "verify", "id-token"].any({ p => p == path }) {
+        return problem(404, "not_found", "Not found.")
+    }
+    let reading = path == "options"
+    if reading == posted(req) {
+        return problem(405, "method_not_allowed", "Use ${if reading { "GET" } else { "POST" }} for customer/$path.").with_header("Allow", if reading { "GET" } else { "POST" })
+    }
+    let chosen = bd.Site.settings().oauth_providers
+    let body: Option<js.Val> = .None
+    if !reading {
+        // JSON only: a form on another site can't send it without a preflight.
+        if json_refusal(req) is .Some(no) { return no }
+        let sent = json_body(req)
+        if !sent.r().is_obj() { return problem(400, "invalid_json", "Check the form and try again.") }
+        if path == "id-token" && !chosen.contains(sent.k("provider").s()) {
+            return problem(400, "provider_off", "That sign-in isn't offered here. Use your email instead.")
+        }
+        body = .Some(move sent)
+    }
+    match customer_step(c, path, body) {
+        .Answered { body: a } => json(200, if reading { chosen_options(a, chosen) } else { a.clone() })
+        .Refused { status, code, message } => problem(status, code, message)
+        .SignedIn { token, seconds, body: a } => {
+            // The token goes in the cookie, never to the page.
+            let out = js.obj()
+            for key in ["user", "organizationId", "role", "expiresAt"] { out.set(key, a.k(key).own()) }
+            keep_session(json(200, out), req, token, seconds)
+        }
+    }
+}
+
+// ── "Continue with Google / Apple / GitHub / Discord" ────────────────────
+
+/// `path` with an error for the sign-in screen to show.
+priv fn land_with(path: str, code: str, message: str) -> http.Response {
+    let sep = if path.contains("?") { "&" } else { "?" }
+    redirect("$path${sep}bd_oauth_error=${bd.esc(code)}&bd_oauth_message=${bd.esc(message)}")
+}
+
+pub fn oauth(req: http.Request, provider: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let .Ok(c) = try bd.client() else { return problem(503, "unavailable", "Sign-in isn't set up yet.") }
+    if provider == "callback" { return oauth_callback(req, c) }
+    if !bd.Site.settings().oauth_providers.contains(provider) { return problem(404, "not_found", "Not found.") }
+
+    let back = safe_next(query(req, "returnTo")) ?? "/my-account"
+    // PKCE (RFC 7636, S256): the verifier stays in a cookie here, the challenge
+    // goes to Business Dash, and only the pair redeems the code.
+    let .Ok(secret) = try std.sys.Random.bytes(32) else { return land_with(back, "failed", UNAVAILABLE) }
+    let verifier = std.enc.base64_str(secret.view_of(), .UrlNoPad)
+    let digest = std.crypto.sha256(std.bytes.of_str(verifier))
+    let body = js.obj().with_s("provider", provider)
+        .with_s("redirectUri", "${bd.Site.settings().origin}$OAUTH_PATH/callback")
+        .with_s("returnTo", back)
+        .with_s("codeChallenge", std.enc.base64_str(digest, .UrlNoPad))
+    let a: Option<bd.Answer> = try bd.once(c, .Post, "auth/customer/oauth/start", [], .Some(body.to_std()), [])
+    let sorry = "That sign-in isn't available just now. Try again, or use your email."
+    let .Some(answer) = a else { return land_with(back, "failed", sorry) }
+    let url = answer.body.k("url").s()
+    if answer.status >= 300 || !url.starts_with("https://") {
+        return land_with(back, "failed", answer.body.k("message").text() ?? sorry)
+    }
+    let r = http.Response.status(302).with_header("Location", url).with_header("Cache-Control", "no-store")
+    set_cookie(move r, req, PKCE_COOKIE, verifier, OAUTH_PATH, 600)
+}
+
+priv fn oauth_callback(req: http.Request, c: bd.Client) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let back = safe_next(query(req, "bd_return_to")) ?? "/my-account"
+    clear_cookie(oauth_finish(req, c, back), req, PKCE_COOKIE, OAUTH_PATH)
+}
+
+priv fn oauth_finish(req: http.Request, c: bd.Client, back: str) -> http.Response needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    if query(req, "bd_oauth_error") is .Some(why) {
+        return land_with(back, if why == "cancelled" { "cancelled" } else { "failed" }, query(req, "bd_oauth_message") ?? "Sign-in didn't finish. Try again.")
+    }
+    let code = query(req, "bd_oauth_code") ?? ""
+    let verifier = cookie(req, PKCE_COOKIE) ?? ""
+    if code.len() == 0 || verifier.len() == 0 {
+        return land_with(back, "failed", "That sign-in took too long, or started in another browser. Try again.")
+    }
+    let body = js.obj().with_s("code", code).with_s("codeVerifier", verifier)
+    let a: Option<bd.Answer> = try bd.once(c, .Post, "auth/customer/oauth/exchange", [], .Some(body.to_std()), [])
+    let .Some(answer) = a else { return land_with(back, "failed", "Sign-in didn't finish. Try again.") }
+    if answer.status >= 200 && answer.status < 300 {
+        if finished(answer.body) is .SignedIn { token, seconds, body: _ } { return keep_session(redirect(back), req, token, seconds) }
+    }
+    land_with(back, "failed", answer.body.k("message").text() ?? "Sign-in didn't finish. Try again.")
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+Tracks `@businessdash/sdk` 1.2.0.
+
+## 1.1.0
+
+Tracks `@businessdash/sdk` 1.1.0.
+
 ## 1.0.1
 
 Tracks `@businessdash/sdk` 1.0.1.
@@ -64,14 +72,17 @@ Versions track the JavaScript SDK (`@businessdash/sdk`) so a given number means
 the same platform surface in every language, and one docs page serves all of
 them.
 
-**Published versions may skip numbers, and that is expected.** If a release
-touches nothing in Dart it is not published here, so pub.dev might go 0.9.60 →
+**Versions may skip numbers, and that is expected.** If a release touches
+nothing in Dart it gets no Dart release, so the numbers might go 0.9.60 →
 0.9.63. The gap means those versions had nothing to ship for Dart — not that a
 release was missed.
 
+This package comes inside the Flutter starter, in `packages/businessdash_sdk`.
+It isn't on pub.dev: an app depends on the folder with a `path:` dependency.
+
 ## 0.9.60
 
-First published release.
+First release.
 
 - Storefront, cart and checkout
 - Blog, forms and the Front Desk chatbot

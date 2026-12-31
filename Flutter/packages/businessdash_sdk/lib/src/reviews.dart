@@ -137,7 +137,10 @@ class Reviews {
 
   /// A written review, checked: what BD takes, or why it can't go.
   static ReviewCheck check(
-      {required int rating, String? title, required String body}) {
+      {required int rating,
+      String? title,
+      required String body,
+      String? jobId}) {
     if (rating < 1 || rating > 5) {
       return const ReviewCheck.problem('Choose a rating from 1 to 5 stars.');
     }
@@ -154,7 +157,10 @@ class Reviews {
       heading = heading.substring(0, maxTitleLength);
     }
     return ReviewCheck.ok(ReviewInput(
-        rating: rating, title: heading.isEmpty ? null : heading, body: text));
+        rating: rating,
+        title: heading.isEmpty ? null : heading,
+        body: text,
+        jobId: jobId));
   }
 }
 
@@ -173,14 +179,22 @@ class ReviewSummary {
 
 /// What a customer writes: stars, an optional title and the review.
 class ReviewInput {
-  const ReviewInput({required this.rating, this.title, required this.body});
+  const ReviewInput(
+      {required this.rating, this.title, required this.body, this.jobId});
 
   final int rating;
   final String? title;
   final String body;
 
-  Map<String, Object> toJson() =>
-      {'rating': rating, if (title != null) 'title': title!, 'body': body};
+  /// Ties the review to one of the customer's jobs.
+  final String? jobId;
+
+  Map<String, Object> toJson() => {
+        'rating': rating,
+        if (title != null) 'title': title!,
+        'body': body,
+        if (jobId != null) 'jobId': jobId!,
+      };
 }
 
 /// [Reviews.check]'s answer: the review to send, or why it can't go.

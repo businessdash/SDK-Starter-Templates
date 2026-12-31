@@ -1,115 +1,75 @@
 // [bd-file:subscriptions]
+import { planPage } from "@businessdash/sdk/plans";
+import type { Metadata } from "next";
+import Link from "next/link";
+
 import { subscribeAction } from "@/app/_actions/plans";
-import { getCustomerSession } from "@/server/lib/bd-portal";
-import {
-	isStoreConfigured,
-	listStoreSubscriptions,
-} from "@/server/lib/bd-store";
+import { PlanList } from "@/app/_components/bd/plans/PlanList";
+import { listStorePlans } from "@/server/lib/bd-store";
 
-import { Notice } from "../_components/Notice";
-
+export const metadata: Metadata = { title: "Plans" };
 export const dynamic = "force-dynamic";
 
-function formatPrice(amountCents: number, interval: string): string {
-	const amount = (amountCents / 100).toLocaleString("en-US", {
-		style: "currency",
-		currency: "USD",
-	});
-	return `${amount}/${interval}`;
-}
-
-export default async function SubscriptionsPage({
+/** The plans page. `?billing=year` shows yearly prices. */
+export default async function PlansPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ error?: string }>;
+	searchParams: Promise<{ billing?: string | string[]; error?: string }>;
 }) {
-	const { error } = await searchParams;
-	if (!isStoreConfigured()) {
-		return (
-			<Notice
-				body="BD env (BD_API_KEY / BD_SITE_ID / base URL) isn't set, so the SDK client can't initialise."
-				title="Store isn't connected"
-			/>
-		);
-	}
-
-	const [data, session] = await Promise.all([
-		listStoreSubscriptions(),
-		getCustomerSession(),
-	]);
-
-	if (data === null) {
-		return (
-			<Notice
-				body="The SDK call threw — likely the org isn't entitled to subscriptions, or the package API is unreachable. Check the server logs."
-				title="subscriptions.list() failed"
-			/>
-		);
-	}
-
-	if (data.items.length === 0) {
-		return (
-			<Notice
-				body="No live subscription offerings yet. Add them in the BD dashboard (Store → Subscriptions)."
-				title="No live subscriptions"
-			/>
-		);
-	}
+	const { billing, error } = await searchParams;
+	const plans = await listStorePlans();
+	const page = plans
+		? planPage(plans, { period: [billing].flat()[0], locale: "en-US" })
+		: null;
 
 	return (
 		<div>
 			<div className="bd-section__lead">
-				<span className="bd-section__eyebrow">Recurring</span>
-				<h1 className="bd-section__title">Subscriptions</h1>
+				<h1 className="bd-section__title">Plans</h1>
 				<p className="bd-section__sub">
-					{data.items.length} subscription
-					{data.items.length === 1 ? "" : "s"} via{" "}
-					<code className="bd-code">subscriptions.list()</code>
+					Pick the plan that suits you. You can cancel from your account.
 				</p>
 			</div>
 			{error === "checkout" ? (
-				<div className="bd-empty">
-					Couldn&apos;t start checkout. Please try again.
-				</div>
+				<p className="bd-plans__note bd-plans__note--error" role="alert">
+					We couldn&apos;t open the checkout. Please try again.
+				</p>
 			) : null}
-			<div className="bd-grid-3">
-				{data.items.map((sub) => (
-					<article className="bd-card store-card" key={sub.id}>
-						<div className="store-card__media">
-							{sub.imageUrl ? (
-								// eslint-disable-next-line @next/next/no-img-element
-								<img alt={sub.name} loading="lazy" src={sub.imageUrl} />
-							) : (
-								<span className="store-card__noimg">No image</span>
-							)}
-						</div>
-						<div className="store-card__body">
-							<h3>{sub.name}</h3>
-							{sub.description ? (
-								<p className="store-card__desc">{sub.description}</p>
-							) : null}
-							<span className="store-card__cta">
-								{formatPrice(sub.amountCents, sub.interval)}
-							</span>
-							{session ? (
-								<form action={subscribeAction}>
-									<input name="planId" type="hidden" value={sub.id} />
-									<button className="bd-btn" type="submit">
-										Subscribe
-									</button>
-								</form>
-							) : (
-								<a
-									className="bd-btn"
-									href="/my-account?next=/store/subscriptions"
-								>
-									Sign in to subscribe
-								</a>
-							)}
-						</div>
-					</article>
-				))}
-			</div>
+			{!page ? (
+				<p className="bd-plans__note bd-plans__note--error" role="alert">
+					We couldn&apos;t load the plans just now. Please try again in a
+					minute.
+				</p>
+			) : null}
+			{page && page.periods.length > 0 ? (
+				<nav aria-label="Billing" className="bd-plans__switch">
+					{page.periods.map((period) => (
+						<Link
+							aria-current={period.selected ? "true" : undefined}
+							href={`/store/subscriptions?billing=${period.id}`}
+							key={period.id}
+							scroll={false}
+						>
+							{period.label}
+						</Link>
+					))}
+				</nav>
+			) : null}
+			{page ? (
+				<PlanList
+					buy={(plan, price, label) => (
+						<form action={subscribeAction}>
+							<input name="planId" type="hidden" value={plan.id} />
+							<input name="priceId" type="hidden" value={price.id} />
+							<input name="billing" type="hidden" value={page.period} />
+							<button className="bd-btn" type="submit">
+								{label}
+							</button>
+						</form>
+					)}
+					page={page}
+				/>
+			) : null}
 		</div>
 	);
 }

@@ -23,8 +23,11 @@ struct HomeContext: Content {
     let configured: Bool
     let headline: String
     let subhead: String
+    let ctaText: String
+    let ctaLink: String
     let aboutTitle: String
     let aboutBody: String
+    let servicesTitle: String
     let products: [ProductCard]
     /// The contact section's form, rendered by `FormPage`.
     var contactForm = ""
@@ -33,8 +36,11 @@ struct HomeContext: Content {
         configured: false,
         headline: "A business, in a box.",
         subhead: "Everything the operation needs, on your own domain.",
+        ctaText: "Browse the store",
+        ctaLink: "/store",
         aboutTitle: "About us",
         aboutBody: "Tell your story here — this copy lives in the BD dashboard once you're connected.",
+        servicesTitle: "What we offer",
         products: []
     )
 }
@@ -167,19 +173,6 @@ struct ReviewCard: Content {
     }
 }
 
-struct PlanCard: Content {
-    let id: String
-    let name: String
-    let price: String
-}
-
-struct PlansContext: Content {
-    let configured: Bool
-    let plans: [PlanCard]
-    /// For the store bar.
-    var cartCount = 0
-}
-
 struct TodoRow: Content {
     let title: String
     let notes: String
@@ -203,9 +196,17 @@ struct ServicesContext: Content {
 }
 
 struct ServiceAreaContext: Content {
+    struct Item: Content {
+        let name: String?
+        let about: String?
+    }
+
     let configured: Bool
+    let title: String
     let heading: String
+    /// From `PostHtml.safe(_:)`; safe for `#unsafeHTML`.
     let html: String
+    let items: [Item]
 }
 
 struct CartLine: Content {

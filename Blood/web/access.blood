@@ -1,0 +1,43 @@
+/// Two more of the JS SDK's `createAuthHandler` routes, in Blood, so its
+/// `createBetaSignup` and `<bd-logo>` work on this site's pages:
+///
+///     GET  /api/bd-auth/access/{program}   a beta or waitlist, and where the customer stands
+///     POST /api/bd-auth/access/{program}   { role?, note? } → applies for the signed-in customer
+///     GET  /api/bd-auth/branding           the business's logos
+///
+/// The session comes from the httpOnly cookie. POSTs must be JSON, which a
+/// cross-site form can't send without a CORS preflight.
+namespace web
+
+pub fn access(req: http.Request, program: str) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let session = cookie(req, SESSION_COOKIE)
+    if !posted(req) {
+        let .Ok(c) = try bd.client() else { return access_unavailable() }
+        return access_answer(bd.access.program(c, program, session))
+    }
+    let kind = (req.header("content-type") ?? "").lower()
+    if kind != "application/json" && !kind.starts_with("application/json;") {
+        return problem(415, "unsupported_media_type", "Send JSON.")
+    }
+    if !from_this_site(req) { return problem(403, "forbidden", "Send this from the site's own pages.") }
+    let sent = json_body(req)
+    if !sent.r().is_obj() { return problem(400, "invalid_json", "Check the form and try again.") }
+    let .Some(token) = session else { return problem(401, "session_required", "Sign in before applying.") }
+    let .Ok(c) = try bd.client() else { return access_unavailable() }
+    access_answer(bd.access.apply_for(c, program, token, sent))
+}
+
+pub fn branding_json() -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let found = bd.branding()
+    if !found.r().is_obj() { return access_unavailable() }
+    json(200, found).with_header("Cache-Control", "private, max-age=60")
+}
+
+priv fn access_unavailable() -> http.Response { problem(503, "unavailable", bd.access.UNAVAILABLE) }
+
+priv fn access_answer(move a: bd.access.Answer) -> http.Response {
+    match move a {
+        .Answered { body } => json(200, body)
+        .Refused { status, code, message } => problem(status, code, message)
+    }
+}

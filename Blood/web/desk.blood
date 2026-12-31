@@ -1,0 +1,145 @@
+/// What waits on this server between two posts: a picked file until its form
+/// is sent, and a quiz in progress. An abandoned form never leaves a file at
+/// Business Dash.
+namespace web
+
+priv const HOUR_NS: u64 = 3_600_000_000_000
+priv const MOST_FILES: u64 = 200
+/// All held files together. Past this the oldest goes.
+priv const MOST_BYTES: u64 = 268_435_456
+
+/// A quiz nobody has touched for three hours goes.
+pub const RUN_SECONDS: u64 = 10_800
+priv const MOST_RUNS: u64 = 500
+/// How long one post may hold a run. Longer than any call to Business Dash.
+priv const HOLD_NS: u64 = 120_000_000_000
+
+priv struct Kept { id: str, run: QuizRun, touched: u64, held_since: Option<u64> }
+
+/// A run asked for: yours to change until you give it back, in somebody
+/// else's hands (a copy to look at), or gone.
+pub enum Asked { Yours { run: QuizRun }, Taken { run: QuizRun }, Gone }
+
+priv struct Held { token: str, file: forms.Picked, at: u64 }
+
+pub shareable service Desk {
+    /// The sample form ("form") or quiz ("quiz") that comes with the starter.
+    fn sample(name: str) -> js.Val;
+    fn hold(token: str, file: forms.Picked, now: u64);
+    fn held(token: str, now: u64) -> Option<forms.Picked>;
+    fn let_go(token: str);
+    /// Starts keeping a quiz run.
+    fn keep_run(run: QuizRun, now: u64);
+    /// A run to look at.
+    fn see_run(id: str, now: u64) -> Option<QuizRun>;
+    /// A run to change. Only one request holds a run at a time, so a tick of
+    /// the clock can't undo an answer. Give it back with `give_run`.
+    fn take_run(id: str, now: u64) -> Asked;
+    fn give_run(run: QuizRun, now: u64);
+    /// The runs whose clock has reached zero.
+    fn late_runs(now: u64, clock: f64) -> Vec<str>;
+}
+
+pub layer DeskLive(move form: js.Val, move quiz: js.Val): Desk {
+    let files: std.sync.Mutex<Vec<Held>> = std.sync.Mutex.new<Vec<Held>>([])
+    let runs: std.sync.Mutex<Vec<Kept>> = std.sync.Mutex.new<Vec<Kept>>([])
+
+    fn sample(name: str) -> js.Val { if name == "quiz" { quiz.clone() } else { form.clone() } }
+
+    fn hold(token: str, file: forms.Picked, now: u64) {
+        let entry = Held { token: token.clone(), file: file.clone(), at: now }
+        files.with { mut xs =>
+            let kept: Vec<Held> = []
+            let bytes = entry.file.data.len()
+            for h in move std.mem.take(mut xs) { if now.saturating_sub(h.at) < HOUR_NS { bytes += h.file.data.len(); kept.push(move h) } }
+            while kept.len() > 0 && (kept.len() >= MOST_FILES || bytes > MOST_BYTES) { bytes -= kept[0].file.data.len(); let _ = try kept.remove(0) }
+            kept.push(move entry)
+            xs = move kept
+        }
+    }
+
+    fn held(token: str, now: u64) -> Option<forms.Picked> {
+        files.with { mut xs =>
+            for h in xs { if h.token == token && now.saturating_sub(h.at) < HOUR_NS { return .Some(h.file.clone()) } }
+            .None
+        }
+    }
+
+    fn let_go(token: str) {
+        files.with { mut xs =>
+            let kept: Vec<Held> = []
+            for h in move std.mem.take(mut xs) { if h.token != token { kept.push(move h) } }
+            xs = move kept
+        }
+    }
+
+    fn keep_run(run: QuizRun, now: u64) {
+        runs.with { mut xs =>
+            let kept: Vec<Kept> = []
+            for k in move std.mem.take(mut xs) { if now.saturating_sub(k.touched) < 3 * HOUR_NS { kept.push(move k) } }
+            while kept.len() >= MOST_RUNS {
+                let stalest: u64 = 0
+                for i in 0..kept.len() { if kept[i].touched < kept[stalest].touched { stalest = i } }
+                let _ = try kept.remove(stalest)
+            }
+            kept.push(Kept { id: run.id.clone(), run: run.clone(), touched: now, held_since: .None })
+            xs = move kept
+        }
+    }
+
+    fn see_run(id: str, now: u64) -> Option<QuizRun> {
+        runs.with { mut xs =>
+            for k in xs { if k.id == id && now.saturating_sub(k.touched) < 3 * HOUR_NS { return .Some(k.run.clone()) } }
+            .None
+        }
+    }
+
+    fn take_run(id: str, now: u64) -> Asked {
+        runs.with { mut xs =>
+            for i in 0..xs.len() {
+                if xs[i].id != id || now.saturating_sub(xs[i].touched) >= 3 * HOUR_NS { continue }
+                if xs[i].held_since is .Some(since) { if now.saturating_sub(since) < HOLD_NS { return .Taken { run: xs[i].run.clone() } } }
+                xs[i].held_since = .Some(now)
+                xs[i].touched = now
+                return .Yours { run: xs[i].run.clone() }
+            }
+            .Gone
+        }
+    }
+
+    fn give_run(run: QuizRun, now: u64) {
+        runs.with { mut xs =>
+            for i in 0..xs.len() { if xs[i].id == run.id { xs[i].run = run.clone(); xs[i].held_since = .None; xs[i].touched = now } }
+        }
+    }
+
+    fn late_runs(now: u64, clock: f64) -> Vec<str> {
+        runs.with { mut xs =>
+            let out: Vec<str> = []
+            for k in xs { if k.held_since.is_none() && now.saturating_sub(k.touched) < 3 * HOUR_NS && k.run.quiz.past_deadline(k.run.state, clock) { out.push(k.id.clone()) } }
+            out
+        }
+    }
+}
+
+/// Reads one of the starter's samples from Resources/Forms.
+pub fn read_sample(name: str) -> js.Val needs { std.sys.Fs } {
+    js.parse((try std.sys.Fs.read_text("Resources/Forms/demo-$name.json")).ok() ?? "") ?? js.obj()
+}
+
+test "held files leave after an hour, and the oldest leaves first" {
+    provide { DeskLive(js.obj(), js.obj()) } {
+        let f = forms.Picked { name: "a", mime: "text/plain", data: [1, 2, 3] }
+        Desk.hold("one", f, 0)
+        assert Desk.held("one", 5).is_some()
+        assert Desk.held("one", HOUR_NS + 1).is_none()
+        for i in 0..200 { Desk.hold("t$i", f, 10) }
+        assert Desk.held("one", 10).is_none()
+        assert Desk.held("t199", 10).is_some()
+        Desk.let_go("t199")
+        assert Desk.held("t199", 10).is_none()
+        let big = forms.Picked { name: "b", mime: "", data: std.bytes.of_str("x".repeat(1000)) }
+        Desk.hold("big", big, 20)
+        assert Desk.held("big", 21).is_some()
+    }
+}

@@ -1,0 +1,100 @@
+/// The cart. It lives at Business Dash under a token in an httpOnly cookie on
+/// this domain, so nothing about it is kept here and any number of copies of
+/// this server can run behind a load balancer.
+namespace web
+
+/// Per visitor, so never cached: one customer's cart would reach the next.
+pub fn cart(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let snapshot: js.Val = .Null
+    if cookie(req, CART_COOKIE) is .Some(token) {
+        if (try bd.client()) is .Ok(c) { snapshot = bd.heard(try bd.cart(c, token)) ?? .Null }
+    }
+    let currency = snapshot.k("currency").text() ?? "USD"
+    let lines = snapshot.k("items").items()
+    let count = snapshot.k("itemCount").count()
+    let content = html"""
+        <h1>Cart</h1>
+        ${if lines.len() == 0 { html"<p class=\"muted\">Your cart is empty. <a href=\"/store\">Browse the store</a>.</p>" } else { html"""
+        <ul class="cart-lines">${html.each(lines, { l =>
+            let option = l.k("variantTitle").s()
+            html"""
+                <li>
+                  <span>${txt.or(l.k("productName").s(), "Item")}${if option.len() > 0 { " · $option" } else { "" }}</span>
+                  <span class="muted">${money.amount(l.k("unitPrice").num(), currency)} each × ${l.k("quantity").count()}</span>
+                </li>
+                """
+        })}</ul>
+        <p class="total">Subtotal: ${money.amount(snapshot.k("subtotal").num(), currency)}</p>
+        <form method="post" action="/cart/clear">
+          <button type="submit">Clear</button>
+        </form>
+        <form method="post" action="/cart/checkout">
+          <button type="submit" class="button">Checkout</button>
+        </form>
+        """ }}
+        """
+    let p = page("Cart", content)
+    p.head = stylesheets(["bd-pages.css", "bd-shop.css"])
+    p.subnav = store_nav(count)
+    p.scripts = module("shop-elements.js")
+    send(200, p)
+}
+
+/// The plain form post, for a product button that works without scripts.
+pub fn cart_add(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Random, std.sys.Stdio } {
+    if !from_this_site(req) { return refuse(403, "Send this from the site's own pages.") }
+    let form = pairs(body_text(req))
+    let id = value_of(form, "productId")
+    if id.len() == 0 { return redirect("/cart") }
+    let (token, fresh) = cart_token(req)
+    if (try bd.client()) is .Ok(c) {
+        let item = js.obj().with_s("productId", id).with("quantity", js.int_of(std.num.clamp<i64>(txt.whole(value_of(form, "quantity")) ?? 1, 1, 99)))
+        let _ = bd.heard(try bd.cart_add(c, token, item))
+    }
+    keep_cart(redirect("/cart"), req, token, fresh)
+}
+
+/// For `<bd-product-form>` and `<bd-addon>`: `{productId, quantity, variantId,
+/// options}` in, `{ok, itemCount}` or `{ok: false, error}` out.
+pub fn cart_add_json(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Random, std.sys.Stdio } {
+    if json_refusal(req) is .Some(no) { return no }
+    let .Ok(c) = try bd.client() else { return refuse(503, "The store isn't connected yet.") }
+    let body = json_body(req)
+    let id = body.k("productId").s()
+    if id.len() == 0 { return refuse(400, "Choose a product.") }
+    let item = js.obj().with_s("productId", id).with("quantity", js.int_of(std.num.clamp<i64>(body.k("quantity").int() ?? 1, 1, 99)))
+        .with_opt("variantId", body.k("variantId").text())
+    let options = js.obj()
+    for key in body.k("options").keys() {
+        if body.k("options").k(key).is_str() { options.set(key, body.k("options").k(key).own()) }
+    }
+    if options.r().len() > 0 { item.set("options", move options) }
+
+    let (token, fresh) = cart_token(req)
+    let answer = if bd.heard(try bd.cart_add(c, token, item)) is .Some(now) {
+        json(200, js.obj().with("ok", .Bool(true)).with("itemCount", js.int_of(now.k("itemCount").count())))
+    } else { refuse(502, "Couldn't add that to your cart. Try again.") }
+    keep_cart(move answer, req, token, fresh)
+}
+
+pub fn cart_clear(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if !from_this_site(req) { return refuse(403, "Send this from the site's own pages.") }
+    if cookie(req, CART_COOKIE) is .Some(token) {
+        if (try bd.client()) is .Ok(c) { let _ = bd.heard(try bd.cart_clear(c, token)) }
+    }
+    redirect("/cart")
+}
+
+/// Hand off to Stripe. The address comes back as `stripeUrl`, not `url`.
+pub fn checkout(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if !from_this_site(req) { return refuse(403, "Send this from the site's own pages.") }
+    let .Some(token) = cookie(req, CART_COOKIE) else { return redirect("/cart") }
+    let .Ok(c) = try bd.client() else { return redirect("/cart") }
+    let origin = bd.Site.settings().origin
+    // Stripe puts the real id in place of the braces.
+    let started = bd.heard(try bd.checkout_start(c, token, "$origin/store/order?session_id={CHECKOUT_SESSION_ID}", "$origin/cart"))
+    let .Some(session) = started else { return redirect("/cart") }
+    let url = session.k("stripeUrl").s()
+    if !url.starts_with("https://") { return redirect("/cart") }
+    redirect(url)
+}

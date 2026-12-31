@@ -37,6 +37,20 @@ void main() {
       }
     });
 
+    test('reads a form as a block of its own, and as a link in a quote', () {
+      final blocks = PostBlocks.from(
+          '<p>Before</p><div class="bd-form-embed bd-form-id--1 bd-form--bake%20sale"><a href="https://acme.example/f/bake%20sale">Bake &amp; sale</a></div><blockquote><div class="bd-form-embed bd-form--x"><a href="https://acme.example/f/x">X</a></div></blockquote><div class="bd-form-embed bd-form-id--2">Not ready</div>');
+      expect(blocks.length, 4);
+      expect(
+          blocks[1],
+          const PostForm(
+              slug: 'bake sale',
+              name: 'Bake & sale',
+              url: 'https://acme.example/f/bake%20sale'));
+      expect(blocks[2], isA<PostQuote>());
+      expect(plainText((blocks[3] as PostParagraph).text), 'Not ready');
+    });
+
     test('reads as blocks, with scripts and unsafe links gone', () {
       final blocks = PostBlocks.from('''
         <h2>Weeks 1 to 3</h2><p>Run <strong>easy</strong> &amp; <a href="https://example.com/x">read this</a>
@@ -109,9 +123,9 @@ void main() {
        "variantImages":[{"variantId":"v2","url":"black.jpg","order":1}],
        "crossVariantTitles":[{"id":"t1","title":"Size","variantId":null}],
        "crossVariants":[
-         {"id":"o3","crossVariantTitleId":"t1","value":"L","price":125,"stock":3},
-         {"id":"o1","crossVariantTitleId":"t1","value":"S","price":120},
-         {"id":"o2","crossVariantTitleId":"t1","value":"M","price":120,"isLive":false}],
+         {"id":"o3","crossVariantTitleId":"t1","value":"L","price":5,"stock":3},
+         {"id":"o1","crossVariantTitleId":"t1","value":"S","price":9,"pricingBehavior":"note"},
+         {"id":"o2","crossVariantTitleId":"t1","value":"M","price":0,"isLive":false}],
        "specifications":{"features":["Light"],"groups":[{"name":"Fit","rows":[{"label":"Drop","value":"8 mm"},{"label":"","value":"x"}]}]}}
     ''') as Map<String, dynamic>);
 
@@ -157,9 +171,9 @@ void main() {
            "variants":[{"id":"v1","name":"Default","price":39.99,"stock":7},{"id":"v2","name":"Gone","price":39.99,"stock":0}],
            "crossVariantTitles":${options ? '[{"id":"t1","title":"Size","variantId":null}]' : '[]'},
            "crossVariants":[
-             {"id":"o1","crossVariantTitleId":"t1","value":"S","price":45},
-             {"id":"o2","crossVariantTitleId":"t1","value":"L","price":50,"stock":3},
-             {"id":"o3","crossVariantTitleId":"t1","value":"M","price":45,"isLive":false}]
+             {"id":"o1","crossVariantTitleId":"t1","value":"S","price":0},
+             {"id":"o2","crossVariantTitleId":"t1","value":"L","price":5,"stock":3},
+             {"id":"o3","crossVariantTitleId":"t1","value":"M","price":0,"isLive":false}]
            $priceRelease}
         ''') as Map<String, dynamic>);
 
@@ -226,11 +240,11 @@ void main() {
       final plain = product('', options: true);
       final launched = product(',"priceRelease":$release', options: true);
       expect(plain.price('v1', {}),
-          const ProductPrice(amount: 45, from: true, ready: false));
+          const ProductPrice(amount: 39.99, from: true, ready: false));
       expect(launched.price('v1', {}),
           const ProductPrice(amount: 29.99, from: false, ready: false));
       expect(plain.price('v1', {'t1': 'o2'}),
-          const ProductPrice(amount: 50, from: false, stock: 3, ready: true));
+          const ProductPrice(amount: 44.99, from: false, stock: 3, ready: true));
       expect(
           launched.price('v1', {'t1': 'o2'}),
           const ProductPrice(

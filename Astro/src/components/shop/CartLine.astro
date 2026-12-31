@@ -46,7 +46,7 @@ const { item } = Astro.props;
 <style>
 	.cart-item {
 		display: grid;
-		grid-template-columns: 4rem 1fr auto auto;
+		grid-template-columns: 4rem minmax(0, 1fr) auto auto;
 		gap: 1rem;
 		align-items: center;
 		padding: 0.85rem 1.25rem;
@@ -95,13 +95,18 @@ const { item } = Astro.props;
 	}
 	@media (max-width: 560px) {
 		.cart-item {
-			grid-template-columns: 3rem 1fr;
+			grid-template-columns: 4rem minmax(0, 1fr);
 		}
 		.cart-item__controls,
 		.cart-item__subtotal {
 			grid-column: 1 / -1;
 			align-items: flex-start;
 			text-align: left;
+		}
+		.cart-item__controls {
+			flex-direction: row;
+			align-items: center;
+			gap: 1rem;
 		}
 	}
 </style>

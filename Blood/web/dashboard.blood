@@ -1,0 +1,217 @@
+/// The signed-in side of `/my-account`: the customer's plan, to cancel or
+/// keep, and their current and past jobs, each with a review form.
+///
+/// Both changes are ordinary form posts that answer with a redirect, so the
+/// page needs no script. They act with the visitor's cookies, so a post from
+/// another site is refused first.
+namespace web
+
+priv const ACCOUNT: str = "/my-account"
+priv const REVIEW_SENT: str = "Thanks! Your review was submitted and will appear once it's approved."
+priv const REVIEW_FAILED: str = "We couldn't submit your review. You may need to be signed in to your account."
+
+/// A review as it was typed, drawn again when it can't go.
+priv struct Draft {
+    job: str = ""
+    rating: str = ""
+    title: str = ""
+    body: str = ""
+    problem: str = ""
+}
+
+/// A plan or jobs that can't be read leave the rest of the page standing.
+priv fn dashboard(status: u16, who: Customer, plan_change: str, notice: str, d: Draft) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let work: Option<js.Val> = .None
+    let plans: Option<js.Val> = .None
+    if (try bd.client()) is .Ok(c) {
+        let p = bd.portal(c, who.token, who.me.k("organizationId").text())
+        work = bd.heard(try p.work())
+        plans = bd.heard(try p.subscription())
+    }
+    let user = who.me.k("user").own()
+    let hello = if user.k("firstName").text() is .Some(name) { "Welcome back, $name." } else { "Your jobs, quotes, and invoices live here." }
+    let signed = if user.k("email").text() is .Some(email) { "Signed in as $email. " } else { "" }
+    private_page(status, page("My account", account_content(html"""
+        <p>${hello}</p>
+        <p class="muted">${signed}<a href="/api/bd-auth/sign-out">Sign out</a></p>
+        ${if notice.len() > 0 { html"<p class=\"notice\" role=\"status\">${notice}</p>" } else { none() }}
+        ${if d.problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\">${d.problem}</p>" } else { none() }}
+        ${plan_section(plans, plan_change)}
+        ${if work is .Some(w) { jobs_of(w, d) } else { html"<p class=\"notice\">We couldn't load your jobs just now. Please try again in a minute.</p>" }}
+        <p><a href="/members">Members page</a></p>
+        <p class="account-delete"><a href="/api/bd-auth/delete-account">Delete my account</a></p>
+        """)))
+}
+
+/// Left out when there is nothing to say: no plan and none on sale, or
+/// Business Dash couldn't be read.
+priv fn plan_section(plans: Option<js.Val>, change: str) -> html.Html {
+    let read = plans.is_some()
+    let all = plans.clone() ?? .Null
+    let held = all.k("subscription").k("hasAccess").yes()
+    let on_sale = all.k("offerings").items().len() > 0
+    if !held && !on_sale && change != "error" { return none() }
+    html"""
+        <section>
+          <h2>Your plan</h2>
+          <div class="account-card">
+            ${if held { plan_card(all.k("subscription"), change) } else if read { html"<p>You don't have a plan yet.</p>" } else { none() }}
+            ${if !held && on_sale { html"<p><a class=\"button\" href=\"/subscriptions\">See plans</a></p>" } else { none() }}
+            ${if change == "error" { html"<p class=\"notice notice-error\" role=\"alert\">We couldn't change your plan. Please try again.</p>" } else { none() }}
+          </div>
+        </section>
+        """
+}
+
+/// A plan they hold, which goes by `hasAccess`, not `status`: a cancelled plan
+/// keeps its access until the paid time ends. What the last change did
+/// (`change`) wins over the stored state, which lags until the payment
+/// provider confirms.
+priv fn plan_card(p: js.Ref, change: str) -> html.Html {
+    let cancelled = match change {
+        "cancelled" => true
+        "resumed" => false
+        _ => p.k("cancelledButActive").yes()
+    }
+    let until = day_words(p.k("expiresAt").s())
+    let words = if p.k("type").s() == "lifetime" {
+        "Yours for good. Nothing renews."
+    } else if cancelled {
+        "It won't renew. You keep everything${if until.len() > 0 { " until $until" } else { "" }}."
+    } else if until.len() > 0 {
+        "Renews $until."
+    } else {
+        "Renews automatically."
+    }
+    html"""
+        <div class="account-card__head">
+          <h3>${p.k("plan").k("name").text() ?? "Subscription"}</h3>
+          <span class="badge">${if cancelled { "Cancelled" } else { "Active" }}</span>
+        </div>
+        <p class="muted">${words}</p>
+        ${if p.k("type").s() == "lifetime" { none() } else { html"""
+        <form method="post" action="/my-account/plan">
+          <input type="hidden" name="intent" value="${if cancelled { "resume" } else { "cancel" }}">
+          <button type="submit">${if cancelled { "Keep my plan" } else { "Cancel plan" }}</button>
+        </form>
+        """ }}
+        """
+}
+
+priv fn jobs_of(work: js.Val, d: Draft) -> html.Html {
+    if work.k("unlinked").yes() {
+        return html"<p class=\"notice\">We couldn't find any jobs linked to your account yet. Once we've started work for you, it'll show up here.</p>"
+    }
+    let current: Vec<html.Html> = []
+    let past: Vec<html.Html> = []
+    for j in work.k("jobs").items() {
+        let done = j.k("statusCompletedAt").text().is_some()
+        let card = job_card(j, done, d)
+        if done { past.push(card) } else { current.push(card) }
+    }
+    if current.len() == 0 && past.len() == 0 { return html"<p class=\"notice\">You don't have any jobs yet.</p>" }
+    html"""
+        ${job_list("Current jobs", current)}
+        ${job_list("Past jobs", past)}
+        """
+}
+
+priv fn job_list(title: str, cards: Vec<html.Html>) -> html.Html {
+    if cards.len() == 0 { return none() }
+    html"""
+        <section>
+          <h2>${title}</h2>
+          <ul class="account-jobs">${cards}</ul>
+        </section>
+        """
+}
+
+priv fn job_card(j: js.Ref, done: bool, d: Draft) -> html.Html {
+    let id = j.k("id").s()
+    let mine = id.len() > 0 && d.job == id
+    let line = status_words(j.k("status").s())
+    let finished = day_words(j.k("statusCompletedAt").s())
+    let started = day_words(j.k("startDate").s())
+    let due = day_words(j.k("dueDate").s())
+    if finished.len() > 0 { line.push(" · Completed $finished") } else if started.len() > 0 { line.push(" · Started $started") }
+    if !done && due.len() > 0 { line.push(" · Due $due") }
+    let stars: Vec<html.Html> = []
+    let picked = if mine && d.rating.len() > 0 { d.rating } else { "5" }
+    for n in ["5", "4", "3", "2", "1"] {
+        stars.push(html"<option value=\"${n}\"${html.flag("selected", n == picked)}>${"★".repeat((txt.whole(n) ?? 1).to_u64())} (${n})</option>")
+    }
+    html"""
+        <li class="account-card">
+          <div class="account-card__head">
+            <h3>${txt.or(txt.trim(j.k("name").s()), "Service job")}</h3>
+            <span class="badge">${if done { "Completed" } else { "In progress" }}</span>
+          </div>
+          <p class="muted">${line}</p>
+          <details ${html.flag("open", mine)}>
+            <summary>Leave a review</summary>
+            <form class="account-review" method="post" action="/my-account/review">
+              <input type="hidden" name="jobId" value="${id}">
+              <label>Rating ${with_options(html"<select name=\"rating\"></select>", html.Html.concat(stars))}</label>
+              <label>Title (optional) <input name="title" maxlength="200" placeholder="Great service" value="${if mine { d.title } else { "" }}"></label>
+              <label>Your review <textarea name="body" maxlength="5000" required placeholder="Tell us how it went…">${if mine { d.body } else { "" }}</textarea></label>
+              <button type="submit">Submit review</button>
+            </form>
+          </details>
+        </li>
+        """
+}
+
+/// "Sep 3, 2026", from a time or a bare day; "" when there is none.
+priv fn day_words(raw: str) -> str {
+    txt.or(txt.short_date(raw), txt.short_date("${txt.take(raw, 10)}T00:00:00Z"))
+}
+
+/// "in_progress" as "In Progress".
+priv fn status_words(raw: str) -> str {
+    let words: Vec<str> = []
+    for w in raw.replace("_", " ").replace("-", " ").split(" ") { if w.len() > 0 { words.push(txt.capitalized(w)) } }
+    std.text.join(words, " ")
+}
+
+// ── the two changes ──────────────────────────────────────────────────────
+
+/// Ends the renewal, or takes that back. The address says what happened.
+pub fn change_plan(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let .Some(who) = signed_in(req) else { return redirect(ACCOUNT) }
+    let .Ok(c) = try bd.client() else { return redirect(ACCOUNT) }
+    let p = bd.portal(c, who.token, who.me.k("organizationId").text())
+    let intent = forms.read_post(req.header("content-type") ?? "", req.body_bytes()).text("intent")
+    let done = match intent {
+        "cancel" => if bd.heard(try p.cancel_subscription()).is_some() { "cancelled" } else { "error" }
+        "resume" => if bd.heard(try p.resume_subscription()).is_some() { "resumed" } else { "error" }
+        _ => "error"
+    }
+    redirect("$ACCOUNT?plan=$done")
+}
+
+/// A review of one of the customer's jobs, which waits for the business to
+/// approve it. One that can't go comes back with what they wrote.
+pub fn review_job(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let .Some(who) = signed_in(req) else { return redirect(ACCOUNT) }
+    let .Ok(c) = try bd.client() else { return redirect(ACCOUNT) }
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let d = Draft { job: post.text("jobId"), rating: post.text("rating"), title: post.text("title"), body: post.text("body") }
+    let typed = js.obj().with("rating", js.int_of(txt.whole(d.rating) ?? 0)).with_s("title", d.title).with_s("body", d.body)
+    match reviews.check(typed.r()) {
+        .Err(why) => { d.problem = why.clone(); dashboard(422, who, "", "", d) }
+        .Ok(review) => {
+            let p = bd.portal(c, who.token, who.me.k("organizationId").text())
+            let sent = review.clone().with_opt("jobId", txt.some(d.job))
+            if bd.heard(try p.submit_review(sent)).is_some() { return redirect("$ACCOUNT?review=sent") }
+            d.problem = REVIEW_FAILED
+            dashboard(502, who, "", "", d)
+        }
+    }
+}
+
+test "days and statuses in words" {
+    assert day_words("2026-09-03") == "Sep 3, 2026" && day_words("2026-09-03T10:00:00.000Z") == "Sep 3, 2026" && day_words("") == "" && day_words("soon") == ""
+    assert status_words("in_progress") == "In Progress" && status_words("on--hold") == "On Hold" && status_words("") == ""
+}

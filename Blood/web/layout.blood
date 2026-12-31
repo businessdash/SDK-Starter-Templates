@@ -1,0 +1,161 @@
+/// The page around every page. Every `html"..."` below escapes what it prints
+/// by where it prints it, so a name with a quote or a tag in it stays text and
+/// a `javascript:` link goes nowhere.
+namespace web
+
+impl html.Render for js.Ref {
+    fn render_into(v: Self, mut b: html.Interpolator) { b.text(v.s()) }
+}
+
+pub struct Page {
+    title: str
+    content: html.Html
+    head: html.Html
+    subnav: html.Html
+    scripts: html.Html
+    main_class: str
+    /// The chat button in the corner, if the business has a chat.
+    chat: bool
+}
+
+pub fn page(title: str, move content: html.Html) -> Page {
+    Page { title: title.clone(), content, head: html.Html.empty(), subnav: html.Html.empty(), scripts: html.Html.empty(), main_class: "", chat: true }
+}
+
+pub fn none() -> html.Html { html.Html.empty() }
+
+/// HTML this server made or rebuilt itself. Never call it on something an API
+/// or a visitor sent.
+pub fn made(s: str) -> html.Html { html.Html.raw_trusted(s.clone()) }
+
+/// Puts options into `<select …>…</select>`. The template refuses markup inside
+/// a select and drops it without a word, so it goes in here.
+pub fn with_options(menu: html.Html, options: html.Html) -> html.Html {
+    let shell = menu.as_str()
+    let open = shell.strip_suffix("</select>") ?? ""
+    made("${open}${options.as_str()}</select>")
+}
+
+/// Data for a shop or blog element, as JSON in a script tag.
+pub fn data(v: js.Val) -> html.Html {
+    html"""
+        <script type="application/json">${html.json(v.to_std())}</script>
+        """
+}
+
+pub fn stylesheets(names: [str]) -> html.Html {
+    html.each(names, { n => html"<link rel=\"stylesheet\" href=\"/${n}\">" })
+}
+
+pub fn module(name: str) -> html.Html {
+    html"""
+        <script type="module" src="/shop/${name}"></script>
+        """
+}
+
+/// Products, Plans, Wishlist, Compare and Cart, on store and plan pages. The
+/// cart's count comes from here; the browser keeps the other lists, so the
+/// shop elements fill theirs in.
+pub fn store_nav(cart_count: i64) -> html.Html {
+    html"""
+        <nav aria-label="Store" class="store-nav">
+          <div class="store-nav__links">
+            <a href="/store">Products</a>
+            <a href="/subscriptions">Plans</a>
+          </div>
+          <div class="store-nav__links">
+            <a href="/store/wishlist">Wishlist<bd-saved-count data-list="wishlist"></bd-saved-count></a>
+            <a href="/store/compare">Compare<bd-saved-count data-list="compare"></bd-saved-count></a>
+            <a class="store-nav__cart" href="/cart">Cart<bd-cart-count data-count="${cart_count}">${if cart_count > 0 { html"<span class=\"store-nav__badge\">${cart_count}</span>" } else { none() }}</bd-cart-count></a>
+          </div>
+        </nav>
+        """
+}
+
+/// The business's own logo, or `text` until there is one:
+///
+///     logo("company", "Your Business")
+///
+/// `app` is the square one, `company` the company profile's, `website` this
+/// site's. A new one in the dashboard shows here with no deploy.
+pub fn logo(kind: str, text: str) -> html.Html needs { bd.Site } {
+    let found = bd.drawn_branding()
+    let .Some(src) = bd.logo_url(found.r(), kind) else { return html"${text}" }
+    html"""
+        <img class="bd-logo" src="${src}" alt="${bd.logo_name(found.r())}" height="32">
+        """
+}
+
+priv fn setup_banner() -> html.Html {
+    html"""
+        <div class="banner banner-setup">
+          <strong>Not connected to BD.</strong>
+          Copy <code>.env.example</code> to <code>.env</code> and set
+          <code>BD_SITE_ID</code> + <code>BD_API_KEY</code>. Every section
+          below is rendering its local fallback.
+        </div>
+        """
+}
+
+pub fn render(p: Page) -> str needs { bd.Site } {
+    let banner = if bd.configured() { none() } else { setup_banner() }
+    // Forms and quizzes are drawn on this server in the SDK's bd-* classes: the
+    // SDK's own stylesheet, then /forms.css on top. The version is exact on
+    // purpose: a CDN link has no lockfile.
+    let out = html"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>${p.title}</title>
+          <link rel="stylesheet" href="/styles.css">
+          <link rel="stylesheet" href="https://esm.sh/@businessdash/sdk@1.1.0/bd-forms.css">
+          <link rel="stylesheet" href="/forms.css">
+          <link rel="stylesheet" href="/form-controls.css">
+          ${p.head}
+          <script src="https://unpkg.com/htmx.org@2.0.4" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous"></script>
+          <script src="https://unpkg.com/idiomorph@0.7.4/dist/idiomorph-ext.min.js" integrity="sha384-SsScJKzATF/w6suEEdLbgYGsYFLzeKfOA6PY+/C5ZPxOSuA+ARquqtz/BZz9JWU8" crossorigin="anonymous"></script>
+        </head>
+        <body>
+          ${banner}
+          <header class="site-header">
+            <a class="brand" href="/">${logo("company", "BD Blood starter")}</a>
+            <nav>
+              <a href="/store">Store</a>
+              <a href="/services">Services</a>
+              <a href="/blog">Blog</a>
+              <a href="/reviews">Reviews</a>
+              <a href="/book">Book</a>
+              <a href="/give">Give</a>
+              <a href="/chat">Chat</a>
+              <a href="/todos">Todos</a>
+              <a href="/quiz">Quiz</a>
+              <a href="/my-account">My account</a>
+            </nav>
+          </header>
+          ${p.subnav}
+          <main class="${p.main_class}">${p.content}</main>
+          <footer class="site-footer">
+            <p class="muted">Powered by BusinessDash</p>
+          </footer>
+          ${if p.chat && bd.configured() { html"<div hx-get=\"/chat/panel\" hx-trigger=\"load\" hx-swap=\"outerHTML\"></div>" } else { none() }}
+          ${p.scripts}
+        </body>
+        </html>
+        """
+    (move out).into_str()
+}
+
+pub fn send(status: u16, p: Page) -> http.Response needs { bd.Site } {
+    http.Response.text(status, render(p))
+        .with_content_type("text/html; charset=utf-8")
+        .with_header("X-Content-Type-Options", "nosniff")
+}
+
+pub fn not_found() -> http.Response needs { bd.Site } {
+    send(404, page("Not found", html"""
+        <h1>Page not found</h1>
+        <p class="muted">Nothing lives at this address. <a href="/">Go to the home page</a>.</p>
+        """))
+}

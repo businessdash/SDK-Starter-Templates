@@ -69,6 +69,21 @@ defmodule BdStarter.Bd.Api.ParallelPages do
   end
 
   @doc """
+  Save the pages your code declares.
+
+  `PUT sites/{siteId}/parallel-pages`
+  """
+  def sync(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :put,
+      "sites/#{Api.site_segment(api)}/parallel-pages",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
   `GET sites/{siteId}/parallel-pages/{key}/variants`
   """
   def list_variants(%Api{} = api, key) do
@@ -612,6 +627,21 @@ defmodule BdStarter.Bd.Api.Dashboard do
   end
 
   @doc """
+  Whether the business may sell plans through Apple, where, and what it has set
+  up for it.
+
+  `GET app-store/settings`
+  """
+  def get_app_store_settings(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "app-store/settings",
+      headers: []
+    )
+  end
+
+  @doc """
   Replaces the whole list.
 
   `PUT unlocks/settings`
@@ -1060,6 +1090,22 @@ defmodule BdStarter.Bd.Api.Subscriptions do
       :get,
       "subscriptions",
       query: [include: "prices"],
+      headers: []
+    )
+  end
+
+  @doc """
+  The App Store products the business's app sells its plans as, each with the
+  plan and price it stands for.
+
+  `GET app-store/products`
+  """
+  def list_app_store_products(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "app-store/products",
+      query: query,
       headers: []
     )
   end
@@ -1841,6 +1887,101 @@ defmodule BdStarter.Bd.Api.Voice do
   end
 end
 
+defmodule BdStarter.Bd.Api.RecurringGifts do
+  @moduledoc "`recurringGifts` in the JS SDK."
+
+  alias BdStarter.Bd.Api
+
+  @doc """
+  The donor's monthly gifts with this org, live ones first.
+
+  `GET donations/recurring`
+  """
+  def list(%Api{} = api) do
+    Api.request(
+      api,
+      :get,
+      "donations/recurring",
+      headers: [:auth_session, :donor_token]
+    )
+  end
+
+  @doc """
+  Email the donor a private link to manage their gifts, valid 24 hours.
+
+  `POST donations/recurring/manage-link`
+  """
+  def request_manage_link(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "donations/recurring/manage-link",
+      body: body,
+      headers: []
+    )
+  end
+
+  @doc """
+  Pause a gift: `1`, `2` or `3` skips that many months and restarts on its own
+  (BusinessDash emails the donor a few days before); `null` pauses until
+  `resume`.
+
+  `POST donations/recurring/{giftId}/pause`
+  """
+  def pause(%Api{} = api, gift_id, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "donations/recurring/#{Api.segment(gift_id)}/pause",
+      body: body,
+      headers: [:auth_session, :donor_token]
+    )
+  end
+
+  @doc """
+  Restart a paused gift now; the next one goes out on its usual day.
+
+  `POST donations/recurring/{giftId}/resume`
+  """
+  def resume(%Api{} = api, gift_id) do
+    Api.request(
+      api,
+      :post,
+      "donations/recurring/#{Api.segment(gift_id)}/resume",
+      headers: [:auth_session, :donor_token]
+    )
+  end
+
+  @doc """
+  Change the monthly amount (the gift, before any covered fee).
+
+  `POST donations/recurring/{giftId}/amount`
+  """
+  def change_amount(%Api{} = api, gift_id, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "donations/recurring/#{Api.segment(gift_id)}/amount",
+      body: body,
+      headers: [:auth_session, :donor_token]
+    )
+  end
+
+  @doc """
+  End a gift now: nothing more is charged.
+
+  `POST donations/recurring/{giftId}/end`
+  """
+  def end_(%Api{} = api, gift_id) do
+    Api.request(
+      api,
+      :post,
+      "donations/recurring/#{Api.segment(gift_id)}/end",
+      headers: [:auth_session, :donor_token]
+    )
+  end
+end
+
 defmodule BdStarter.Bd.Api.Partner do
   @moduledoc "`partner` in the JS SDK."
 
@@ -2075,7 +2216,7 @@ defmodule BdStarter.Bd.Api.Chatbot do
   end
 
   @doc """
-  Reads the org's persisted chatbot config (system prompt, KB, model).
+  Reads the org's persisted chatbot config.
 
   `GET chatbot/config`
   """
@@ -2298,6 +2439,36 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
       api,
       :get,
       "customer-portal/context",
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Step 1: issue storage for a signed-in end user's file.
+
+  `POST customer-portal/uploads`
+  """
+  def create_file_upload(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/uploads",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Step 3: register uploaded bytes in the organization's media library.
+
+  `PUT customer-portal/uploads`
+  """
+  def register_file_upload(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :put,
+      "customer-portal/uploads",
+      body: body,
       headers: [:session, :portal_org]
     )
   end
@@ -2907,6 +3078,53 @@ defmodule BdStarter.Bd.Api.CustomerPortal do
   end
 
   @doc """
+  Whether this customer may see something kept for paying customers: an unlock
+  or a plan by `name`, or any plan with `null`.
+
+  `GET customer-portal/paywall`
+  """
+  def check_paywall(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/paywall",
+      query: query,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  What the business's app needs right before it starts an App Store purchase.
+
+  `GET customer-portal/app-store`
+  """
+  def get_app_store(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "customer-portal/app-store",
+      query: query,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
+  Gives the customer the plan they bought in the app, from StoreKit's signed
+  transaction.
+
+  `POST customer-portal/app-store/purchases`
+  """
+  def record_app_store_purchase(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "customer-portal/app-store/purchases",
+      body: body,
+      headers: [:session, :portal_org]
+    )
+  end
+
+  @doc """
   Starts the customer's free trial of an unlock (`{ name: "plus" }`) and answers
   what `getUnlocks()` does, the unlock now open and the trial in `trials`.
 
@@ -3488,6 +3706,37 @@ defmodule BdStarter.Bd.Api.CustomerAuth do
       api,
       :post,
       "auth/customer/delete-account",
+      headers: [:auth_session]
+    )
+  end
+
+  @doc """
+  The signed-in person's alerts: rows added to collections the business chose to
+  tell them about (a collection's alerts, "In your app"), newest first.
+
+  `GET auth/customer/alerts`
+  """
+  def alerts(%Api{} = api, query \\ []) do
+    Api.request(
+      api,
+      :get,
+      "auth/customer/alerts",
+      query: query,
+      headers: [:auth_session]
+    )
+  end
+
+  @doc """
+  Marks the person's alerts read: these `ids`, or `all`.
+
+  `POST auth/customer/alerts/read`
+  """
+  def mark_alerts_read(%Api{} = api, body \\ %{}) do
+    Api.request(
+      api,
+      :post,
+      "auth/customer/alerts/read",
+      body: body,
       headers: [:auth_session]
     )
   end

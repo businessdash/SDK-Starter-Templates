@@ -1,6 +1,6 @@
 # BD SDK — Swift starter
 
-Three products in one package:
+The products in the package:
 
 - **`BusinessDashKit`** — the data layer. No dependencies; the Package API is plain REST with a bearer key, so `URLSession` + `Codable` covers all of it.
 - **`BdForms`** — BD forms rendered natively in SwiftUI, with the form's conditions, steps, calculations, validation, uploads and submission. No dependencies, not even `BusinessDashKit`. See [Forms](#forms).
@@ -18,6 +18,18 @@ So **this app needs no backend-for-frontend.** Only operator/admin writes need a
 
 ## Setup
 
+<!-- [app:project] -->
+Open the `.xcodeproj` in this folder, pick a scheme beside the Run button, choose a simulator or your device, and run. The project is already joined up:
+
+- `Apps/` has a folder per target, with its icon, launch screen and Info.plist settings in `Apps/Config`.
+- The screens and the data layer come from the Swift package in `Sources/`, which every target links.
+- `BdStarter.xcconfig` holds the keys, so there's nothing to add to Info.plist.
+
+A widget reads the shop with the same keys. The order Live Activity starts when a customer comes back from checkout.
+
+The package also builds and tests without Xcode: `swift build`, `swift test`.
+<!-- [/app:project] -->
+<!-- [app:package] -->
 The package builds on its own:
 
 ```sh
@@ -27,6 +39,17 @@ swift test
 
 For an actual app: **File ▸ Add Package Dependencies… ▸ Add Local…** and select this directory, then add `BusinessDashKit` and `BdStarterApp` to your target (or just `BdForms`, if forms are all you need).
 
+The package isn't on any registry, so a local package is the way in: Swift Package Manager names it after this folder, which is what `package:` in a `Package.swift` has to say.
+
+An app that uses CocoaPods can take the data layer as a local pod. `BusinessDashKit.podspec` is in this folder, so the Podfile points here:
+
+```ruby
+pod 'BusinessDashKit', :path => '../businessdash'   # the path to this folder
+```
+
+CocoaPods' public trunk is read-only now, so nothing is published there. The podspec covers `BusinessDashKit` only; the screens, forms and sign-in come through Swift Package Manager.
+<!-- [/app:package] -->
+
 Configuration lives in Info.plist — there is no `.env` in an app bundle. `BdStarter.xcconfig` has the three keys and how to wire them:
 
 | Info.plist key | What |
@@ -35,9 +58,23 @@ Configuration lives in Info.plist — there is no `.env` in an app bundle. `BdSt
 | `BDPublishableKey` | `pk_…` — never a secret `bd_…` key |
 | `BDSiteID` | the site UUID |
 | `BDSiteURL` | optional: your website, e.g. `https://example.com`. With it, products and posts get a Share button linking to `/store/<id>` and `/blog/<slug>` there. |
+| `BDOAuthProviders` | optional: `$(BD_OAUTH_PROVIDERS)`, the sign-in providers to show, e.g. `google,apple,discord`. Empty: email and password only. |
+| `BDPlanCheckout` | optional: `$(BD_PLAN_CHECKOUT)`, whether the Plans screen sells on Stripe's page in the browser. Empty: yes for a Mac app you hand out yourself and for US App Store copies, no elsewhere. `browser` or `off` decides it for every copy, and `apple` sells through Apple once that's added (below). Check Apple's App Review Guidelines (3.1) before you submit. |
+
+**Selling through Apple.** `npx bd add apple-billing` adds Apple's In-App Purchase to this app and sets `BD_PLAN_CHECKOUT = apple`. It replaces `Sources/BusinessDashKit/AppleBilling.swift`, which does nothing until then, and lists what to fill in under Store > Plans > Sell through Apple. On a paid BusinessDash plan everyone pays through Apple. On the free one, customers outside the US App Store do and US customers pay in the browser; the Plans screen picks by itself, from the country of their App Store. A Mac app you hand out yourself keeps web checkout. `--dry-run` only shows the changes.
+
+**Plans and paying customers.** The Plans screen shows what you publish under Store > Plans in BusinessDash, and sample plans until then. Keep a screen, or part of one, for customers with a plan:
+
+```swift
+Paywall("pro") { ReportsView() }   // a plan's key, or an unlock's name
+Paywall { MembersView() }          // any plan
+```
+
+The answer is shared by the whole app and a yes is kept for five minutes. A no is asked again, so a customer who has just paid gets straight in.
 
 **With no keys at all the app still runs** — screens render their empty states and a setup notice appears. A starter you can't launch before signing up isn't a starter.
 
+<!-- [app:package] -->
 Your `App` body:
 
 ```swift
@@ -54,14 +91,31 @@ struct MyApp: App {
     }
 }
 ```
+<!-- [/app:package] -->
 
 Sign-in is native (`BdSignIn`): the Account tab shows the business's own
 sign-in screen, with its name, logo and brand colours from BD (Settings →
 Branding) — or your "BrandLogo" image from the asset catalog. Customers make
 an account with an email and password, confirmed by a 6-digit emailed code,
 reset a forgotten password the same way, or continue with Apple (Apple's own
-sheet), Google, GitHub or Discord (the system's sign-in sheet). Every box is
+sheet), Google, GitHub or Discord (the system's sign-in sheet) — whichever
+`BD_OAUTH_PROVIDERS` lists, e.g. `google,apple,discord`. Every box is
 checked as the person leaves it and again on submit.
+
+The Apple, Google and Discord buttons are drawn to each brand's own rules
+(`Sources/BdSignIn/BdProviderButtons.swift`): Apple's own control, Google's
+"G" on its white or dark fill with Google Sans Medium, Discord's white symbol
+on Blurple, all 44 tall. They are the brand's, so they don't take the
+business's colours. Their artwork and the font (OFL, licence beside it) are
+resources of the `BdSignIn` target, so an app that adds the package gets them
+with nothing to copy.
+
+Signed in, the Account tab is the customer's own page, the same as the web
+starters': a greeting, **Your plan** (cancel at the end of the paid period, or
+keep it while a cancel is pending), **Current jobs** and **Past jobs** with
+"Leave a review" on each, then sign out and delete the account. It never links
+to buying a plan, which the app stores have their own rules for. The
+parts are in `AccountParts.swift`, the rules in `CustomerAccount.swift`.
 
 It's WorkOS underneath, through BD — the same accounts as BD's hosted
 sign-in, so a password and each provider reach one person. It runs on the
@@ -218,6 +272,40 @@ let signIn = BdServerSignInBackend.businessDash(publishableKey: key, origin: "ht
 `BdConfiguration.client` sends its site URL's origin. A failed call's `BdError.code` is BD's `error`
 (`session_token_invalid`, `storage_limit_reached`, …), for telling apart failures that share a status.
 
+## Your logo, the launch screen and beta sign-up
+
+`BdLogo(.app, client:)` (in `BdBrand`) draws the business's logo and keeps it on the device; a new one from the dashboard replaces it with no app update. `.bdLoading(_:client:)` covers a view with that logo until it's ready, for four seconds at most.
+
+`BdAccess(client:)` reads a beta or waitlist (`program(_:token:)`) and asks to join it (`apply(to:as:note:token:)`).
+
+The icon and the launch screen's picture are part of the app, so they can't follow the dashboard. Replace the placeholders before you ship: `AppIcon` and `LaunchLogo` in `Apps/*/Assets.xcassets`.
+
+More in the docs: [Logo & beta sign-up](https://businessdash.us/docs/developer/byFeature/logo-and-beta).
+
+## A picture with wrapped text
+
+`BdWrappedImage("…", size: .half, side: .trailing) { Image("Oven").resizable().scaledToFit() }` (in `BdBrand`) wraps text around a picture. With less than 544 points of room, such as on a phone, the picture is full width and the text goes under it. It comes in a third, half or full width, on either side.
+
+More in the docs: [Picture with wrapped text](https://businessdash.us/docs/developer/byFeature/wrapped-image).
+
+## The watch and TV apps
+
+If you picked Apple Watch or Apple TV, those apps show the signed-in customer's alerts with one-tap answers under each. They read BusinessDash themselves, so the watch works without the phone nearby.
+
+**Make them yours in `Apps/Alerts/Answers.swift`.** It lists the answers for each of your tables. Two are there to start from: `todo` (Done, Later, Can't do it) and `visit`, for door-to-door work (Not home, Interested, Come back, Meeting, Not interested). An alert from any other table gets "Got it".
+
+To see it work:
+
+1. Run `npm run sync-data-model`, then promote the draft in the dashboard at **Site Builder > Site Data > Database**. The `quickAnswers` table comes with a form, `quick-answer-form`. Set it and `todo-form` **Live**.
+2. Open a table such as `todos` in **Schema** and turn on its alerts. Set the message to `{title}`, which is what the watch shows. Under **In your app**, choose **The person a row belongs to**: each customer then hears about their own rows only. You can also pick people by name, who hear about every row.
+   A to-do someone adds in the app themselves doesn't alert them, so add one from your server with the secret key, with `owner` set to the customer's id (`user.id` in their session).
+3. Open the watch or TV app. It shows a code. On the phone, open **Account > Connect a device** and enter it. Your website must be a verified domain, in `BD_SITE_URL`.
+4. Answer an alert. It's a new row in `quickAnswers` with the answer, the row it's about and the time that was picked. Start a workflow from there to act on it.
+
+An answer is saved on the device first, can be undone for five seconds, and is sent once. With no network it waits and goes out later, even after a restart. The rules are `AnswerBox` and `AlertsModel` in `BusinessDashKit`, and any app can use them.
+
+**Notifications on the watch.** watchOS lets an app look for news in the background about once an hour, less if it's rarely opened. New alerts show as notifications with your answers on them. For alerts that arrive at once, add the Push Notifications capability, register for remote notifications in `Apps/Watch/Notices.swift` and send a push from your own server: set `category` to the table's name and put the alert's JSON, as text, in `alert`.
+
 ## Forms
 
 `BdForm` renders a Live BD form with native controls: every element type, the form's conditions and steps, calculated fields, validation with the server's rules, file and photo uploads on submit, and the success screen. Styling follows the OS and your app's tint.
@@ -342,53 +430,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+The commands below run on your computer, not in the app. They need two values:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
 | `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
+Copy `.env.example` to `.env` and fill them in.
 
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key stays on your computer. The app itself only ever holds a
+> publishable token (`pk_…`), because anyone can read what's inside an app.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -398,18 +494,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

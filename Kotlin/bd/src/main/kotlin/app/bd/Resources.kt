@@ -220,8 +220,26 @@ public suspend fun BdClient.reviewTotals(): ReviewTotals? =
 
 // ── Content ───────────────────────────────────────────────────────────────
 
+/** Every plan on sale, with all its ways to pay. [PlanPage] works out what to show. */
 public suspend fun BdClient.subscriptionPlans(): List<SubscriptionPlan> =
-    get<SubscriptionListResponse>("subscriptions").subscriptions
+    get<SubscriptionListResponse>("subscriptions", mapOf("include" to "prices")).subscriptions
+
+/**
+ * Start checkout for a plan as the signed-in customer. BD refuses one without
+ * their [sessionToken] (401): a plan belongs to a person. Open the answer's
+ * `stripeUrl` in a browser; it's already [successUrl] when there's nothing to pay.
+ */
+public suspend fun BdClient.startPlanCheckout(
+    planId: String,
+    priceId: String,
+    successUrl: String,
+    cancelUrl: String,
+    sessionToken: String,
+): CheckoutSession = post(
+    "subscriptions/${planId.encodeURLPathPart()}/checkout",
+    PlanCheckoutInput(priceId, successUrl, cancelUrl),
+    sessionHeaders(sessionToken),
+)
 
 // ── Forms ─────────────────────────────────────────────────────────────────
 

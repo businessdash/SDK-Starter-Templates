@@ -44,6 +44,9 @@ function formatSlotTime(iso: string): string {
 	});
 }
 
+const LOAD_FAILED =
+	"We couldn't load the booking times. Please try again in a minute.";
+
 export function Booking() {
 	const [eventTypes, setEventTypes] = useState<SchedulingEventType[]>([]);
 	const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
@@ -66,7 +69,10 @@ export function Booking() {
 				setEventTypes(items);
 				if (items[0]) setSelectedSlug(items[0].slug);
 			})
-			.catch((err) => setError(err.message));
+			.catch((err) => {
+				console.error("[bd] booking failed", err);
+				setError(LOAD_FAILED);
+			});
 	}, []);
 
 	useEffect(() => {
@@ -80,7 +86,8 @@ export function Booking() {
 				if (alive) setSlots(found);
 			})
 			.catch((err) => {
-				if (alive) setError(err.message);
+				console.error("[bd] booking failed", err);
+				if (alive) setError(LOAD_FAILED);
 			});
 		return () => {
 			alive = false;

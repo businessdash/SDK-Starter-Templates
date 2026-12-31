@@ -11,6 +11,7 @@
 @push('head')
     <link rel="stylesheet" href="/bd-pages.css">
     <link rel="stylesheet" href="/bd-blog.css">
+    @include('forms.styles')
 @endpush
 @if ($post)
     @push('scripts')
@@ -38,7 +39,7 @@
                 <x-blog.members-only :sign-in-href="$signInHref" />
             @else
                 {{-- Safe: PostHtml::safe rebuilt this from an allowlist. --}}
-                <x-blog.post-body :html="$html" />
+                <x-blog.post-body :html="$html" :slug="$slug" />
             @endif
             <x-blog.post-cta :post="$post" />
             <x-blog.post-tags :tags="data_get($post, 'tags') ?: []" />

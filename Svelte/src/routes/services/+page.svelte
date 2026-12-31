@@ -52,7 +52,7 @@
 		padding: 0;
 		margin: 0;
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 		gap: 0.75rem;
 	}
 	.services-index a {

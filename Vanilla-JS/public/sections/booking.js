@@ -58,7 +58,8 @@ export async function renderBooking(target) {
 				to: plusWeek(startOfTomorrow()),
 			});
 		} catch (err) {
-			state.error = err instanceof Error ? err.message : "Unknown error";
+			console.error("[bd] booking failed", err);
+			state.error = "We couldn't load the booking times. Please try again in a minute.";
 		}
 		rerender();
 	}
@@ -299,7 +300,8 @@ export async function renderBooking(target) {
 			rerender();
 		}
 	} catch (err) {
-		state.error = err instanceof Error ? err.message : "Unknown error";
+		console.error("[bd] booking failed", err);
+		state.error = "We couldn't load the booking times. Please try again in a minute.";
 		rerender();
 	}
 }

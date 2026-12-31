@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
+import { Route as MembersRouteImport } from './routes/members'
 import { Route as MyAccountRouteImport } from './routes/my-account'
 import { Route as ReviewsRouteImport } from './routes/reviews'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
@@ -59,6 +60,11 @@ const AboutRoute = AboutRouteImport.update({
 const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
   id: '/llms.txt',
   path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MembersRoute = MembersRouteImport.update({
+  id: '/members',
+  path: '/members',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MyAccountRoute = MyAccountRouteImport.update({
@@ -203,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/about': typeof AboutRoute
   '/llms.txt': typeof LlmsDottxtRoute
+  '/members': typeof MembersRoute
   '/my-account': typeof MyAccountRoute
   '/reviews': typeof ReviewsRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -236,6 +243,7 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/about': typeof AboutRoute
   '/llms.txt': typeof LlmsDottxtRoute
+  '/members': typeof MembersRoute
   '/my-account': typeof MyAccountRoute
   '/reviews': typeof ReviewsRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/about': typeof AboutRoute
   '/llms.txt': typeof LlmsDottxtRoute
+  '/members': typeof MembersRoute
   '/my-account': typeof MyAccountRoute
   '/reviews': typeof ReviewsRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -305,6 +314,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/about'
     | '/llms.txt'
+    | '/members'
     | '/my-account'
     | '/reviews'
     | '/robots.txt'
@@ -338,6 +348,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/about'
     | '/llms.txt'
+    | '/members'
     | '/my-account'
     | '/reviews'
     | '/robots.txt'
@@ -371,6 +382,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/about'
     | '/llms.txt'
+    | '/members'
     | '/my-account'
     | '/reviews'
     | '/robots.txt'
@@ -405,6 +417,7 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   AboutRoute: typeof AboutRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
+  MembersRoute: typeof MembersRoute
   MyAccountRoute: typeof MyAccountRoute
   ReviewsRoute: typeof ReviewsRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
@@ -462,6 +475,13 @@ declare module '@tanstack/solid-router' {
       path: '/llms.txt'
       fullPath: '/llms.txt'
       preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/members': {
+      id: '/members'
+      path: '/members'
+      fullPath: '/members'
+      preLoaderRoute: typeof MembersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/my-account': {
@@ -661,6 +681,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   AboutRoute: AboutRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
+  MembersRoute: MembersRoute,
   MyAccountRoute: MyAccountRoute,
   ReviewsRoute: ReviewsRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,

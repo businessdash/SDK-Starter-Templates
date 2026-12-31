@@ -22,7 +22,8 @@ part 'endpoints.generated.dart';
 /// Pass the tokens the calls need and each call sends the right header:
 /// [sessionToken] for anything about a signed-in customer, [cartVisitor] for
 /// an anonymous shopper's cart, [portalOrganizationId] to pick one company's
-/// portal, [visitorKey] for the consent banner.
+/// portal, [visitorKey] for the consent banner, [donorToken] (the
+/// `bd_donor_token` in a donor's emailed link) for their monthly gifts.
 class BdApi {
   const BdApi(
     this.client, {
@@ -30,6 +31,7 @@ class BdApi {
     this.cartVisitor,
     this.portalOrganizationId,
     this.visitorKey,
+    this.donorToken,
   });
 
   final BdClient client;
@@ -37,6 +39,7 @@ class BdApi {
   final String? cartVisitor;
   final String? portalOrganizationId;
   final String? visitorKey;
+  final String? donorToken;
 
   String get _siteSegment => _segment(client.siteId);
 
@@ -50,6 +53,7 @@ class BdApi {
         _H.cartVisitor => cartVisitor,
         _H.portalOrg => portalOrganizationId,
         _H.visitorKey => visitorKey,
+        _H.donorToken => donorToken,
       };
 
   static String _name(_H kind) => switch (kind) {
@@ -58,6 +62,7 @@ class BdApi {
         _H.portalOrg => 'X-BD-Customer-Portal-Org',
         _H.visitorKey => 'x-bd-visitor',
         _H.authSession => 'x-bd-session',
+        _H.donorToken => 'x-bd-donor-token',
       };
 
   Future<Map<String, dynamic>> _send(
@@ -96,7 +101,7 @@ class BdApi {
 }
 
 /// The customer headers a call sends, as the JS SDK names them.
-enum _H { session, cartVisitor, portalOrg, visitorKey, authSession }
+enum _H { session, cartVisitor, portalOrg, visitorKey, authSession, donorToken }
 
 String _segment(String value) => Uri.encodeComponent(value);
 
@@ -107,6 +112,7 @@ extension BdClientApi on BdClient {
     String? cartVisitor,
     String? portalOrganizationId,
     String? visitorKey,
+    String? donorToken,
   }) =>
       BdApi(
         this,
@@ -114,5 +120,6 @@ extension BdClientApi on BdClient {
         cartVisitor: cartVisitor,
         portalOrganizationId: portalOrganizationId,
         visitorKey: visitorKey,
+        donorToken: donorToken,
       );
 }

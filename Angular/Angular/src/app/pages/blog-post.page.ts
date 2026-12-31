@@ -66,7 +66,7 @@ import { PostTagsComponent } from "../sections/blog/post-tags.component";
 					@if (v.paywalled) {
 						<bd-members-only [signInHref]="v.signInHref" />
 					} @else {
-						<bd-post-body [html]="v.html" />
+						<bd-post-body [html]="v.html" [slug]="v.post.slug" />
 					}
 					<bd-post-cta
 						[description]="v.post.ctaDescription"

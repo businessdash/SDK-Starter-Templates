@@ -190,6 +190,8 @@ struct BdSubField: View {
                 LabeledContent(label) {
                     BdTextField(title: label, text: $text, prompt: placeholder, keyboard: keyboard, autofill: autofill, onCommit: onCommit)
                         .multilineTextAlignment(.trailing)
+                        // The Mac writes the label a second time otherwise.
+                        .labelsHidden()
                 }
             } else {
                 // No example to show: the label is the prompt, as in Contacts.

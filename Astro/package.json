@@ -3,7 +3,7 @@
 	"type": "module",
 	"version": "0.0.1",
 	"engines": {
-		"node": ">=22.12.0"
+		"node": ">=22.24.0"
 	},
 	"scripts": {
 		"dev": "astro dev",
@@ -11,16 +11,22 @@
 		"preview": "node ./dist/server/entry.mjs",
 		"astro": "astro",
 		"check": "astro check",
+		"bd:audit": "tsx node_modules/@businessdash/sdk/dist/cli.js audit",
+		"bd:doctor": "tsx node_modules/@businessdash/sdk/dist/cli.js doctor",
+		"bd:restore": "tsx node_modules/@businessdash/sdk/dist/cli.js restore",
+		"bd:update": "tsx node_modules/@businessdash/sdk/dist/cli.js update",
 		"sync-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-schema --config bd.config.ts",
 		"sync-content": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-content --config bd.config.ts",
 		"print-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js print-schema --config bd.config.ts",
 		"sync-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --config bd.data-model.config.ts",
-		"print-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts"
+		"print-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts",
+		"view-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js view-data-model",
+		"seed": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-records --records-dir ./bd-records"
 	},
 	"dependencies": {
 		"@astrojs/check": "^0.9.9",
 		"@astrojs/node": "^11.1.12",
-		"@businessdash/sdk": "^1.0.1",
+		"@businessdash/sdk": "^1.2.0",
 		"astro": "^7.4.7",
 		"typescript": "^5.6.0",
 		"zod": "^4.6.7"
@@ -36,7 +42,9 @@
 			"esbuild": "^0.28.1",
 			"sharp@<0.35.0": ">=0.35.3 <0.36.0",
 			"yaml": "^2.8.3",
-			"fast-uri": ">=3.1.6"
+			"fast-uri": ">=3.1.6",
+			"svgo>css-select": "^7.0.0",
+			"svgo>css-what": "^8.1.0"
 		}
 	}
 }

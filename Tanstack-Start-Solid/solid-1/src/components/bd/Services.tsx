@@ -8,12 +8,12 @@ function formatPrice(s: Service): string {
 	return `${prefix}$${s.basePrice}`;
 }
 
-export function Services(props: { services: Service[] }) {
+export function Services(props: { heading?: string; services: Service[] }) {
 	return (
 		<section class="bd-section" id="services">
 			<div class="bd-section__lead">
 				<span class="bd-section__eyebrow">What we do</span>
-				<h2 class="bd-section__title">Services</h2>
+				<h2 class="bd-section__title">{props.heading ?? "Services"}</h2>
 				<p class="bd-section__sub">
 					Clear scope, clear price. Add-ons quoted before any work starts.
 				</p>

@@ -92,7 +92,7 @@ public struct ProductPriceLabel: View {
     }
 
     public var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        FlowLayout(spacing: 6) {
             if let amount = price.amount {
                 if price.from { Text("From").font(.subheadline).foregroundStyle(.secondary) }
                 // Variants and options are in DOLLARS, unlike cards.
@@ -161,7 +161,7 @@ public struct OptionPicker: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
+            FlowLayout(spacing: 4) {
                 Text(group.title).font(.subheadline.weight(.semibold))
                 Text(group.values.first { $0.id == chosen }?.value ?? "")
                     .font(.subheadline)
@@ -199,8 +199,10 @@ public struct ChoiceButton: View {
                 .strikethrough(!available)
                 .font(.subheadline)
                 .padding(.horizontal, 4)
+                .touchSized()
         }
         .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 8))
         .tint(on ? .accentColor : .secondary)
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.accentColor : .clear, lineWidth: 1.5))
         .disabled(!available)
@@ -280,12 +282,12 @@ public struct CartNotice: View {
     }
 
     public var body: some View {
-        HStack {
+        FlowLayout {
             Text(text)
                 .font(.footnote)
                 .foregroundStyle(ok ? Color.secondary : Color.red)
             if ok {
-                Button("View cart", action: onViewCart).buttonStyle(.bordered).controlSize(.small)
+                Button(action: onViewCart) { Text("View cart").touchSized() }.buttonStyle(.bordered)
             }
         }
     }
@@ -302,7 +304,7 @@ public struct ProductPolicies: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Secure checkout with Stripe", systemImage: "lock")
-            HStack(spacing: 4) {
+            FlowLayout(spacing: 4) {
                 Text("Questions?")
                 Button("Ask us", action: onAsk)
                     .buttonStyle(.borderless)
@@ -425,7 +427,7 @@ public struct AddonRow: View {
                 if let cents = addon.priceCents { Text(Money.cents(cents)).font(.caption.monospacedDigit()) }
             }
             Spacer()
-            Button(added ? "Added" : adding ? "…" : "Add", action: onAdd)
+            Button(action: onAdd) { Text(added ? "Added" : adding ? "…" : "Add").touchSized() }
                 .buttonStyle(.bordered)
                 .disabled(added || adding || !enabled)
         }
@@ -448,7 +450,7 @@ public struct ProductReviews: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Reviews").font(.title3.bold())
             if let reviews, !reviews.items.isEmpty {
-                HStack(spacing: 8) {
+                FlowLayout {
                     StarRating(rating: reviews.avgRating, size: 14)
                     Text(String(format: "%.1f out of 5", reviews.avgRating)).font(.subheadline.bold())
                     Text("from \(reviews.totalCount) reviews").font(.subheadline).foregroundStyle(.secondary)
@@ -478,7 +480,7 @@ public struct ProductReviewRow: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            FlowLayout(spacing: 6) {
                 StarRating(rating: review.rating, size: 10)
                 Text(review.reviewerName?.isEmpty == false ? review.reviewerName! : "Verified buyer")
                     .font(.caption.weight(.semibold))

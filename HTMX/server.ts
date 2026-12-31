@@ -34,15 +34,19 @@ import {
 	myAccountPage,
 	signInPage,
 	serviceAreaPage,
+	notFoundPage,
 	servicesPage,
 	// [bd:subscriptions]
-	subscriptionsPage,
+	changePlan,
 	// [/bd:subscriptions]
 	submitReviewFragment,
 	todosCreateFragment,
 	todosPage,
 	updatesPage,
 } from "./src/pages";
+// [bd:subscriptions]
+import { choosePlan, membersPage, subscriptionsPage } from "./src/plans-pages";
+// [/bd:subscriptions]
 // [bd:store]
 import { addToCart, cartPage, comparePage, handleCartOp, productPage, storePage, wishlistPage } from "./src/store-pages";
 // [/bd:store]
@@ -358,9 +362,15 @@ const server = Bun.serve({
 		}
 		// [/bd:blog]
 
-		// Customer review submit (HTMX fragment into #review-msg).
+		// [bd:subscriptions]
+		// Cancel the signed-in customer's plan, or keep it.
+		if (method === "POST" && pathname === "/account/plan") return changePlan(req);
+		if (method === "POST" && pathname === "/subscriptions/checkout") return choosePlan(req);
+		// [/bd:subscriptions]
+
+		// Customer review submit (HTMX fragment into the job's form).
 		if (method === "POST" && pathname === "/account/review") {
-			return htmlResponse(await submitReviewFragment(req));
+			return submitReviewFragment(req);
 		}
 
 		// Todos create (custom-collections demo) — hx-post re-renders the region.
@@ -401,7 +411,8 @@ const server = Bun.serve({
 			if (pathname === "/cart") return htmlResponse(await cartPage(url.origin, visitor));
 			// [/bd:store]
 			// [bd:subscriptions]
-			if (pathname === "/subscriptions") return htmlResponse(await subscriptionsPage(url.origin, getCookie(req, VISITOR_COOKIE)));
+			if (pathname === "/subscriptions") return htmlResponse(await subscriptionsPage(url, getCookie(req, VISITOR_COOKIE)));
+			if (pathname === "/members") return membersPage(req);
 			// [/bd:subscriptions]
 			// [bd:blog]
 			const blogMatch = pathname.match(/^\/blog\/([^/]+)$/);
@@ -436,6 +447,7 @@ const server = Bun.serve({
 			return new Response(file);
 		}
 
+		if (req.headers.get("accept")?.includes("text/html")) return htmlResponse(await notFoundPage(url.origin), 404);
 		return new Response("Not Found", { status: 404 });
 	},
 });

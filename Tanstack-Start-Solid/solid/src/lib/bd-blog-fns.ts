@@ -4,12 +4,14 @@
  * post. A post's HTML is rebuilt from an allowlist here (`safePostHtml`), so
  * the raw HTML never reaches the browser.
  */
+import { splitPostForms } from "@businessdash/sdk/blog";
 import type {
 	BlogCategory,
 	BlogLikeResponse,
 	BlogPublicComment,
 	BlogPublicPost,
 } from "@businessdash/sdk/contracts";
+import type { FormSchema } from "@businessdash/sdk/forms";
 import { createServerFn } from "@tanstack/solid-start";
 
 import { getBd } from "./bd";
@@ -92,6 +94,8 @@ export type BlogPostResult =
 				ctaDescription: string | null;
 			};
 			html: string;
+			/** The schemas of the forms in it, by slug. */
+			forms: Record<string, FormSchema>;
 			minutes: number;
 			paywalled: boolean;
 			likes: BlogLikeResponse;
@@ -118,6 +122,16 @@ export const getBlogPost = createServerFn({ method: "GET", strict: SDK_OUTPUT })
 				.catch(() => [] as BlogPublicComment[]),
 		]);
 		const { post, access } = result;
+		const html = safePostHtml(post.content);
+		// The forms in the post, read here so they're drawn with the page.
+		const forms: Record<string, FormSchema> = {};
+		await Promise.all(
+			splitPostForms(html).map(async (part) => {
+				if (part.kind !== "form") return;
+				const schema = await bd.forms.schema(part.slug).catch(() => null);
+				if (schema) forms[part.slug] = schema;
+			}),
+		);
 		return {
 			found: true,
 			post: {
@@ -133,7 +147,8 @@ export const getBlogPost = createServerFn({ method: "GET", strict: SDK_OUTPUT })
 				ctaHref: post.ctaHref,
 				ctaDescription: post.ctaDescription,
 			},
-			html: safePostHtml(post.content),
+			html,
+			forms,
 			minutes: readingMinutes(post.content),
 			paywalled: access === "paywall",
 			likes: likes ?? { liked: false, likesCount: post.likes },

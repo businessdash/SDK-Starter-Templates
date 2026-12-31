@@ -1,0 +1,180 @@
+/// The customer portal, one company at a time.
+///
+/// The key says which business is asking; the session token says which
+/// customer. One is not a substitute for the other: with the key alone every
+/// call here looks like a signed-out customer.
+///
+/// `org` chooses WHOSE data. A customer can buy from several businesses, and
+/// their notification settings are kept per business: muting marketing email
+/// from one must not mute the others. Take it from `other_orgs`.
+namespace bd
+
+pub struct Portal { client: Client, session: str, org: Option<str> }
+
+pub fn portal(client: Client, session: str, org: Option<str>) -> Portal {
+    Portal { client: client.clone(), session: session.clone(), org: org.clone() }
+}
+
+priv fn portal_headers(p: Portal) -> Vec<Pair> {
+    let out: Vec<Pair> = [pair("X-BD-Session-Token", p.session)]
+    if p.org is .Some(org) { out.push(pair("X-BD-Customer-Portal-Org", org)) }
+    out
+}
+
+priv fn Portal.get(p: Portal, path: str, query: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    get(p.client, path, query, portal_headers(p))?
+}
+
+priv fn Portal.post(p: Portal, path: str, body: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    post(p.client, path, body, portal_headers(p))?
+}
+
+priv fn Portal.patch(p: Portal, path: str, body: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    patch(p.client, path, body, portal_headers(p))?
+}
+
+/// The business's name and colors, and which portal features are on.
+pub fn Portal.context(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/context", [])?
+}
+
+/// Jobs, quotes, invoices and orders in one read.
+pub fn Portal.work(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/work", [])?
+}
+
+pub fn Portal.profile(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/profile", [])?
+}
+
+/// Waits for the business to approve it: `{ id, status: "pending" }`.
+pub fn Portal.submit_review(p: Portal, review: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    p.post("customer-portal/reviews", review)?
+}
+
+pub fn Portal.other_orgs(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/other-orgs", [])?
+}
+
+pub fn Portal.orders(p: Portal, limit: i64) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/orders", [pair("limit", "$limit")])?
+}
+
+/// `unpaid` goes by the balance, not the status: a part-paid invoice still
+/// owes money whatever it is called.
+pub fn Portal.invoices(p: Portal, unpaid: bool) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/invoices", [pair("unpaid", if unpaid { "1" } else { "" })])?
+}
+
+pub fn Portal.quotes(p: Portal, status: str) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/quotes", [pair("status", status)])?
+}
+
+pub fn Portal.contracts(p: Portal, status: str) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/contracts", [pair("status", status)])?
+}
+
+pub fn Portal.shipments(p: Portal, active: bool) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/shipments", [pair("active", if active { "1" } else { "" })])?
+}
+
+// ── Notification settings ────────────────────────────────────────────────
+
+/// This company's settings, with the category and channel names to draw them.
+pub fn Portal.notification_preferences(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/notification-preferences", [])?
+}
+
+/// A sparse change. Send `{"marketing": {"email": false}}` and only that
+/// flips. Draw the ANSWER, which is what the server kept.
+pub fn Portal.update_notification_preferences(p: Portal, preferences: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    p.post("customer-portal/notification-preferences", js.obj().with("preferences", preferences.clone()))?
+}
+
+/// Which order and shipping updates reach the customer, and where. Read
+/// `smsEvents` with `phoneVerified`: texts go only to a verified number.
+pub fn Portal.shipping_preferences(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("notifications/preferences", [])?
+}
+
+/// Send only what moves; the event maps merge key by key.
+pub fn Portal.update_shipping_preferences(p: Portal, changes: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    p.patch("notifications/preferences", changes)?
+}
+
+/// A link by email (15 minutes) or a 6-digit code by text (5 minutes). Nothing
+/// is sent to an address or number until it is verified: without that, anyone
+/// with a session could point a business's messages at somebody else.
+priv fn start_verification(p: Portal, kind: str, destination: str) -> js.Val needs { http.Client } fails { Error } {
+    p.post("notifications/preferences/verify", js.obj().with_s("kind", kind).with_s("destination", destination))?
+}
+
+pub fn Portal.start_email_verification(p: Portal, address: str) -> js.Val needs { http.Client } fails { Error } {
+    start_verification(p, "email", address)?
+}
+
+pub fn Portal.start_phone_verification(p: Portal, number: str) -> js.Val needs { http.Client } fails { Error } {
+    start_verification(p, "phone", number)?
+}
+
+/// Takes only the token: the server knows which address it was made for.
+pub fn Portal.confirm_verification(p: Portal, token: str) -> js.Val needs { http.Client } fails { Error } {
+    p.post("notifications/preferences/verify/confirm", js.obj().with_s("token", token))?
+}
+
+// ── Work on site, invitations, plans ─────────────────────────────────────
+
+/// Read `dispatchStatus` for "is anyone on the way" and
+/// `assignments[].dispatchStatus` for each person. The job is `completed` only
+/// once the LAST of them finishes.
+pub fn Portal.job_eta(p: Portal, job_id: str) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/jobs/${esc(job_id)}/eta", [])?
+}
+
+/// Sends the invitation again with a NEW link; the old one stops working. One
+/// a minute per invitation (429 after that).
+pub fn Portal.resend_customer_invite(p: Portal, invite_id: str, expires_in_days: i64) -> js.Val needs { http.Client } fails { Error } {
+    let body = js.obj()
+    if expires_in_days > 0 { body.set("expiresInDays", js.int_of(expires_in_days)) }
+    p.post("customer-invites/${esc(invite_id)}/resend", body)?
+}
+
+/// Show what a customer can use from `hasAccess`, never from `status`: a
+/// cancelled plan keeps access until the paid period ends.
+pub fn Portal.subscription(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/subscription", [])?
+}
+
+/// Ends the renewal, not the access. Say "active until <accessUntil>".
+pub fn Portal.cancel_subscription(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.post("customer-portal/subscription/cancel", js.obj().with("resume", .Bool(false)))?
+}
+
+pub fn Portal.resume_subscription(p: Portal) -> js.Val needs { http.Client } fails { Error } {
+    p.post("customer-portal/subscription/cancel", js.obj().with("resume", .Bool(true)))?
+}
+
+/// Whether they have a plan or unlock: `{ allowed, reason }`. Use `bd.paywall`,
+/// which reads this safely and remembers a yes.
+pub fn Portal.paywall(p: Portal, name: str) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/paywall", [pair("name", name)])?
+}
+
+/// With `entitled` false these are locked previews: show them by the offer.
+pub fn Portal.subscriber_content(p: Portal, limit: i64) -> js.Val needs { http.Client } fails { Error } {
+    p.get("customer-portal/subscription/content", [pair("limit", "$limit")])?
+}
+
+// ── Who is signed in ─────────────────────────────────────────────────────
+
+/// Note the header: `auth/me` takes `x-bd-session`, portal calls take
+/// `X-BD-Session-Token`. The wrong one reads as "not signed in", not as an
+/// error.
+pub fn auth_me(c: Client, session: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "auth/me", [], [pair("x-bd-session", session)])?
+}
+
+/// Closes the customer's account. The page asks first.
+pub fn delete_customer_account(c: Client, session: str) -> Answer needs { http.Client } fails { Error } {
+    once(c, .Post, "auth/customer/delete-account", [], .Some(js.obj().to_std()), [pair("x-bd-session", session)])?
+}

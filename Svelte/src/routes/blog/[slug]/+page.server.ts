@@ -1,4 +1,6 @@
 // [bd-file:blog]
+import { splitPostForms } from '@businessdash/sdk/blog';
+import type { FormSchema } from '@businessdash/sdk/svelte';
 import { error, fail } from '@sveltejs/kit';
 
 import type { Actions, PageServerLoad } from './$types';
@@ -11,6 +13,7 @@ import {
 	postBlogComment,
 	toggleBlogLike
 } from '#lib/server/bd-blog.ts';
+import { bd } from '#lib/server/bd.ts';
 import { getCustomerSession, SESSION_COOKIE } from '#lib/server/bd-portal.ts';
 
 /**
@@ -28,6 +31,16 @@ export const load: PageServerLoad = async ({ params, cookies, url }) => {
 		getCustomerSession(token)
 	]);
 	const { post, access } = result;
+	const html = safePostHtml(post.content);
+	// The forms in the post, read here so they're drawn with the page.
+	const forms: Record<string, FormSchema> = {};
+	await Promise.all(
+		splitPostForms(html).map(async (part) => {
+			if (part.kind !== 'form' || !bd) return;
+			const schema = await bd.forms.schema(part.slug).catch(() => null);
+			if (schema) forms[part.slug] = schema;
+		})
+	);
 	return {
 		post: {
 			title: post.title,
@@ -43,7 +56,8 @@ export const load: PageServerLoad = async ({ params, cookies, url }) => {
 			ctaDescription: post.ctaDescription
 		},
 		// Only the rebuilt HTML goes to the page, never the raw content.
-		html: safePostHtml(post.content),
+		html,
+		forms,
 		minutes: readingMinutes(post.content),
 		paywalled: access === 'paywall',
 		likes: likes ?? { liked: false, likesCount: post.likes },

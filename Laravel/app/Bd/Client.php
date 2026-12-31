@@ -19,6 +19,7 @@ use App\Bd\Resources\Scheduling;
 use App\Bd\Resources\Storefront;
 use App\Bd\Resources\Subscriptions;
 use Illuminate\Foundation\Application;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -85,6 +86,9 @@ class Client
      * @param  array<string, mixed>|object|null  $body  an object (e.g. `new \stdClass`) for `{}`
      * @param  array<string, string>  $headers
      * @return array<mixed>
+     *
+     * @throws BdApiException also when BD can't be reached (status 503), so a
+     *                        page that handles a refusal handles an outage too
      */
     public function request(
         string $method,
@@ -93,14 +97,22 @@ class Client
         array|object|null $body = null,
         array $headers = [],
     ): array {
-        $response = $this->pending($headers)->send(
-            $method,
-            $this->baseUrl.'/'.ltrim($path, '/'),
-            array_filter([
-                'query' => $this->normaliseQuery($query) ?: null,
-                'json' => $body,
-            ], static fn ($v) => $v !== null),
-        );
+        try {
+            $response = $this->pending($headers)->send(
+                $method,
+                $this->baseUrl.'/'.ltrim($path, '/'),
+                array_filter([
+                    'query' => $this->normaliseQuery($query) ?: null,
+                    'json' => $body,
+                ], static fn ($v) => $v !== null),
+            );
+        } catch (ConnectionException $e) {
+            throw new BdApiException(
+                status: 503,
+                path: $path,
+                message: 'Business Dash could not be reached.',
+            );
+        }
 
         $decoded = $response->json();
         $decoded = is_array($decoded) ? $decoded : [];
@@ -127,15 +139,17 @@ class Client
      * code or count a second password attempt, and BD's own refusal (wrong
      * password, expired code) is passed on to the screen as is.
      *
-     * @param  array<string, mixed>|null  $body
+     * @param  array<string, mixed>|object|null  $body  an object (e.g. `new \stdClass`) for `{}`
+     * @param  array<string, string>  $headers
      */
-    public function once(string $method, string $path, ?array $body = null): Response
+    public function once(string $method, string $path, array|object|null $body = null, array $headers = []): Response
     {
         $request = Http::withToken($this->apiKey)
             ->withHeaders([
                 'Accept' => 'application/json',
                 'Origin' => $this->siteOrigin,
                 'X-BD-Client' => self::clientHeader(),
+                ...$headers,
             ])
             ->timeout(15);
 
@@ -275,8 +289,9 @@ class Client
         ?string $cartVisitor = null,
         ?string $portalOrganizationId = null,
         ?string $visitorKey = null,
+        ?string $donorToken = null,
     ): BdApi {
-        return new BdApi($this, $sessionToken, $cartVisitor, $portalOrganizationId, $visitorKey);
+        return new BdApi($this, $sessionToken, $cartVisitor, $portalOrganizationId, $visitorKey, $donorToken);
     }
 
     /**
@@ -299,11 +314,29 @@ class Client
     /**
      * What this app runs, sent with every request so BusinessDash can tell
      * the org's admins when it needs a security update (Developer →
-     * Security): the starter, and the PHP and Laravel versions. Nothing else.
+     * Security): the starter and its version, and the PHP and Laravel
+     * versions. Nothing else.
      */
     public static function clientHeader(): string
     {
-        return 'laravel/1 php/'.PHP_VERSION.' laravel-framework/'.Application::VERSION;
+        return 'laravel/1 php/'.PHP_VERSION.' laravel-framework/'.Application::VERSION.self::starterToken();
+    }
+
+    private static ?string $starterToken = null;
+
+    /** ` starter-laravel/1.2.0`, from the businessdash.json the installer wrote. */
+    private static function starterToken(): string
+    {
+        if (self::$starterToken === null) {
+            $file = dirname(__DIR__, 2).'/businessdash.json';
+            $origin = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+            $version = is_array($origin) ? ($origin['version'] ?? null) : null;
+            self::$starterToken = is_string($version) && preg_match('/^[\w.+-]{1,32}$/D', $version)
+                ? ' starter-laravel/'.$version
+                : '';
+        }
+
+        return self::$starterToken;
     }
 
     /** @param array<string, string> $headers */

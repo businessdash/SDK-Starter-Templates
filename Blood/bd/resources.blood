@@ -1,0 +1,178 @@
+/// The calls the pages make, by hand, so each one says what it is for. Every
+/// other call the JS SDK has is in `bd.api` (endpoints_generated.blood).
+///
+/// Answers stay JSON (`js.Val`). The platform returns a superset that grows
+/// from release to release, and a site that breaks because a new empty column
+/// appeared is a site that breaks on somebody else's deploy.
+namespace bd
+
+// ── Storefront ───────────────────────────────────────────────────────────
+
+/// Cards: `cheapestPriceCents` in whole CENTS, `coverImage`, no currency.
+/// Lists come back as `items`.
+pub fn products(c: Client, limit: i64) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "storefront/products", [pair("limit", "$limit")], [])?
+}
+
+/// The full shop list: cards with their flags, plus `categoryCounts` and the
+/// catalog's `priceRange` for the filters.
+pub fn product_grid(c: Client, filters: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    let query: Vec<Pair> = [pair("meta", "1"), pair("limit", "48")]
+    for f in filters { query.push(f.clone()) }
+    get(c, "storefront/products", query, [])?
+}
+
+pub fn store_categories(c: Client) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "storefront/categories", [], [])?
+}
+
+pub fn product(c: Client, id: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "storefront/products/${esc(id)}", [], [])?
+}
+
+/// `{ items, totalCount, avgRating }`
+pub fn product_reviews(c: Client, id: str, limit: i64) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "storefront/products/${esc(id)}/reviews", [pair("limit", "$limit")], [])?
+}
+
+pub fn product_addons(c: Client, id: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "storefront/products/${esc(id)}/addons", [], [])?
+}
+
+pub fn related_products(c: Client, id: str, limit: i64) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "storefront/products/${esc(id)}/related", [pair("limit", "$limit")], [])?
+}
+
+// ── Cart and checkout ────────────────────────────────────────────────────
+
+/// `unitPrice` and `subtotal` are already decimal, unlike a card's price.
+pub fn cart(c: Client, visitor: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "cart", [], cart_headers(visitor, .None))?
+}
+
+/// `{ productId, quantity, variantId?, options? }`
+pub fn cart_add(c: Client, visitor: str, item: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    post(c, "cart/items", item, cart_headers(visitor, .None))?
+}
+
+pub fn cart_clear(c: Client, visitor: str) -> js.Val needs { http.Client } fails { Error } {
+    post(c, "cart/clear", js.obj(), cart_headers(visitor, .None))?
+}
+
+/// The address to send the shopper to is `stripeUrl`, not `url`.
+pub fn checkout_start(c: Client, visitor: str, success_url: str, cancel_url: str) -> js.Val needs { http.Client } fails { Error } {
+    let body = js.obj().with_s("successUrl", success_url).with_s("cancelUrl", cancel_url)
+    post(c, "checkout/start", body, cart_headers(visitor, .None))?
+}
+
+/// Read when Stripe sends the shopper back: `{ paymentStatus, customerEmail }`.
+pub fn checkout_status(c: Client, session_id: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "checkout/${esc(session_id)}", [], [])?
+}
+
+// ── Blog ─────────────────────────────────────────────────────────────────
+
+/// A post's `accessLevel` is `public`, `followers` or `paid`.
+pub fn posts(c: Client, limit: i64, cursor: str, category: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "blog/posts", [pair("limit", "$limit"), pair("cursor", cursor), pair("categoryId", category)], [])?
+}
+
+/// `{ post, access }`. `access` is "granted" or "paywall": a paywalled post
+/// comes back CUT SHORT, not absent, so a page that ignores the flag shows a
+/// teaser as the article.
+pub fn post_by_slug(c: Client, slug: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "blog/posts/${esc(slug)}", [], [])?
+}
+
+pub fn blog_categories(c: Client) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "blog/categories", [], [])?
+}
+
+pub fn blog_tags(c: Client) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "blog/tags", [], [])?
+}
+
+pub fn comments(c: Client, slug: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "blog/posts/${esc(slug)}/comments", [pair("limit", "50")], [])?
+}
+
+/// `{ liked, likesCount }`
+pub fn like_status(c: Client, slug: str, session: Option<str>) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "blog/posts/${esc(slug)}/like", [], session_headers(session))?
+}
+
+pub fn toggle_like(c: Client, slug: str, session: str) -> js.Val needs { http.Client } fails { Error } {
+    post(c, "blog/posts/${esc(slug)}/like", js.obj(), session_headers(.Some(session.clone())))?
+}
+
+/// The answer carries the comment and `moderation.isApproved`: false means it
+/// waits for review.
+pub fn post_comment(c: Client, slug: str, content: str, session: str) -> js.Val needs { http.Client } fails { Error } {
+    post(c, "blog/posts/${esc(slug)}/comments", js.obj().with_s("content", content), session_headers(.Some(session.clone())))?
+}
+
+/// Somebody follows the business's posts, by name and email.
+pub fn follow(c: Client, follower: js.Val) -> js.Val needs { http.Client } fails { Error } {
+    post(c, site_path(c, "actions/followers.join"), follower, [])?
+}
+
+// ── Reviews, plans, marketing ────────────────────────────────────────────
+
+/// One page, newest first: `{ items, totalCount, nextOffset }`.
+pub fn review_page(c: Client, limit: i64, offset: i64, source: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "reviews", [pair("limit", "$limit"), pair("offset", "$offset"), pair("source", source)], [])?
+}
+
+/// Every plan for sale, with all its ways to pay under `prices`. Amounts are
+/// whole cents. `bd.plans.page` turns this into what the page shows.
+pub fn subscriptions(c: Client) -> js.Val needs { http.Client } fails { Error } {
+    get(c, "subscriptions", [pair("include", "prices")], [])?
+}
+
+/// Send the customer to the answer's `stripeUrl`. A plan belongs to a person,
+/// so Business Dash refuses one without their session (401).
+pub fn plan_checkout_start(c: Client, session: str, plan: str, price: str, success_url: str, cancel_url: str) -> js.Val needs { http.Client } fails { Error } {
+    let body = js.obj().with_opt("priceId", txt.some(price)).with_s("successUrl", success_url).with_s("cancelUrl", cancel_url)
+    post(c, "subscriptions/${esc(plan)}/checkout", body, session_headers(.Some(session.clone())))?
+}
+
+/// The page's sections, its `seo` block and the reviews' totals in one read.
+pub fn page_bundle(c: Client, page_key: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, site_path(c, "marketing/bundle"), [pair("pageKey", page_key)], [])?
+}
+
+/// One template, many pages (`service-area`), with the copy in the dashboard.
+pub fn parallel_variants(c: Client, key: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, site_path(c, "parallel-pages/${esc(key)}/variants"), [], [])?
+}
+
+pub fn render_parallel_page(c: Client, key: str, params: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    get(c, site_path(c, "parallel-pages/${esc(key)}/render"), params, [])?
+}
+
+// ── Custom database ──────────────────────────────────────────────────────
+
+pub fn records(c: Client, object: str, limit: i64, cursor: str) -> js.Val needs { http.Client } fails { Error } {
+    get(c, site_path(c, "data-model/records"), [pair("object", object), pair("limit", "$limit"), pair("cursor", cursor)], [])?
+}
+
+/// Every row of an object, page by page. Stops after 50 pages, so a cursor
+/// that never ends can't hold the server.
+pub fn all_records(c: Client, object: str) -> js.Val needs { http.Client } fails { Error } {
+    let out = js.list()
+    let cursor = ""
+    for _ in 0..50 {
+        let page = records(c, object, 200, cursor)?
+        for r in page.k("records").items() { out.push(r.own()) }
+        cursor = page.k("nextCursor").s()
+        if cursor.len() == 0 { break }
+    }
+    out
+}
+
+/// A relation arrives as a link object carrying `id`, or as a bare id.
+pub fn relation_id(record: js.Ref, key: str) -> Option<str> {
+    let v = record.k("fields").k(key)
+    if v.is_str() { return v.text() }
+    v.k("id").text()
+}

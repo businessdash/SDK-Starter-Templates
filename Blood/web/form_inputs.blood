@@ -1,0 +1,581 @@
+/// Every kind of field, drawn.
+namespace web
+
+/// Text or a number as an input's value.
+pub fn value_text(v: js.Ref) -> str { if v.num().is_some() || v.is_str() { js.string(v) } else { "" } }
+
+fn text_values(v: js.Ref) -> Vec<str> { let out: Vec<str> = []; for x in v.items() { out.push(value_text(x)) }; out }
+
+/// What browsers fill in, by words in a field's key or label. A leading `^`
+/// means the whole label, and `=` a whole word.
+priv const AUTOFILL: [(str, str); 14] = [
+    ("first name|given name", "given-name")
+    ("last name|family name|surname", "family-name")
+    ("full name|your name|^name|contact name", "name")
+    ("company|organization|organisation|business name|employer", "organization")
+    ("job title|position|occupation", "organization-title")
+    ("web site|homepage|=url", "url")
+    ("address line 2|apartment|=apt|=suite|=unit", "address-line2")
+    ("street|address line 1|^address|^address1", "street-address")
+    ("=city|=town", "address-level2")
+    ("=state|province|region", "address-level1")
+    ("=zip|postal|post code", "postal-code")
+    ("=country", "country-name")
+    ("birth|=dob", "bday")
+    ("work phone|office phone|company phone|mobile|cell", "tel")
+]
+
+/// The browser's autofill hint: the author's own, else one read from the
+/// field's type, key and label.
+pub fn autofill(f: js.Ref) -> str {
+    if f.k("autocomplete").text() is .Some(own) { return own.clone() }
+    match forms.kind(f) { "email" => { return "email" }, "phone" => { return "tel" }, "url" => { return "url" }, _ => {} }
+    let words = "${f.k("key").s()} ${f.k("label").s()}".lower()
+    // Spaces, dashes and underscores count the same, and so does none at all.
+    let tight = words.replace("-", "").replace("_", "").replace(" ", "")
+    let spaced = " "
+    for i in 0..words.len() { let b = words.byte(i); if std.text.is_ascii_alnum(b) || b == '_' { spaced.push_byte(b) } else { spaced.push(" ") } }
+    spaced.push(" ")
+    for rule in AUTOFILL {
+        for want in rule.0.split("|") {
+            let rest = (want.get_view(1, want.len()) ?? "").to_owned()
+            let hit = if want.starts_with("^") { txt.trim(words) == rest } else if want.starts_with("=") { spaced.contains(" $rest ") } else { tight.contains(want.replace(" ", "")) }
+            if hit { return rule.1.clone() }
+        }
+    }
+    ""
+}
+
+priv fn hint(f: js.Ref) -> Option<html.Attr> { let a = autofill(f); html.attr_if("autocomplete", a, a.len() > 0) }
+
+priv fn placeholder(f: js.Ref, fallback: str) -> str { f.k("placeholder").any_text() ?? fallback }
+
+pub fn control(f: js.Ref, v: FormView, p: Place, value: js.Ref) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let n = input_name(p.key, "")
+    let label = f.k("label").s()
+    let own = value_text(value)
+    match forms.kind(f) {
+        "title" => html"<h2 class=\"bd-field__title\">${label}</h2>"
+        "subtitle" => html"<h3 class=\"bd-field__subtitle\">${label}</h3>"
+        "separator" => html"<hr class=\"bd-field__separator\">"
+        "richtext" => rich(f)
+        "body_text" => rich(f)
+        "bullet_list" => bullets(f.k("listConfig"))
+        "table" => table(f.k("tableConfig"))
+        "image" => {
+            let src = f.k("imageConfig").k("src").s()
+            if src.len() == 0 { return none() }
+            html"<img class=\"bd-field__image\" src=\"${src}\" alt=\"${f.k("imageConfig").k("alt").s()}\">"
+        }
+        "textarea" => text_box(f, p, n, own)
+        "rich_text_input" => text_box(f, p, n, own)
+        "select" => with_options(html"<select class=\"bd-select\" id=\"${p.id}\" name=\"${n}\" ${p.aria()}><option value=\"\">${placeholder(f, "Select…")}</option></select>", options(f.k("options").strs(), own))
+        "radio" => choices(pairs_of(f.k("options").strs()), "radio", n, p, [own])
+        "checkbox" => choices(pairs_of(f.k("options").strs()), "checkbox", n, p, text_values(value))
+        "service_selector" => choices(services_of(f), if f.k("serviceConfig").k("multi").boolean() == .Some(false) { "radio" } else { "checkbox" }, n, p, text_values(value))
+        "boolean" => {
+            let star = if forms.required(f) || forms.must_be_true(f) { html"<span class=\"bd-field__required\" aria-hidden=\"true\"> *</span>" } else { none() }
+            html"""
+                <label class="bd-boolean" for="${p.id}"><input type="hidden" name="${n}" value="false"><input class="bd-switch" type="checkbox" id="${p.id}" name="${n}" value="true" ${html.flag("checked", value.yes())} ${p.aria()}><span class="bd-boolean__label">${placeholder(f, txt.or(label, "Yes"))}${star}</span></label>
+                """
+        }
+        "date" => line(f, p, n, "date", own, "", false)
+        "email" => line(f, p, n, "email", own, placeholder(f, "you@example.com"), true)
+        "phone" => {
+            let abroad = f.k("phoneConfig").k("international").yes()
+            let flag = if f.k("phoneConfig").k("showFlags").yes() { html"<span class=\"bd-phone__flag\" aria-hidden=\"true\">🇺🇸</span>" } else { none() }
+            html"<div class=\"bd-phone\">${flag}${line(f, p, n, "tel", own, placeholder(f, if abroad { "+1 (555) 000-0000" } else { "(555) 000-0000" }), true)}</div>"
+        }
+        "number" => number_box(f, p, n, own)
+        "currency" => number_box(f, p, n, own)
+        "stepper" => number_box(f, p, n, own)
+        "slider" => slider(f, p, n, value)
+        "star_rating" => star_rating(f, p, n, value)
+        "happiness_rating" => faces(p, n, value)
+        "color_picker" => colors(f, p, n, own)
+        "choice_cards" => cards(f, p, n, value)
+        "date_range" => pair_of(p, [("start", "Start", "date"), ("end", "End", "date")], value)
+        "month_year" => {
+            let c = f.k("monthYearConfig")
+            let least = if c.k("minYear").int() is .Some(y) { "$y-01" } else { "" }
+            let most = if c.k("maxYear").int() is .Some(y) { "$y-12" } else { "" }
+            html"<input class=\"bd-input\" type=\"month\" id=\"${p.id}\" name=\"${n}\" value=\"${own}\" placeholder=\"YYYY-MM\" ${html.attr_if("min", least, least.len() > 0)} ${html.attr_if("max", most, most.len() > 0)} ${p.aria()}>"
+        }
+        "time_picker" => match forms.time_mode(f) {
+            "time_block" => pair_of(p, [("start", "Start", "time"), ("end", "End", "time")], value)
+            "appointment" => pair_of(p, [("date", "Date", "date"), ("time", "Time", "time")], value)
+            _ => times(f, p, n, own)
+        }
+        "schedule" => schedule(f, v, p, n, value)
+        "name" => person(f, v, p, value)
+        "address" => {
+            let parts = [("line1", "Address line 1", "address-line1", true), ("line2", "Address line 2", "address-line2", true), ("city", "City", "address-level2", false), ("state", "State", "address-level1", false), ("zip", "ZIP", "postal-code", true)]
+            let cells: Vec<html.Html> = []
+            for x in parts { cells.push(part_box("bd-address", v, p, value, x.0, x.1, x.2, "", x.3)) }
+            html"<div class=\"bd-address\" role=\"group\" id=\"${p.id}\" ${p.group()}>${cells}</div>"
+        }
+        "url" => line(f, p, n, "url", value_text(value.k("url")), placeholder(f, "https://"), false)
+        "image_input" => picture(f, p, n, value)
+        "icon_select" => icons(f, v, p, n, own)
+        "tags" => line(f, p, n, "text", forms.joined(text_values(value), ", "), placeholder(f, "Separate with commas"), false)
+        "measurement" => measurement(f, p, value)
+        "calculation" => {
+            let display = f.k("calculationConfig").k("display")
+            if display.k("show").boolean() == .Some(false) { return none() }
+            html"<output class=\"bd-calc\" id=\"${p.id}\" aria-live=\"polite\">${txt.or(forms.format_calc(value, display), "–")}</output>"
+        }
+        "collection_select" => collection(f, v, p, n, value)
+        "multi_populator" => html"<div role=\"group\" ${p.group()}>${repeater(f, v, p, value)}</div>"
+        "file_upload" => files(f, p, n, value)
+        "credit_card" => card(f.k("paymentConfig"))
+        _ => line(f, p, n, "text", own, placeholder(f, ""), true)
+    }
+}
+
+/// A card needs Stripe's own fields in the page. This shows what the form asks
+/// for, as the SDK's form does.
+priv fn card(c: js.Ref) -> html.Html {
+    let deposit = c.k("mode").s() == "deposit"
+    let cents = c.k("amountCents").num() ?? 0.0
+    let amount = if deposit && cents > 0.0 { " · ${js.to_fixed(cents / 100.0, 2)} ${txt.or(c.k("currency").s(), "usd").upper()}" } else { "" }
+    html"""
+        <div class="bd-field__card">
+          <div class="bd-field__card-row"><span class="bd-field__card-brand">CARD</span><span class="bd-field__card-mode">${if deposit { "Deposit" } else { "Card on file" }}${amount}</span></div>
+          ${if c.k("description").s().len() > 0 { html"<p class=\"bd-field__card-desc\">${c.k("description")}</p>" } else { none() }}
+          <p class="bd-field__card-note">Card entry isn't set up on this site yet.</p>
+        </div>
+        """
+}
+
+priv const MOST_ICONS: u64 = 120
+
+/// Icons to pick from, by name. The search asks this server as you type.
+priv fn icons(f: js.Ref, v: FormView, p: Place, n: str, own: str) -> html.Html needs { bd.Site } {
+    let chosen = f.k("iconConfig").k("allowedIcons").strs()
+    // With no list to show, the name can still be typed.
+    if chosen.len() == 0 && v.s.icons.len() == 0 {
+        return html"<input class=\"bd-input\" type=\"text\" id=\"${p.id}\" name=\"${n}\" value=\"${own}\" placeholder=\"An icon name, like calendar-days\" ${p.aria()} ${p.group()}>"
+    }
+    let search = v.s.searches.k(p.key).s()
+    let wanted = txt.trim(search).lower()
+    let shown: Vec<str> = []
+    // The chosen one stays in the page, or the next post would lose it.
+    if forms.icon_name(own) { shown.push(own.clone()) }
+    let found: u64 = 0
+    for name in if chosen.len() > 0 { chosen } else { v.s.icons } {
+        if found >= MOST_ICONS { break }
+        if !name.contains(wanted) { continue }
+        found += 1
+        if name != own { shown.push(name.clone()) }
+    }
+    let host = bd.Site.settings().host
+    let items: Vec<html.Html> = []
+    if own.len() > 0 && !forms.required(f) {
+        items.push(html"<label class=\"bd-iconselect__item\" title=\"No icon\"><input class=\"bd-visually-hidden\" type=\"radio\" id=\"${p.id}--none\" name=\"${n}\" value=\"\"><span aria-hidden=\"true\">✕</span><span class=\"bd-visually-hidden\">No icon</span></label>")
+    }
+    for name in shown {
+        let on = name == own
+        items.push(html"""
+            <label class="${if on { "bd-iconselect__item is-selected" } else { "bd-iconselect__item" }}" title="${name}"><input class="bd-visually-hidden" type="radio" id="${safe_id("${p.id}-icon-$name")}" name="${n}" value="${name}" ${html.flag("checked", on)}><img src="${host}/api/icons/${bd.esc(name)}.svg" alt="" loading="lazy" width="20" height="20"><span class="bd-visually-hidden">${name.replace("-", " ")}</span></label>
+            """)
+    }
+    let box = if chosen.len() > 0 { none() } else {
+        html"""
+            <input class="bd-input bd-iconselect__search" type="search" id="${p.id}-search" name="${input_name(p.key, "search")}" value="${search}" placeholder="${placeholder(f, "Search icons…")}" aria-label="Search icons" autocomplete="off" hx-post="${v.action}" hx-trigger="input changed delay:300ms">
+            """
+    }
+    html"<div class=\"bd-iconselect\" role=\"group\" ${p.group()}>${box}${if found == 0 { html"<p class=\"bd-field__help\" role=\"status\">No icons found.</p>" } else { none() }}<div class=\"bd-iconselect__grid\" role=\"radiogroup\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${items}</div></div>"
+}
+
+/// One picture: picked here, or by its address.
+priv fn picture(f: js.Ref, p: Place, n: str, value: js.Ref) -> html.Html needs { std.sys.Random } {
+    let c = f.k("imageInputConfig")
+    let sources = c.k("sources").s()
+    if forms.pending(value) {
+        let kept = js.obj().with_s("token", value.k("localId").s()).with_s("name", value.k("name").s())
+        return html"<div class=\"bd-imageinput\" role=\"group\" id=\"${p.id}\" ${p.group()}><input type=\"hidden\" name=\"${input_name(p.key, "kept")}\" value=\"${kept.json()}\"><ul class=\"bd-file__list\">${file_row(p, value, 0)}</ul></div>"
+    }
+    let url = value_text(value)
+    let pick = if sources == "url" { none() } else { picker(p, "Choose a picture", forms.image_types(f), false) }
+    let address = if sources == "upload" && url.len() == 0 { none() } else {
+        html"<input class=\"bd-input bd-imageinput__url\" type=\"url\" id=\"${p.id}-url\" name=\"${n}\" value=\"${url}\" placeholder=\"${placeholder(f, "https://example.com/image.png")}\" aria-label=\"Picture address\" ${p.aria()}>"
+    }
+    let web = url.starts_with("https://") || url.starts_with("http://")
+    let preview = if web && c.k("showPreview").boolean() != .Some(false) { html"<img class=\"bd-imageinput__preview\" src=\"${url}\" alt=\"\" referrerpolicy=\"no-referrer\">" } else { none() }
+    html"<div class=\"bd-imageinput\" role=\"group\" id=\"${p.id}\" ${p.group()}>${pick}${address}${preview}</div>"
+}
+
+/// The author's text, rebuilt from the same allowlist as a blog post.
+priv fn rich(f: js.Ref) -> html.Html {
+    let content = f.k("content").s()
+    if content.len() == 0 { return none() }
+    html"<div class=\"bd-field__richtext bd-prose\">${made(post_html.safe(content))}</div>"
+}
+
+priv fn bullets(c: js.Ref) -> html.Html {
+    let detailed = c.k("variant").s() == "details"
+    let out: Vec<html.Html> = []
+    for item in c.k("items").items() {
+        out.push(if detailed { html"<li><strong>${item.k("text")}</strong> ${item.k("description")}</li>" } else { html"<li>${item.k("text")}</li>" })
+    }
+    let title = if !detailed && c.k("title").s().len() > 0 { html"<p><strong>${c.k("title")}</strong></p>" } else { none() }
+    html"<div class=\"bd-field__richtext bd-prose\">${title}<ul>${out}</ul></div>"
+}
+
+priv fn table(c: js.Ref) -> html.Html {
+    let columns = c.k("columns").items()
+    if columns.len() == 0 { return none() }
+    let heads: Vec<html.Html> = []
+    for col in columns { heads.push(html"<th scope=\"col\">${col.k("header")}</th>") }
+    let rows: Vec<html.Html> = []
+    for r in c.k("rows").items() {
+        let cells: Vec<html.Html> = []
+        for i in 0..columns.len() {
+            let text = r.k("cells").at(i).s()
+            let low = js.lower(txt.trim(text))
+            let shown = if columns[i].k("type").s() != "check" { text }
+                else if one_of(["yes", "y", "true", "1", "x", "✓", "✔", "check"], low) { "✓" }
+                else if one_of(["no", "n", "false", "0", "-", "–", "—", ""], low) { "–" } else { text }
+            cells.push(html"<td>${shown}</td>")
+        }
+        rows.push(html"<tr>${cells}</tr>")
+    }
+    html"<div class=\"bd-field__richtext bd-prose\"><table><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div>"
+}
+
+priv fn line(f: js.Ref, p: Place, n: str, type: str, value: str, placeholder: str, fills: bool) -> html.Html {
+    html"<input class=\"bd-input\" type=\"${type}\" id=\"${p.id}\" name=\"${n}\" value=\"${value}\" ${html.attr_if("placeholder", placeholder, placeholder.len() > 0)} ${if fills { hint(f) } else { html.flag("x", false) }} ${p.aria()}>"
+}
+
+priv fn text_box(f: js.Ref, p: Place, n: str, value: str) -> html.Html {
+    html"<textarea class=\"bd-textarea\" id=\"${p.id}\" name=\"${n}\" rows=\"${std.num.clamp<i64>(f.k("textareaConfig").k("rows").int() ?? 4, 1, 60)}\" placeholder=\"${placeholder(f, "")}\" ${hint(f)} ${p.aria()}>${value}</textarea>"
+}
+
+priv fn number_box(f: js.Ref, p: Place, n: str, value: str) -> html.Html {
+    let free = f.k("allowDecimal").boolean() != .Some(false) && forms.kind(f) != "stepper"
+    let least = if f.k("validation").k("min").num() is .Some(x) { js.num_str(x) } else if f.k("allowNegative").boolean() == .Some(false) { "0" } else { "" }
+    let most = if f.k("validation").k("max").num() is .Some(x) { js.num_str(x) } else { "" }
+    html"<input class=\"bd-input\" type=\"number\" id=\"${p.id}\" name=\"${n}\" value=\"${value}\" placeholder=\"${placeholder(f, "")}\" ${html.attr_if("min", least, least.len() > 0)} ${html.attr_if("max", most, most.len() > 0)} step=\"${if free { "any" } else { "1" }}\" inputmode=\"${if free { "decimal" } else { "numeric" }}\" ${p.aria()}>"
+}
+
+fn options(list: [str], picked: str) -> html.Html { html.each(list, { o => html"<option value=\"${o}\" ${html.flag("selected", o == picked)}>${o}</option>" }) }
+
+fn pairs_of(list: [str]) -> Vec<(str, str)> { let out: Vec<(str, str)> = []; for s in list { out.push((s.clone(), s.clone())) }; out }
+
+priv fn services_of(f: js.Ref) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for o in f.k("serviceConfig").k("options").items() {
+        let hours = o.k("estimatedHours").num() ?? 0.0
+        out.push((o.k("id").s(), if hours > 0.0 { "${o.k("title").s()} (${js.num_str(hours)} ${if hours == 1.0 { "hour" } else { "hours" }})" } else { o.k("title").s() }))
+    }
+    out
+}
+
+/// A list of radio buttons or checkboxes, from (value, label) pairs.
+// Every radio and checkbox has an id of its own. htmx matches old and new
+// elements by id; without one a redraw can keep the choice made before.
+pub fn choices(list: [(str, str)], type: str, n: str, p: Place, picked: [str]) -> html.Html {
+    let radio = type == "radio"
+    let out: Vec<html.Html> = []
+    for i in 0..list.len {
+        out.push(html"""
+            <label class="${if radio { "bd-radio-option" } else { "bd-checkbox-option" }}" for="${p.id}-${i}"><input class="${if radio { "bd-radio" } else { "bd-checkbox" }}" type="${type}" id="${p.id}-${i}" name="${n}" value="${list[i].0}" ${html.flag("checked", one_of(picked, list[i].0))}><span>${list[i].1}</span></label>
+            """)
+    }
+    html"<div class=\"${if radio { "bd-radio-group" } else { "bd-checkbox-group" }}\" role=\"${if radio { "radiogroup" } else { "group" }}\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${out}</div>"
+}
+
+priv fn slider(f: js.Ref, p: Place, n: str, value: js.Ref) -> html.Html {
+    let c = f.k("sliderConfig")
+    let lo = c.k("min").num() ?? 0.0
+    let hi = c.k("max").num() ?? 100.0
+    let now = value.num() ?? lo
+    let unit = c.k("unit").s()
+    html"""
+        <div class="bd-slider-wrap"><div class="bd-slider__scale"><span>${with_unit(lo, unit)}</span><output class="bd-slider__value" for="${p.id}">${with_unit(now, unit)}</output><span>${with_unit(hi, unit)}</span></div><input class="bd-slider" type="range" id="${p.id}" name="${n}" min="${js.num_str(lo)}" max="${js.num_str(hi)}" step="${js.num_str(c.k("step").num() ?? 1.0)}" value="${js.num_str(now)}" ${p.aria()}></div>
+        """
+}
+
+priv fn with_unit(x: f64, unit: str) -> str { match unit { "currency" => "$$${js.num_str(x)}", "percent" => "${js.num_str(x)}%", _ => js.num_str(x) } }
+
+priv fn star_rating(f: js.Ref, p: Place, n: str, value: js.Ref) -> html.Html {
+    let most = std.num.clamp<i64>(f.k("starRatingConfig").k("maxStars").int() ?? 5, 1, 50)
+    let now = value.int() ?? 0
+    let out: Vec<html.Html> = []
+    for i in 1..(most + 1) {
+        out.push(html"""
+            <label class="${if i <= now { "bd-star bd-star--filled" } else { "bd-star" }}"><input class="bd-visually-hidden" type="radio" id="${p.id}-${i}" name="${n}" value="${i}" ${html.flag("checked", now == i)}><span aria-hidden="true">★</span><span class="bd-visually-hidden">${i} star${if i == 1 { "" } else { "s" }}</span></label>
+            """)
+    }
+    html"<div class=\"bd-stars\" role=\"radiogroup\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${out}</div>"
+}
+
+priv const FACES: [(str, str); 5] = [("😞", "Very unhappy"), ("😕", "Unhappy"), ("😐", "Neutral"), ("🙂", "Happy"), ("😄", "Very happy")]
+
+priv fn faces(p: Place, n: str, value: js.Ref) -> html.Html {
+    let now = value.int() ?? -1
+    let out: Vec<html.Html> = []
+    for i in 0..5 {
+        let on = now == i.to_i64()
+        out.push(html"""
+            <label class="${if on { "bd-happiness__face bd-happiness__face--active" } else { "bd-happiness__face" }}" title="${FACES[i].1}"><input class="bd-visually-hidden" type="radio" id="${p.id}-${i}" name="${n}" value="${i}" ${html.flag("checked", on)}><span aria-hidden="true">${FACES[i].0}</span><span class="bd-visually-hidden">${FACES[i].1}</span></label>
+            """)
+    }
+    html"<div class=\"bd-happiness\" role=\"radiogroup\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${out}</div>"
+}
+
+priv fn color_value(c: str) -> html.Css.Value { html.Css.Value.hex(c) ?? (html.Css.Value.keyword(c) ?? html.Css.Value.rgb(200, 200, 200)) }
+
+priv fn colors(f: js.Ref, p: Place, n: str, own: str) -> html.Html {
+    let out: Vec<html.Html> = []
+    let i: u64 = 0
+    for c in f.k("options").strs() {
+        out.push(html"""
+            <label class="${if c == own { "bd-color bd-color--selected" } else { "bd-color" }}" style="background-color: ${color_value(c)}" title="${c}"><input class="bd-visually-hidden" type="radio" id="${p.id}-${i}" name="${n}" value="${c}" ${html.flag("checked", c == own)}><span class="bd-visually-hidden">${c}</span></label>
+            """)
+        i += 1
+    }
+    html"<div class=\"bd-colors\" role=\"radiogroup\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${out}</div>"
+}
+
+priv fn cards(f: js.Ref, p: Place, n: str, value: js.Ref) -> html.Html {
+    let many = forms.multi(f)
+    let picked: Vec<str> = if many { text_values(value) } else { [value_text(value)] }
+    let out: Vec<html.Html> = []
+    let i: u64 = 0
+    for o in f.k("choiceConfig").k("options").items() {
+        let on = picked.contains(o.k("label").s())
+        let image = o.k("imageUrl").s()
+        out.push(html"""
+            <label class="${if on { "bd-card-choice bd-card-choice--on" } else { "bd-card-choice" }}" for="${p.id}-${i}"><input class="bd-card-choice__input" type="${if many { "checkbox" } else { "radio" }}" id="${p.id}-${i}" name="${n}" value="${o.k("label")}" ${html.flag("checked", on)}>${if image.len() > 0 { html"<img class=\"bd-card-choice__image\" src=\"${image}\" alt=\"\">" } else { none() }}<span class="bd-card-choice__label">${o.k("label")}</span>${small("bd-card-choice__description", o.k("description"))}${small("bd-card-choice__price", o.k("price"))}</label>
+            """)
+        i += 1
+    }
+    html"<div class=\"bd-cards\" role=\"${if many { "group" } else { "radiogroup" }}\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${out}</div>"
+}
+
+priv fn small(class: str, text: js.Ref) -> html.Html { if text.s().len() > 0 { html"<span class=\"${class}\">${text}</span>" } else { none() } }
+
+/// Two inputs side by side, from (part, label, type).
+priv fn pair_of(p: Place, parts: [(str, str, str)], value: js.Ref) -> html.Html {
+    let out: Vec<html.Html> = []
+    for x in parts {
+        out.push(html"""
+            <label class="bd-grid__cell"><span class="bd-grid__label">${x.1}</span><input class="bd-input" type="${x.2}" id="${p.id}-${x.0}" name="${input_name(p.key, x.0)}" value="${value_text(value.k(x.0))}" ${p.aria()}></label>
+            """)
+    }
+    html"<div class=\"bd-grid bd-grid--2\" role=\"group\" id=\"${p.id}\" ${p.group()}>${out}</div>"
+}
+
+fn clock_label(minutes: i64, day: bool) -> str {
+    let h = minutes / 60
+    let m = txt.pad2(minutes % 60)
+    if day { return "${txt.pad2(h)}:$m" }
+    "${if h % 12 == 0 { 12i64 } else { h % 12 }}:$m ${if h < 12 { "AM" } else { "PM" }}"
+}
+
+priv fn times(f: js.Ref, p: Place, n: str, own: str) -> html.Html {
+    let day = f.k("timeConfig").k("format").s() == "24h"
+    let step = std.num.clamp<i64>(f.k("timeConfig").k("stepMinutes").int() ?? 30, 1, 720)
+    let out: Vec<html.Html> = []
+    let at: i64 = 0
+    while at < 1440 {
+        let t = clock_label(at, true)
+        out.push(html"<option value=\"${t}\" ${html.flag("selected", t == own)}>${clock_label(at, day)}</option>")
+        at += step
+    }
+    with_options(html"<select class=\"bd-select\" id=\"${p.id}\" name=\"${n}\" ${p.aria()}><option value=\"\">${placeholder(f, "Select time")}</option></select>", html.Html.concat(out))
+}
+
+priv const WINDOWS: [(str, str); 9] = [
+    ("morning", "Morning"), ("afternoon", "Afternoon"), ("evening", "Evening")
+    ("morning_8_10", "8 to 10 AM"), ("morning_10_12", "10 AM to 12 PM"), ("afternoon_12_2", "12 to 2 PM")
+    ("afternoon_2_4", "2 to 4 PM"), ("evening_4_6", "4 to 6 PM"), ("evening_6_8", "6 to 8 PM")
+]
+
+/// Either the open times Business Dash offers, or "when suits you": as soon as
+/// possible, days, times of day and a note.
+priv fn schedule(f: js.Ref, v: FormView, p: Place, n: str, value: js.Ref) -> html.Html needs { std.sys.Clock } {
+    let c = f.k("scheduleConfig")
+    if c.k("mode").s() == "auto" { return open_times(f, v, p, n, value) }
+    let days = c.k("days").strs()
+    if days.len() == 0 { days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }
+    let windows = c.k("timeWindows").strs()
+    if windows.len() == 0 { for i in 0..9 { if (i >= 3) == c.k("granularTimes").yes() { windows.push(WINDOWS[i].0.clone()) } } }
+    let named_days: Vec<(str, str)> = []
+    for d in days { named_days.push((d.clone(), txt.capitalized(d))) }
+    let named_windows: Vec<(str, str)> = []
+    for w in windows {
+        let name = w.clone()
+        for x in WINDOWS { if x.0 == w { name = x.1.clone() } }
+        named_windows.push((w.clone(), name))
+    }
+    let asap = if c.k("allowAsap").boolean() == .Some(false) { none() } else {
+        html"<label class=\"bd-checkbox-option\" for=\"${p.id}-asap\"><input class=\"bd-checkbox\" type=\"checkbox\" id=\"${p.id}-asap\" name=\"${input_name(p.key, "asap")}\" value=\"true\" ${html.flag("checked", value.k("asap").yes())}><span>As soon as possible</span></label>"
+    }
+    let notes = if c.k("allowNotes").boolean() == .Some(false) { none() } else {
+        html"<label class=\"bd-grid__cell\"><span class=\"bd-grid__label\">Notes about timing</span><textarea class=\"bd-textarea\" name=\"${input_name(p.key, "notes")}\" rows=\"2\">${value_text(value.k("notes"))}</textarea></label>"
+    }
+    html"""
+        <div class="bd-group bd-group--flat" role="group" id="${p.id}" ${p.aria()} ${p.group()}>${asap}
+          <span class="bd-grid__label" id="${p.id}-days-label">Days that suit you</span>${choices(named_days, "checkbox", input_name(p.key, "days"), inner_place(p, "days"), text_values(value.k("days")))}
+          <span class="bd-grid__label" id="${p.id}-times-label">Times that suit you</span>${choices(named_windows, "checkbox", input_name(p.key, "times"), inner_place(p, "times"), text_values(value.k("times")))}
+          ${notes}</div>
+        """
+}
+
+priv fn inner_place(p: Place, part: str) -> Place {
+    Place { key: p.key.clone(), path: p.path.clone(), id: "${p.id}-$part", named_by: "${p.id}-$part-label", described_by: "", wrong: false }
+}
+
+priv fn open_times(f: js.Ref, v: FormView, p: Place, n: str, value: js.Ref) -> html.Html needs { std.sys.Clock } {
+    let slots = v.s.slots.k(forms.id_of(f))
+    if !slots.is_list() { return html"<p class=\"bd-field__collection-status\" role=\"alert\">${txt.or(v.s.failures.k(forms.id_of(f)).s(), "Couldn't load the open times.")}</p>" }
+    if slots.len() == 0 { return html"<p class=\"bd-field__collection-status\" role=\"status\">No open times right now.</p>" }
+    let own = value.k("slotStartAt").s()
+    let out: Vec<html.Html> = []
+    for s in slots.strs() {
+        let on = s == own
+        // The element shows the time in the visitor's own time zone. Without
+        // JavaScript its text stays: this server's.
+        out.push(html"""
+            <label class="bd-field__schedule-slot" ${html.attr_if("data-selected", "true", on)}><input class="bd-visually-hidden" type="radio" id="${safe_id("${p.id}-at-$s")}" name="${n}" value="${s}" ${html.flag("checked", on)}><bd-local-time data-at="${s}">${slot_label(s)}</bd-local-time></label>
+            """)
+    }
+    html"<div class=\"bd-field__schedule-auto\" role=\"radiogroup\" id=\"${p.id}\" ${p.aria()} ${p.group()}><div class=\"bd-field__schedule-times\">${out}</div></div>"
+}
+
+/// "Tue, Mar 5, 10:00 AM" in this server's own time zone, named by its offset.
+fn slot_label(iso: str) -> str needs { std.sys.Clock } {
+    let .Some(at) = txt.instant(iso) else { return iso.clone() }
+    let offset: i64 = std.sys.Clock.zone_offset(std.time.Timestamp { ns: at * 1_000_000_000 }) catch { std.sys.IoError => 0 }
+    let ms = (at + offset).to_f64() * 1000.0
+    let parts = forms.utc_parts(ms)
+    let days = (ms / 86400000.0).floor()
+    let minutes = ((ms - days * 86400000.0) / 60000.0).to_i64()
+    let week = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let ago = if offset < 0 { -offset } else { offset }
+    let zone = if offset == 0 { "UTC" } else { "UTC${if offset < 0 { "-" } else { "+" }}${txt.pad2(ago / 3600)}:${txt.pad2(ago / 60 % 60)}" }
+    "${week[((days.to_i64() % 7 + 7) % 7).to_u64()]}, ${months[(parts.1 - 1).to_u64()]} ${parts.2}, ${clock_label(minutes, false)} ($zone)"
+}
+
+priv fn part_box(base: str, v: FormView, p: Place, value: js.Ref, part: str, label: str, token: str, sample: str, wide: bool) -> html.Html {
+    html"""
+        <label class="${if wide { "${base}__field ${base}__field--full" } else { "${base}__field" }}"><span class="${base}__label">${label}</span><input class="bd-input" id="${v.id_for(p.key, part)}" name="${input_name(p.key, part)}" value="${value_text(value.k(part))}" ${html.attr_if("placeholder", sample, sample.len() > 0)} ${html.attr_if("autocomplete", token, token.len() > 0)} ${p.aria()}></label>
+        """
+}
+
+priv fn person(f: js.Ref, v: FormView, p: Place, value: js.Ref) -> html.Html {
+    let c = f.k("nameConfig")
+    let middle = c.k("middle").yes()
+    let suffix = c.k("suffix").yes()
+    let out: Vec<html.Html> = []
+    if c.k("prefix").yes() { out.push(part_box("bd-name", v, p, value, "prefix", "Title", "honorific-prefix", "Dr.", true)) }
+    out.push(part_box("bd-name", v, p, value, "first", "First name", "given-name", "Jane", false))
+    if middle { out.push(part_box("bd-name", v, p, value, "middle", "Middle name", "additional-name", "Quinn", false)) }
+    out.push(part_box("bd-name", v, p, value, "last", "Last name", "family-name", "Doe", middle && !suffix))
+    if suffix { out.push(part_box("bd-name", v, p, value, "suffix", "Suffix", "honorific-suffix", "Jr.", !middle)) }
+    if c.k("nicknames").yes() { out.push(part_box("bd-name", v, p, value, "nicknames", "Nicknames", "", "Johnny, JM (separate with commas)", true)) }
+    html"<div class=\"bd-name\" role=\"group\" id=\"${p.id}\" ${p.group()}>${out}</div>"
+}
+
+priv fn measurement(f: js.Ref, p: Place, value: js.Ref) -> html.Html {
+    let cat = forms.category_of(f)
+    let units = f.k("unitConfig").k("units").strs()
+    if units.len() == 0 { for u in cat.units { units.push(u.key.clone()) } }
+    let first = if units.len() > 0 { units[0].clone() } else { cat.base_unit.clone() }
+    let unit = value.k("unit").text() ?? (f.k("unitConfig").k("defaultUnit").text() ?? first)
+    let name = input_name(p.key, "unit")
+    let picker = if f.k("unitConfig").k("mode").s() == "fixed" || units.len() <= 1 {
+        html"<input type=\"hidden\" name=\"${name}\" value=\"${unit}\"><span class=\"bd-measurement__unit\">${unit}</span>"
+    } else { with_options(html"<select class=\"bd-select\" name=\"${name}\" aria-label=\"Unit\"></select>", options(units, unit)) }
+    html"<div class=\"bd-measurement\"><input class=\"bd-input\" type=\"number\" step=\"any\" id=\"${p.id}\" name=\"${input_name(p.key, "value")}\" value=\"${value_text(value.k("value"))}\" ${p.aria()}>${picker}</div>"
+}
+
+priv fn collection(f: js.Ref, v: FormView, p: Place, n: str, value: js.Ref) -> html.Html {
+    let list = v.s.records.k(forms.id_of(f))
+    if list.len() == 0 {
+        let empty = list.is_list()
+        let why = if empty { "Nothing to choose from yet." } else { txt.or(v.s.failures.k(forms.id_of(f)).s(), "Couldn't load the options.") }
+        return html"<div class=\"bd-field__collection\" data-status=\"${if empty { "empty" } else { "error" }}\"><p class=\"bd-field__collection-status\" role=\"${if empty { "status" } else { "alert" }}\">${why}</p></div>"
+    }
+    let many = forms.multi(f)
+    let images = false
+    for o in list.items() { if txt.trim(o.k("image").s()).len() > 0 { images = true } }
+    let picked: Vec<str> = if many { text_values(value) } else { [value_text(value)] }
+    if !many && !images && list.len() <= 10 && f.k("display").s() != "combobox" {
+        let out: Vec<html.Html> = []
+        for o in list.items() { out.push(html"<option value=\"${o.k("value")}\" ${html.flag("selected", o.k("value").s() == picked[0])}>${o.k("label")}</option>") }
+        let menu = with_options(html"<select class=\"bd-select bd-field__collection-select\" id=\"${p.id}\" name=\"${n}\" ${p.aria()} ${p.group()}><option value=\"\">${placeholder(f, "Choose…")}</option></select>", html.Html.concat(out))
+        return html"<div class=\"bd-field__collection\" data-status=\"ready\">${menu}</div>"
+    }
+    let out: Vec<html.Html> = []
+    let i: u64 = 0
+    for o in list.items() {
+        let on = picked.contains(o.k("value").s())
+        out.push(html"""
+            <label class="bd-field__collection-option" ${html.attr_if("data-selected", "true", on)} for="${p.id}-${i}"><input type="${if many { "checkbox" } else { "radio" }}" id="${p.id}-${i}" name="${n}" value="${o.k("value")}" ${html.flag("checked", on)}><span class="bd-field__collection-label">${o.k("label")}</span></label>
+            """)
+        i += 1
+    }
+    html"<div class=\"bd-field__collection\" data-status=\"ready\"><div class=\"bd-field__collection-options\" role=\"${if many { "group" } else { "radiogroup" }}\" id=\"${p.id}\" ${p.aria()} ${p.group()}>${out}</div></div>"
+}
+
+priv fn repeater(f: js.Ref, v: FormView, p: Place, value: js.Ref) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let c = f.k("populatorConfig")
+    let most = forms.most_entries(f)
+    let least = std.num.clamp<i64>(c.k("minInstances").int() ?? 1, 1, 500).to_u64()
+    let count = std.num.max<u64>(value.len(), least)
+    let item = c.k("itemLabel").any_text() ?? "Item"
+    let nothing = js.obj()
+    let out: Vec<html.Html> = []
+    for i in 0..count {
+        let entry = value.at(i).or(nothing.r())
+        let remove = if count > least { html"<button class=\"bd-btn bd-btn--ghost bd-btn--sm bd-repeater__remove\" type=\"submit\" name=\"_action\" value=\"remove-row:${p.key}:${i}\">Remove ${js.lower(item)} ${i + 1}</button>" } else { none() }
+        out.push(html"""
+            <fieldset class="bd-repeater__row"><legend class="bd-repeater__legend">${item} ${i + 1}</legend>${tree(f.k("children"), v, "${p.key}.$i.", "${p.path}[$i].", entry, true)}${remove}</fieldset>
+            """)
+    }
+    let add = if count < most { html"<button class=\"bd-btn bd-btn--ghost bd-repeater__add\" type=\"submit\" name=\"_action\" value=\"add-row:${p.key}\">${c.k("addButtonLabel").any_text() ?? "Add ${js.lower(item)}"}</button>" } else { none() }
+    html"<div class=\"bd-repeater\"><input type=\"hidden\" name=\"${input_name(p.key, "rows")}\" value=\"${count}\">${out}${add}</div>"
+}
+
+priv fn files(f: js.Ref, p: Place, n: str, value: js.Ref) -> html.Html needs { std.sys.Random } {
+    let most = forms.most_files(f)
+    let allowed = f.k("fileConfig").k("allowedTypes").strs()
+    // What the next post sends back: stored files as they are, held ones by token.
+    let kept = js.list()
+    let rows: Vec<html.Html> = []
+    let i: u64 = 0
+    for x in value.items() {
+        let waits = x.k("pending").yes()
+        let name = x.k("name").any_text() ?? "file"
+        if waits { kept.push(js.obj().with("pending", .Bool(true)).with_s("token", x.k("localId").s()).with_s("name", name).with("size", x.k("size").own())) } else { kept.push(x.own()) }
+        rows.push(file_row(p, x, i))
+        i += 1
+    }
+    let left = most.saturating_sub(i)
+    let picker = if left == 0 { html"<p class=\"bd-field__help\">That's the most files this takes (${most}).</p>" } else {
+        picker(p, "${if i == 0 { "Choose a file" } else { "Add another" }}${if most > 1 { " (up to $left more)" } else { "" }}", allowed, left > 1)
+    }
+    html"<div class=\"bd-file\" role=\"group\" id=\"${p.id}\" ${p.group()}><input type=\"hidden\" name=\"${n}\" value=\"${kept.json()}\">${picker}${if i > 0 { html"<ul class=\"bd-file__list\">${rows}</ul>" } else { none() }}</div>"
+}
+
+priv fn file_row(p: Place, x: js.Ref, i: u64) -> html.Html {
+    let name = x.k("name").any_text() ?? "file"
+    let kb = std.num.max<i64>(1, txt.round((x.k("size").num() ?? 0.0) / 1024.0))
+    html"""
+        <li class="bd-file__item"><span class="bd-file__name">${name}</span><span class="bd-file__size">${kb} KB${if x.k("pending").yes() { " · sends with the form" } else { "" }}</span><button class="bd-file__remove" type="submit" name="_action" value="remove-file:${p.key}:${i}" aria-label="Remove ${name}">✕</button></li>
+        """
+}
+
+/// A new picker each time. A picked file is held here once it's posted, and the
+/// swap would otherwise keep it in the old picker and send it again.
+priv fn picker(p: Place, label: str, allowed: [str], many: bool) -> html.Html needs { std.sys.Random } {
+    let fresh = token()
+    let id = "${p.id}-${fresh.get_view(0, 8) ?? "new"}"
+    html"""
+        <label class="bd-file__trigger" for="${id}"><span id="${id}-text">${label}</span><input class="bd-file__input" type="file" id="${id}" name="${input_name(p.key, "add")}" ${html.flag("multiple", many)} ${html.attr_if("accept", forms.joined(allowed, ","), allowed.len > 0)} ${p.aria()} ${html.attr_if("aria-labelledby", "${p.named_by} $id-text", p.named_by.len() > 0)}></label>
+        """
+}

@@ -20,17 +20,19 @@ import Vapor
 /// Pass the tokens the calls need and each call sends the right header:
 /// `sessionToken` for anything about a signed-in customer, `cartVisitor` for
 /// an anonymous shopper's cart, `portalOrganizationID` to pick one company's
-/// portal, `visitorKey` for the consent banner.
+/// portal, `visitorKey` for the consent banner, `donorToken` (the
+/// `bd_donor_token` in a donor's emailed link) for their monthly gifts.
 struct BdAPI: Sendable {
     let client: BdClient
     var sessionToken: String?
     var cartVisitor: String?
     var portalOrganizationID: String?
     var visitorKey: String?
+    var donorToken: String?
 
     /// The customer headers a call sends, as the JS SDK names them.
     enum Header: Sendable {
-        case session, cartVisitor, portalOrg, visitorKey, authSession
+        case session, cartVisitor, portalOrg, visitorKey, authSession, donorToken
     }
 
     /// The site id, escaped for a path. Not `site`: that is a JS SDK group.
@@ -54,6 +56,7 @@ struct BdAPI: Sendable {
                 if let portalOrganizationID { headers.append(("X-BD-Customer-Portal-Org", portalOrganizationID)) }
             case .visitorKey: if let visitorKey { headers.append(("x-bd-visitor", visitorKey)) }
             case .authSession: if let sessionToken { headers.append(("x-bd-session", sessionToken)) }
+            case .donorToken: if let donorToken { headers.append(("x-bd-donor-token", donorToken)) }
             }
         }
         return try await client.send(method, path, query: query, body: body, headers: headers)
@@ -66,14 +69,16 @@ extension BdClient {
         sessionToken: String? = nil,
         cartVisitor: String? = nil,
         portalOrganizationID: String? = nil,
-        visitorKey: String? = nil
+        visitorKey: String? = nil,
+        donorToken: String? = nil
     ) -> BdAPI {
         BdAPI(
             client: self,
             sessionToken: sessionToken,
             cartVisitor: cartVisitor,
             portalOrganizationID: portalOrganizationID,
-            visitorKey: visitorKey
+            visitorKey: visitorKey,
+            donorToken: donorToken
         )
     }
 }

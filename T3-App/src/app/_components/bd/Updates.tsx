@@ -18,14 +18,21 @@ function formatDate(iso: string | null): string {
 			});
 }
 
-export function Updates({ items }: { items: BundleUpdateItem[] }) {
+export function Updates({
+	items,
+	heading: Heading = "h2",
+}: {
+	items: BundleUpdateItem[];
+	/** `h1` on a page of its own. */
+	heading?: "h1" | "h2";
+}) {
 	if (items.length === 0) return null;
 
 	return (
 		<section className="bd-section" id="updates">
 			<div className="bd-section__lead">
 				<span className="bd-section__eyebrow">News</span>
-				<h2 className="bd-section__title">Latest updates</h2>
+				<Heading className="bd-section__title">Latest updates</Heading>
 				<p className="bd-section__sub">
 					Fresh from our Google Business profile, synced through BD.
 				</p>

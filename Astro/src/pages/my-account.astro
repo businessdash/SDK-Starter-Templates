@@ -4,7 +4,7 @@
  *
  * Reads the `bd_session` cookie server-side (via `getCustomerSession`) and,
  * when signed in, shows the user + their work bundle (`getWork()` → jobs /
- * quotes / invoices) + a review-submission form. The form posts to
+ * quotes / invoices), with a review form on each job. It posts to
  * `/api/bd/portal/submit-review`, which calls the portal submit as the
  * signed-in customer.
  *
@@ -20,6 +20,15 @@ import {
 } from "../lib/bd-portal";
 // [bd:subscriptions]
 import { getCustomerSubscription } from "../lib/bd-portal";
+// [/bd:subscriptions]
+import {
+	jobGroups,
+	jobLine,
+	jobName,
+	jobsNotice,
+} from "../lib/account-work";
+// [bd:subscriptions]
+import { shortDate } from "../lib/account-work";
 // [/bd:subscriptions]
 import Layout from "../layouts/Layout.astro";
 
@@ -50,18 +59,9 @@ const cancelPending =
 			? false
 			: (plan?.cancelledButActive ?? false);
 const accessUntil = plan?.expiresAt ?? null;
-function formatDate(iso: string): string {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-		new Date(iso),
-	);
-}
 // [/bd:subscriptions]
 
-const fullName = session
-	? [session.user.firstName, session.user.lastName].filter(Boolean).join(" ") ||
-		session.user.email ||
-		"there"
-	: null;
+const notice = jobsNotice(work);
 
 function money(n: number): string {
 	return new Intl.NumberFormat(undefined, {
@@ -96,21 +96,23 @@ function money(n: number): string {
 			) : (
 				<>
 					<div class="bd-section__lead" style="text-align: left;">
-						<span class="bd-section__eyebrow">My account</span>
-						<h2 class="bd-section__title">Welcome back, {fullName}.</h2>
-						{session.user.email ? (
-							<p class="bd-section__sub" style="margin: 0;">
-								{session.user.email}
-							</p>
-						) : null}
+						<span class="bd-section__eyebrow">Account</span>
+						<h1 class="bd-section__title">My account</h1>
+						<p class="bd-section__sub" style="margin: 0 0 1rem;">
+							{session.user.firstName
+								? `Welcome back, ${session.user.firstName}.`
+								: "Your jobs, quotes, and invoices live here."}
+						</p>
+						<a
+							class="bd-btn bd-btn--ghost"
+							href="/api/bd-auth/sign-out"
+							style="justify-self: start; align-self: flex-start;"
+						>
+							Sign out
+						</a>
 					</div>
 
-					{work?.unlinked ? (
-						<div class="bd-empty">
-							Your account isn't linked to a customer record yet. Once we add
-							you, your jobs and invoices will appear here.
-						</div>
-					) : work ? (
+					{work && !work.unlinked ? (
 						<div class="account-grid">
 							<div class="bd-card account-stat">
 								<span class="account-stat__n">{work.summary.openJobCount}</span>
@@ -137,20 +139,6 @@ function money(n: number): string {
 						</div>
 					) : null}
 
-					{work && work.jobs.length > 0 ? (
-						<div class="account-section">
-							<h3>Recent jobs</h3>
-							<ul class="account-list">
-								{work.jobs.slice(0, 5).map((j) => (
-									<li class="bd-card account-row">
-										<span>{j.name ?? "Job"}</span>
-										<span class="bd-badge">{j.status}</span>
-									</li>
-								))}
-							</ul>
-						</div>
-					) : null}
-
 					{/* [bd:subscriptions] */}
 					<div class="account-section">
 						<h3>Your plan</h3>
@@ -169,9 +157,9 @@ function money(n: number): string {
 										<>
 											<p>
 												{cancelPending
-													? `It won't renew. You keep everything${accessUntil ? ` until ${formatDate(accessUntil)}` : ""}.`
+													? `It won't renew. You keep everything${accessUntil ? ` until ${shortDate(accessUntil)}` : ""}.`
 													: accessUntil
-														? `Renews ${formatDate(accessUntil)}.`
+														? `Renews ${shortDate(accessUntil)}.`
 														: "Renews automatically."}
 											</p>
 											<form method="post" action="/api/bd/portal/plan">
@@ -186,6 +174,9 @@ function money(n: number): string {
 											</form>
 										</>
 									)}
+									<a class="bd-btn" href="/members">
+										Members page
+									</a>
 								</>
 							) : (
 								<>
@@ -204,54 +195,78 @@ function money(n: number): string {
 					</div>
 					{/* [/bd:subscriptions] */}
 
-					<div class="account-section">
-						<h3>Leave a review</h3>
-						<form class="bd-card account-card" data-review-form>
-							<div>
-								<label class="bd-label" for="review-rating">
-									Rating
-								</label>
-								<select class="bd-select" id="review-rating" name="rating">
-									<option value="5">★★★★★ — 5</option>
-									<option value="4">★★★★ — 4</option>
-									<option value="3">★★★ — 3</option>
-									<option value="2">★★ — 2</option>
-									<option value="1">★ — 1</option>
-								</select>
-							</div>
-							<div>
-								<label class="bd-label" for="review-title">
-									Title (optional)
-								</label>
-								<input
-									class="bd-input"
-									id="review-title"
-									name="title"
-									placeholder="Great service"
-								/>
-							</div>
-							<div>
-								<label class="bd-label" for="review-body">
-									Your review
-								</label>
-								<textarea
-									class="bd-textarea"
-									id="review-body"
-									name="body"
-									placeholder="Tell us how it went…"
-									required
-								/>
-							</div>
-							<button
-								class="bd-btn"
-								style="align-self: flex-start;"
-								type="submit"
-							>
-								Submit review
-							</button>
-							<div data-review-error hidden></div>
-						</form>
-					</div>
+					{notice ? (
+						<div class="bd-empty account__section">{notice}</div>
+					) : (
+						jobGroups(work?.jobs ?? []).map((group) => (
+							<section class="account__section">
+								<h2 class="account__sectionTitle">{group.title}</h2>
+								<ul class="account__list">
+									{group.jobs.map((job) => (
+										<li class="bd-card account-job">
+											<div class="account-job__head">
+												<div>
+													<h3>{jobName(job)}</h3>
+													<p class="account-job__meta">{jobLine(job)}</p>
+												</div>
+												<span
+													class:list={[
+														"bd-badge",
+														{ "bd-badge--active": !group.completed },
+													]}
+												>
+													{group.completed ? "Completed" : "In progress"}
+												</span>
+											</div>
+											<details class="account-job__review">
+												<summary>★ Leave a review</summary>
+												<form class="account-job__form" data-review-form>
+													<input name="jobId" type="hidden" value={job.id} />
+													<label>
+														<span class="bd-label">Rating</span>
+														<select class="bd-select" name="rating">
+															{[5, 4, 3, 2, 1].map((n) => (
+																<option value={n}>
+																	{"★".repeat(n)} ({n})
+																</option>
+															))}
+														</select>
+													</label>
+													<label>
+														<span class="bd-label">Title (optional)</span>
+														<input
+															class="bd-input"
+															maxlength="200"
+															name="title"
+															placeholder="Great service"
+														/>
+													</label>
+													<label>
+														<span class="bd-label">Your review</span>
+														<textarea
+															class="bd-textarea"
+															maxlength="5000"
+															name="body"
+															placeholder="Tell us how it went…"
+															required
+														/>
+													</label>
+													<button class="bd-btn" type="submit">
+														Submit review
+													</button>
+													<p
+														class="account-job__error"
+														data-review-error
+														hidden
+													/>
+												</form>
+											</details>
+										</li>
+									))}
+								</ul>
+							</section>
+						))
+					)}
 
 					<p class="account-delete">
 						<a href="/api/bd-auth/delete-account">Delete my account</a>
@@ -305,26 +320,12 @@ function money(n: number): string {
 		margin-bottom: 1rem;
 		font-size: 1.15rem;
 	}
-	.account-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.6rem;
-	}
 	/* [bd:subscriptions] */
 	.account-error {
 		color: var(--danger);
 		font-size: 0.9rem;
 	}
 	/* [/bd:subscriptions] */
-	.account-row {
-		padding: 0.85rem 1.25rem;
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-	}
 	code {
 		font-family: var(--mono);
 		font-size: 0.85em;
@@ -336,50 +337,47 @@ function money(n: number): string {
 </style>
 
 <script>
-	const form = document.querySelector<HTMLFormElement>("[data-review-form]");
-	const errorBox = form?.querySelector<HTMLDivElement>("[data-review-error]");
+	import { REVIEW_FAILED, REVIEW_THANKS } from "../lib/account-work";
 
-	form?.addEventListener("submit", async (event) => {
-		event.preventDefault();
-		if (!form || !errorBox) return;
-		errorBox.hidden = true;
-		const submitBtn = form.querySelector<HTMLButtonElement>(
+	// Each job has its own form; the session cookie says who is reviewing.
+	for (const form of document.querySelectorAll<HTMLFormElement>(
+		"[data-review-form]",
+	)) {
+		const error = form.querySelector<HTMLElement>("[data-review-error]");
+		const button = form.querySelector<HTMLButtonElement>(
 			"button[type=submit]",
 		);
-		if (submitBtn) {
-			submitBtn.disabled = true;
-			submitBtn.textContent = "Submitting…";
-		}
-		const fd = new FormData(form);
-		try {
-			const res = await fetch("/api/bd/portal/submit-review", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					rating: Number(fd.get("rating")),
-					title: String(fd.get("title") ?? "") || undefined,
-					body: String(fd.get("body") ?? ""),
-				}),
-			});
-			if (!res.ok) throw new Error(await res.text());
-			form.outerHTML = `
-				<div class="bd-card account-card">
-					<span class="bd-badge">Received</span>
-					<h2 class="bd-section__title">Thanks for the review!</h2>
-					<p>It'll appear once it's approved.</p>
-				</div>`;
-		} catch (err) {
-			errorBox.hidden = false;
-			errorBox.textContent =
-				err instanceof Error ? err.message : "Couldn't submit your review.";
-			errorBox.style.cssText =
-				"color: var(--danger); background: var(--danger-bg); padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.9rem;";
-			if (submitBtn) {
-				submitBtn.disabled = false;
-				submitBtn.textContent = "Submit review";
+		form.addEventListener("submit", async (event) => {
+			event.preventDefault();
+			if (!error || !button) return;
+			const fd = new FormData(form);
+			error.hidden = true;
+			button.disabled = true;
+			button.textContent = "Submitting…";
+			try {
+				const res = await fetch("/api/bd/portal/submit-review", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						rating: Number(fd.get("rating")),
+						title: String(fd.get("title") ?? "") || undefined,
+						body: String(fd.get("body") ?? ""),
+						jobId: String(fd.get("jobId") ?? "") || undefined,
+					}),
+				});
+				if (!res.ok) throw new Error("not sent");
+				const thanks = document.createElement("p");
+				thanks.className = "account-job__sent";
+				thanks.textContent = REVIEW_THANKS;
+				form.replaceWith(thanks);
+			} catch {
+				error.hidden = false;
+				error.textContent = REVIEW_FAILED;
+				button.disabled = false;
+				button.textContent = "Submit review";
 			}
-		}
-	});
+		});
+	}
 </script>
 
 <script>

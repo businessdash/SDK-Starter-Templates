@@ -1,24 +1,102 @@
+<!-- The plans, worked out in PlanPage (Bd/Plans.swift). Monthly / Yearly is a
+     pair of links and every buy button posts, so it works without JavaScript. -->
 #extend("base"):
   #export("title"):Plans#endexport
   #export("head"):
     <link rel="stylesheet" href="/bd-pages.css">
     <link rel="stylesheet" href="/bd-shop.css">
+    <link rel="stylesheet" href="/bd-plans.css">
   #endexport
   #export("subnav"):#extend("store-nav")#endexport
   #export("scripts"):<script type="module" src="/shop/shop-elements.js"></script>#endexport
   #export("content"):
+    <div class="plans">
     <h1>Plans</h1>
-    #if(count(plans) > 0):
-      <ul class="grid">
-        #for(plan in plans):
-          <li class="card">
-            <h2>#(plan.name)</h2>
-            <p class="price">#(plan.price)</p>
+    <p class="muted">Pick the one that suits you. You can change or cancel it from your account.</p>
+    #if(paid):<p class="notice" role="status">Thank you. Your plan will show on <a href="/my-account">your account</a> in a moment.</p>#endif
+    #if(cancelled):<p class="notice" role="status">You left before paying, so nothing was charged.</p>#endif
+    #if(error):<p class="notice notice-error" role="alert">#(error)</p>#endif
+
+    #if(!page):
+      <p class="notice notice-error" role="alert">We couldn't load the plans just now. Please try again in a minute.</p>
+    #else:
+      #if(page.isSample):
+        <p class="plans-note">These are sample plans. Publish yours in Business Dash under Store, then Plans, and they appear here.</p>
+      #endif
+
+      #if(count(page.periods) > 0):
+        <nav class="plans-switch" aria-label="How often you pay">
+          #for(period in page.periods):
+            <a href="/subscriptions?billing=#(period.id)"#if(period.selected): aria-current="true"#endif>#(period.label)</a>
+          #endfor
+        </nav>
+      #endif
+
+      <ul class="plans-list">
+        #for(plan in page.plans):
+          <li class="plan-card#if(plan.isFeatured): plan-card--featured#endif">
+            #if(plan.imageUrl):<img src="#(plan.imageUrl)" alt="" loading="lazy">#endif
+            <div class="plan-card__head">
+              <h2>#(plan.name)</h2>
+              #if(plan.isFeatured):<span class="plan-tag plan-tag--featured">Recommended</span>#endif
+            </div>
+            #if(plan.tagline):<p class="muted">#(plan.tagline)</p>#endif
+            #if(plan.price):
+              <p class="plan-card__price"><strong>#(plan.price.amount)</strong>#(plan.price.per)</p>
+              #if(plan.price.promotion):<p>#(plan.price.promotion)</p>#endif
+            #endif
+            #if(plan.perPerson):<p class="muted">#(plan.perPerson)</p>#endif
+            #if(plan.trial):<p>#(plan.trial)</p>#endif
+            #if(plan.description):<p>#(plan.description)</p>#endif
+            #if(count(plan.features) > 0):
+              <ul class="plan-card__features">
+                #for(feature in plan.features):
+                  <li>#(feature.text)#if(feature.comingSoon): <span class="plan-tag">Coming soon</span>#endif</li>
+                #endfor
+              </ul>
+            #endif
+
+            #if(page.isSample):
+              <div class="plan-card__buy">
+                <button type="button" disabled>Sample plan</button>
+                #for(price in plan.otherPrices):<p>#(price.label): #(price.amount)#(price.per)</p>#endfor
+              </div>
+            #elseif(plan.price):
+              <form class="plan-card__buy" method="post" action="/subscriptions/#(plan.id)/checkout">
+                <input type="hidden" name="billing" value="#(page.period)">
+                <button name="priceId" value="#(plan.price.id)">Choose #(plan.name)</button>
+                #for(price in plan.otherPrices):
+                  <div class="plan-card__other">
+                    <p>#(price.label): <strong>#(price.amount)</strong>#(price.per)</p>
+                    #if(price.promotion):<p class="muted">#(price.promotion)</p>#endif
+                    <button class="plan-quiet" name="priceId" value="#(price.id)">Choose #(price.label)<span class="plans-unseen"> for #(plan.name)</span></button>
+                  </div>
+                #endfor
+              </form>
+            #endif
           </li>
         #endfor
       </ul>
-    #else:
-      <p class="muted">No plans published yet.</p>
+
+      #if(count(compare) > 0):
+        <section class="plans-compare">
+          <h2 id="compare-plans">Compare plans</h2>
+          <div class="plans-compare__scroll" role="region" aria-labelledby="compare-plans" tabindex="0">
+            <table>
+              <thead><tr><td></td>#for(plan in page.plans):<th scope="col">#(plan.name)</th>#endfor</tr></thead>
+              <tbody>
+                #for(row in compare):
+                  <tr>
+                    <th scope="row">#(row.text)</th>
+                    #for(cell in row.cells):<td>#if(cell == "yes"):<span aria-hidden="true">✓</span><span class="plans-unseen">Yes</span>#elseif(cell == "soon"):<span class="plan-tag">Coming soon</span>#else:<span aria-hidden="true">–</span><span class="plans-unseen">No</span>#endif</td>#endfor
+                  </tr>
+                #endfor
+              </tbody>
+            </table>
+          </div>
+        </section>
+      #endif
     #endif
+    </div>
   #endexport
 #endextend

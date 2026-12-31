@@ -34,6 +34,8 @@ object BdApp {
                 // APK, where `strings` finds them. BdClient refuses anything but pk_.
                 publishableKey = BuildConfig.BD_PK,
                 siteId = BuildConfig.BD_SITE_ID,
+                // The customer portal answers only the business's own domains.
+                origin = Regex("^https?://[^/]+").find(BuildConfig.BD_SITE_URL)?.value,
             ).also { cached = it }
         }
     }

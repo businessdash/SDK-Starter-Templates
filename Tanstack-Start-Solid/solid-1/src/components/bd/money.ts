@@ -1,18 +1,10 @@
-// [bd-file:store,subscriptions]
+// [bd-file:store]
 /** Format integer cents into a localized currency string. */
 export function formatMoney(cents: number, currency = "usd"): string {
 	return new Intl.NumberFormat(undefined, {
 		style: "currency",
 		currency: currency.toUpperCase(),
 	}).format(cents / 100);
-}
-
-/** Human label for a subscription billing interval. */
-export function intervalLabel(interval: string): string {
-	return (
-		{ day: "day", week: "week", month: "month", year: "year" }[interval] ??
-		interval
-	);
 }
 
 /** Pull a best-effort price (in cents) off a loosely-typed storefront row. */

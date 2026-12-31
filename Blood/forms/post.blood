@@ -1,0 +1,159 @@
+/// A posted HTML form: every value under each name, in order, and any files.
+/// A form posts `multipart/form-data`, because a file needs it, or
+/// `application/x-www-form-urlencoded` from a plain page.
+namespace forms
+
+pub struct Picked { name: str, mime: str, data: Vec<u8> }
+
+pub struct Post { values: std.Map<str, Vec<str>>, files: std.Map<str, Vec<Picked>> }
+
+/// More parts than any real form has. The rest of the post is ignored.
+priv const MOST_PARTS: u64 = 5_000
+
+pub fn no_post() -> Post { Post { values: std.Map.new<str, Vec<str>>(), files: std.Map.new<str, Vec<Picked>>() } }
+
+/// Every value under `name`, empty ones too.
+pub fn Post.all(p: Post, name: str) -> Vec<str> { p.values.get_cloned_str(name) ?? [] }
+
+/// The first value, or "".
+pub fn Post.text(p: Post, name: str) -> str { let all = p.all(name); if all.len() > 0 { all[0].clone() } else { "" } }
+
+/// Every value that says something: the ticked boxes of a group.
+pub fn Post.texts(p: Post, name: str) -> Vec<str> { let out: Vec<str> = []; for v in p.all(name) { if v.len() > 0 { out.push(v.clone()) } }; out }
+
+pub fn Post.has(p: Post, name: str) -> bool { p.values.contains_str(name) }
+
+pub fn Post.picked(p: Post, name: str) -> Vec<Picked> { p.files.get_cloned_str(name) ?? [] }
+
+pub fn Post.add(mut p: Post, name: str, value: str) {
+    let all = p.all(name)
+    all.push(value.clone())
+    p.values.insert(name.clone(), all)
+}
+
+pub fn read_post(content_type: str, body: [u8]) -> Post {
+    let post = no_post()
+    if content_type.lower().starts_with("multipart/") {
+        if parameter(content_type, "boundary") is .Some(b) { multipart(mut post, body, b) }
+        return post
+    }
+    // Fields alone never come to a megabyte, and every pair here costs memory.
+    if body.len > 1_048_576 { return post }
+    let ran: u64 = 0
+    for part in std.text.from_utf8_lossy(body).split("&") {
+        if part.len() == 0 { continue }
+        ran += 1
+        if ran > MOST_PARTS { break }
+        let name = part.clone()
+        let value = ""
+        if (try part.split_once("=")) is .Ok(p) { name = p.before.clone(); value = p.after.clone() }
+        post.add(decoded(name), decoded(value))
+    }
+    post
+}
+
+priv fn decoded(s: str) -> str { let out = ""; std.enc.push_percent_decode_form_lossy(mut out, s); out }
+
+/// `name="…"` from a header's parameters. A quoted value may hold a `;`.
+priv fn parameter(header: str, key: str) -> Option<str> {
+    let i: u64 = 0
+    while i < header.len() && header.byte(i) != ';' { i += 1 }
+    while i < header.len() {
+        i += 1
+        while i < header.len() && header.byte(i) == ' ' { i += 1 }
+        let from = i
+        while i < header.len() && header.byte(i) != '=' && header.byte(i) != ';' { i += 1 }
+        let name = txt.trim((header.get_view(from, i) ?? "").to_owned()).lower()
+        if i >= header.len() || header.byte(i) == ';' { continue }
+        i += 1
+        let value = ""
+        if i < header.len() && header.byte(i) == '"' {
+            i += 1
+            let start = i
+            while i < header.len() && header.byte(i) != '"' {
+                if header.byte(i) == '\\' && i + 1 < header.len() && header.byte(i + 1) == '"' { value.push(header.get_view(start, i) ?? ""); start = i + 1; i += 1 }
+                i += 1
+            }
+            value.push(header.get_view(start, i) ?? "")
+            while i < header.len() && header.byte(i) != ';' { i += 1 }
+        } else {
+            let start = i
+            while i < header.len() && header.byte(i) != ';' { i += 1 }
+            value = txt.trim((header.get_view(start, i) ?? "").to_owned())
+        }
+        if name == key { return .Some(value) }
+    }
+    .None
+}
+
+priv fn multipart(mut post: Post, body: [u8], boundary: str) {
+    if boundary.len() == 0 || boundary.len() > 200 { return }
+    let first = std.bytes.of_str("--$boundary")
+    let mark = std.bytes.of_str("\r\n--$boundary")
+    let gap = std.bytes.of_str("\r\n\r\n")
+    let n = body.len
+    let at = std.bytes.find(body, 0, n, first)
+    if at >= n { return }
+    at += first.len()
+    let ran: u64 = 0
+    // Each turn starts just after a boundary: "--" ends the post.
+    while at + 2 <= n && body[at] == '\r' && ran < MOST_PARTS {
+        ran += 1
+        at += 2
+        let head_end = std.bytes.find(body, at, n, gap)
+        if head_end >= n || head_end - at > 8192 { return }
+        let from = head_end + 4
+        // An empty part's boundary starts at the blank line itself.
+        let end = std.bytes.find(body, head_end + 2, n, mark)
+        if end >= n { return }
+        let head = std.text.from_utf8_lossy(body[at..head_end])
+        let disposition = ""
+        let mime = "application/octet-stream"
+        for line in head.split("\r\n") {
+            let .Ok(p) = try line.split_once(":") else { continue }
+            let name = p.before.lower()
+            if name == "content-disposition" { disposition = txt.trim(p.after) }
+            if name == "content-type" { mime = txt.trim(p.after) }
+        }
+        if parameter(disposition, "name") is .Some(name) {
+            let empty_part = end < from
+            if parameter(disposition, "filename") is .Some(file) {
+                // An empty picker still sends a part, with no name and no bytes.
+                if file.len() > 0 && !empty_part && end > from {
+                    let all = post.picked(name)
+                    all.push(Picked { name: tidy_file_name(file), mime: mime.clone(), data: body[from..end].to_vec() })
+                    post.files.insert(name.clone(), all)
+                }
+            } else { post.add(name, if empty_part { "" } else { std.text.from_utf8_lossy(body[from..end]) }) }
+        }
+        at = end + mark.len()
+    }
+}
+
+/// The last part of a path, without control characters.
+priv fn tidy_file_name(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        let n: u32 = c
+        if n == 47 || n == 92 { out = ""; continue }
+        if n >= 32 && n != 127 { out.push_char(c) }
+    }
+    txt.or(txt.take(out, 255), "file")
+}
+
+test "posts, whole and broken" {
+    let p = read_post("application/x-www-form-urlencoded", std.bytes.of_str("a=1&a=&b=x+y%21&c&%zz=%"))
+    assert p.all("a") == ["1", ""] && p.texts("a") == ["1"] && p.text("b") == "x y!" && p.has("c") && !p.has("d")
+    let body = "--XX\r\nContent-Disposition: form-data; name=\"t\"\r\n\r\nhi\r\nthere\r\n--XX\r\nContent-Disposition: form-data; name=\"e\"\r\n\r\n\r\n--XX\r\nContent-Disposition: form-data; name=\"f\"; filename=\"../a;b.txt\"\r\nContent-Type: text/plain\r\n\r\nDATA\r\n--XX\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\"\r\n\r\n\r\n--XX--\r\n"
+    let bytes = std.bytes.of_str(body)
+    let m = read_post("multipart/form-data; boundary=\"XX\"", bytes)
+    assert m.text("t") == "hi\r\nthere"
+    assert m.has("e") && m.text("e") == ""
+    let files = m.picked("f")
+    assert files.len() == 1
+    assert files[0].name == "a;b.txt" && files[0].mime == "text/plain" && files[0].data.len() == 4
+    // Cut anywhere, it reads what it can and never fails.
+    for i in 0..bytes.len() { let _ = read_post("multipart/form-data; boundary=XX", bytes[0..i]) }
+    assert !read_post("multipart/form-data", bytes).has("t")
+    assert !read_post("multipart/form-data; boundary=", bytes).has("t")
+}

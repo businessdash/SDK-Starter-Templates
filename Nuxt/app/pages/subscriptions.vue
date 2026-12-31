@@ -2,114 +2,118 @@
 <script setup lang="ts">
 import BdHeader from "~/components/bd/BdHeader.vue";
 import BdFooter from "~/components/bd/BdFooter.vue";
+import StoreNav from "~/components/bd/StoreNav.vue"; // [bd-line:store]
+import PlanCard from "~/components/bd/plans/PlanCard.vue";
+import PlanCompare from "~/components/bd/plans/PlanCompare.vue";
 import { computed, ref } from "vue";
-import { formatMoney } from "~/composables/useCart";
-import type { StoreSubscriptionsResult } from "../../server/api/bd/store/subscriptions.get";
+import type { PlansResult } from "../../server/api/bd/store/subscriptions.get";
 
 /**
- * Subscriptions page. Lists the org's recurring-plan offerings from
- * `subscriptions.list()`. "Subscribe" asks
+ * The plans page: every plan with every way to pay for it. `?billing=year`
+ * shows yearly prices, so the switch is two links and works without
+ * JavaScript. Choosing a plan asks
  * `/api/bd/store/subscriptions/:id/checkout` for a Stripe URL, for the
- * signed-in customer; a visitor is offered sign-in first.
+ * signed-in customer; a visitor signs in first and comes back here.
  */
-const SIGN_IN = "/my-account?next=/subscriptions";
-const { data } = await useFetch<StoreSubscriptionsResult>(
-	"/api/bd/store/subscriptions",
-);
 const route = useRoute();
+const billing = computed(() =>
+	route.query.billing === "year" ? "year" : "month",
+);
+const { data } = await useFetch<PlansResult>("/api/bd/store/subscriptions", {
+	query: { billing },
+});
+const page = computed(() => data.value?.page ?? null);
+const canCompare = computed(
+	() => (page.value?.plans.filter((plan) => plan.features.length) ?? []).length > 1,
+);
+const hrefFor = (period: string) =>
+	period === "year" ? "/subscriptions?billing=year" : "/subscriptions";
+const signIn = computed(() =>
+	data.value?.signedIn
+		? null
+		: `/my-account?next=${encodeURIComponent(hrefFor(billing.value))}`,
+);
 const subscribed = computed(() => typeof route.query.session_id === "string");
-const busyId = ref<string | null>(null);
+const busy = ref(false);
 const error = ref<string | null>(null);
 
-async function subscribe(id: string) {
-	busyId.value = id;
+async function choose(planId: string, priceId: string) {
+	busy.value = true;
 	error.value = null;
 	try {
 		const res = await $fetch<
 			{ ok: true; url: string } | { ok: false; error: string; signIn?: string }
-		>(`/api/bd/store/subscriptions/${encodeURIComponent(id)}/checkout`, {
+		>(`/api/bd/store/subscriptions/${encodeURIComponent(planId)}/checkout`, {
 			method: "POST",
+			body: { priceId, period: billing.value },
 			ignoreResponseError: true,
 		});
 		if (res.ok) window.location.href = res.url;
 		else if (res.signIn) window.location.href = res.signIn;
 		else error.value = res.error;
-	} catch (err) {
-		error.value = err instanceof Error ? err.message : "Network error.";
+	} catch {
+		error.value = "We couldn't open the checkout. Please try again in a minute.";
 	} finally {
-		busyId.value = null;
+		busy.value = false;
 	}
 }
 
-function intervalLabel(interval: string): string {
-	return `/ ${interval}`;
-}
-
-useHead({ title: "Subscriptions — Your Business" });
+useHead({ title: "Plans — Your Business" });
 </script>
 
 <template>
 	<div>
 		<BdHeader />
+		<StoreNav /><!-- [bd-line:store] -->
 		<main>
 			<section class="bd-section">
 				<div class="bd-section__lead">
 					<span class="bd-section__eyebrow">Plans</span>
-					<h1 class="bd-section__title">Subscriptions</h1>
+					<h1 class="bd-section__title">Choose your plan</h1>
 					<p class="bd-section__sub">
-						Recurring plans from the BD subscriptions surface.
+						You can see or cancel your plan in your account at any time.
 					</p>
 				</div>
 
-				<div v-if="subscribed" class="bd-empty">
-					Thanks for subscribing. Your plan is in
+				<p v-if="subscribed" class="plans__note" role="status">
+					Thank you. Your plan is in
 					<NuxtLink to="/my-account">your account</NuxtLink>.
-				</div>
-				<div v-if="data?.suspended" class="bd-empty">
-					Subscriptions are temporarily unavailable. Please check back soon.
-				</div>
-				<div v-else-if="!data || data.items.length === 0" class="bd-empty">
-					No subscription plans yet. Add some in BD at Dashboard → Products →
-					Subscriptions.
-				</div>
-				<div v-else class="bd-grid-3">
-					<article
-						v-for="plan in data.items"
-						:key="plan.id"
-						class="bd-card plan-card"
-					>
-						<img
-							v-if="plan.imageUrl"
-							:alt="plan.name"
-							class="plan-card__img"
-							:src="plan.imageUrl"
-						/>
-						<h3>{{ plan.name }}</h3>
-						<p v-if="plan.description">{{ plan.description }}</p>
-						<div class="plan-card__price">
-							{{ formatMoney(plan.amountCents) }}
-							<span>{{ intervalLabel(plan.interval) }}</span>
-						</div>
-						<button
-							v-if="data.signedIn"
-							class="bd-btn"
-							type="button"
-							:disabled="busyId === plan.id"
-							@click="subscribe(plan.id)"
-						>
-							{{ busyId === plan.id ? "Working…" : "Subscribe" }}
-						</button>
-						<a v-else class="bd-btn" :href="SIGN_IN">Sign in to subscribe</a>
-					</article>
-				</div>
-
-				<div v-if="error" class="plan-error">{{ error }}</div>
-
-				<!-- [bd:store] -->
-				<p class="store-links">
-					<NuxtLink to="/store">← Back to store</NuxtLink>
 				</p>
-				<!-- [/bd:store] -->
+
+				<div v-if="!page" class="bd-empty">
+					We couldn't load our plans just now. Please try again in a few minutes.
+				</div>
+				<template v-else>
+					<p v-if="page.isSample" class="plans__note plans__note--sample">
+						These are sample plans. Publish yours in Business Dash under Store, then
+						Plans, and they appear here.
+					</p>
+					<nav v-if="page.periods.length" aria-label="How often to pay" class="plans__switch">
+						<NuxtLink
+							v-for="period in page.periods"
+							:key="period.id"
+							:aria-current="period.selected ? 'true' : undefined"
+							class="plans__period"
+							:class="{ 'plans__period--on': period.selected }"
+							:to="hrefFor(period.id)"
+						>
+							{{ period.label }}
+						</NuxtLink>
+					</nav>
+					<p v-if="error" class="plans__error" role="alert">{{ error }}</p>
+					<div class="plans">
+						<PlanCard
+							v-for="plan in page.plans"
+							:key="plan.id"
+							:busy="busy"
+							:is-sample="page.isSample"
+							:plan="plan"
+							:sign-in="signIn"
+							@choose="(priceId) => choose(plan.id, priceId)"
+						/>
+					</div>
+					<PlanCompare v-if="canCompare" :page="page" />
+				</template>
 			</section>
 		</main>
 		<BdFooter />

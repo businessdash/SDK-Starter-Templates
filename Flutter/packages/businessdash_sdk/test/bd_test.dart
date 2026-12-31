@@ -193,6 +193,7 @@ void main() {
 
       final request = stub.requests.single;
       expect(request.headers['Authorization'], 'Bearer pk_test');
+      expect(request.headers['X-BD-Client'], 'dart/1');
       expect(request.url.path, contains('/sites/site-123/marketing/bundle'));
     });
 
@@ -211,6 +212,8 @@ void main() {
     test('cents divides by 100; amount does not', () {
       expect(Money.cents(1999), r'$19.99');
       expect(Money.amount(19.99), r'$19.99');
+      expect(Money.cents(123456780), r'$1,234,567.80');
+      expect(Money.amount(999), r'$999.00');
       expect(Money.cents(null), '');
       expect(Money.amount(null), '');
     });
@@ -223,24 +226,27 @@ void main() {
   group('marketing bundle access', () {
     final bundle = <String, dynamic>{
       'sections': {
-        'hero': {'headline': 'Real headline', 'subhead': ''},
+        'hero': {
+          'ok': true,
+          'data': {'headline': 'Real headline', 'subheadline': ''},
+        },
         'about': <String, dynamic>{},
       },
     };
 
     test('a key path reads through nested objects', () {
-      expect(bundle.string(['sections', 'hero', 'headline']), 'Real headline');
+      expect(bundle.string(['sections', 'hero', 'data', 'headline']), 'Real headline');
     });
 
     // An author who cleared a field wants the local default back, not a blank
     // heading — so an empty string reads as missing.
     test('an empty string is treated as missing', () {
-      expect(bundle.string(['sections', 'hero', 'subhead']), isNull);
+      expect(bundle.string(['sections', 'hero', 'data', 'subheadline']), isNull);
     });
 
     test('a missing key path is null, not a crash', () {
-      expect(bundle.string(['sections', 'nope', 'headline']), isNull);
-      expect(bundle.string(['sections', 'about', 'title']), isNull);
+      expect(bundle.string(['sections', 'nope', 'data', 'headline']), isNull);
+      expect(bundle.string(['sections', 'about', 'data', 'heading']), isNull);
     });
   });
 
@@ -335,6 +341,59 @@ void main() {
       expect(request.method, 'POST');
       expect(request.url.path, endsWith('/auth/customer/delete-account'));
       expect(request.headers['x-bd-session'], 'tok');
+    });
+  });
+
+  group('monthly gifts', () {
+    final gift = {
+      'id': 'g1',
+      'status': 'paused',
+      'amountCents': 2500,
+      'coveredFeeCents': 106,
+      'totalAmountCents': 2606,
+      'currency': 'usd',
+      'nextGiftAt': null,
+      'pause': {'since': '2026-11-24T08:00:00.000Z', 'resumesOn': null},
+      'startedAt': '2026-01-15T10:00:00.000Z',
+      'endedAt': null,
+    };
+
+    test('lists gifts with the manage-link token', () async {
+      final stub = makeClient(jsonEncode({'gifts': [gift]}));
+      final gifts =
+          await stub.client.recurringGifts(const DonorAuth.manageToken('tok.sig'));
+      expect(gifts.single.status, 'paused');
+      expect(gifts.single.pause?.resumesOn, isNull);
+      final request = stub.requests.single;
+      expect(request.url.path, endsWith('/donations/recurring'));
+      expect(request.headers['x-bd-donor-token'], 'tok.sig');
+      expect(request.headers.containsKey('x-bd-session'), isFalse);
+    });
+
+    test('pausing until resumed sends months: null, not nothing', () async {
+      final stub = makeClient(jsonEncode(gift));
+      await stub.client.pauseRecurringGift(const DonorAuth.session('sess'), 'g1',
+          months: null);
+      final request = stub.requests.single;
+      expect(request.url.path, endsWith('/donations/recurring/g1/pause'));
+      expect(jsonDecode(request.body), {'months': null});
+      expect(request.headers['x-bd-session'], 'sess');
+    });
+
+    test('amount, resume and end reach their routes', () async {
+      final stub = makeClient(jsonEncode(gift));
+      const donor = DonorAuth.manageToken('t');
+      await stub.client
+          .changeRecurringGiftAmount(donor, 'g1', amountCents: 5000, coverFees: true);
+      await stub.client.resumeRecurringGift(donor, 'g1');
+      await stub.client.endRecurringGift(donor, 'g1');
+      expect(stub.requests.map((r) => r.url.pathSegments.last),
+          ['amount', 'resume', 'end']);
+      expect(jsonDecode(stub.requests.first.body),
+          {'amountCents': 5000, 'coverFees': true});
+      expect(
+          () => stub.client.pauseRecurringGift(donor, 'g1', months: 4),
+          throwsArgumentError);
     });
   });
 }

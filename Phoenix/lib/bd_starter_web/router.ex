@@ -10,6 +10,12 @@ defmodule BdStarterWeb.Router do
     plug :put_secure_browser_headers
   end
 
+  # Pages for paying customers. This lets in any plan; to name one, give its key
+  # or id: plug BdStarterWeb.Plugs.Paywall, "pro"
+  pipeline :members do
+    plug BdStarterWeb.Plugs.Paywall
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -69,6 +75,8 @@ defmodule BdStarterWeb.Router do
     post "/todos", TodosController, :create
 
     # ── Auth + customer portal ─────────────────────────────────────────────
+    # The business's logos as JSON, for the SDK's <bd-logo>. Pages here use <.bd_logo>.
+    get "/api/bd-auth/branding", BdAccessController, :branding
     get "/api/bd-auth/:action", BdAuthController, :handle
     post "/api/bd-auth/:action", BdAuthController, :handle
 
@@ -76,6 +84,7 @@ defmodule BdStarterWeb.Router do
     # The sign-in screen (SignInLive) hands a finished sign-in here to set the cookie.
     post "/my-account/session", PortalController, :sign_in_handoff
     post "/my-account/review", PortalController, :submit_review
+    post "/my-account/plan", PortalController, :change_plan
 
     post "/subscribe", PageController, :subscribe
 
@@ -98,6 +107,12 @@ defmodule BdStarterWeb.Router do
     live "/chat", ChatLive, :index
   end
 
+  scope "/", BdStarterWeb do
+    pipe_through [:browser, :members]
+
+    get "/members", PageController, :members
+  end
+
   # Customer sign-in as JSON, for apps and pages that bring their own screen,
   # and the "Continue with Google / Apple / GitHub / Discord" links the screen
   # on /my-account uses. JSON-only POSTs and no session yet, so not through
@@ -105,6 +120,13 @@ defmodule BdStarterWeb.Router do
   scope "/api/bd-auth/customer", BdStarterWeb do
     get "/*path", BdCustomerAuthController, :handle
     post "/*path", BdCustomerAuthController, :handle
+  end
+
+  # Beta sign-up as JSON, for the SDK's createBetaSignup. JSON-only POSTs, as
+  # above. Pages here use BdStarter.Bd.Access.
+  scope "/api/bd-auth/access", BdStarterWeb do
+    get "/:program", BdAccessController, :show
+    post "/:program", BdAccessController, :apply
   end
 
   scope "/", BdStarterWeb do
@@ -128,5 +150,12 @@ defmodule BdStarterWeb.Router do
     get "/sitemap.xml", SeoController, :sitemap
     get "/robots.txt", SeoController, :robots
     get "/llms.txt", SeoController, :llms_txt
+  end
+
+  # Anything else. Keep this last: it matches every address.
+  scope "/", BdStarterWeb do
+    pipe_through :browser
+
+    get "/*path", PageController, :not_found
   end
 end

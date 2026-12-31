@@ -156,4 +156,32 @@ final class CustomerAuth
     {
         return $this->api->send('POST', 'auth/customer/delete-account', headers: ['authSession']);
     }
+
+    /**
+     * The signed-in person's alerts: rows added to collections the business
+     * chose to tell them about (a collection's alerts, "In your app"), newest
+     * first.
+     *
+     * `GET auth/customer/alerts`
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<mixed>
+     */
+    public function alerts(array $query = []): array
+    {
+        return $this->api->send('GET', 'auth/customer/alerts', query: $query, headers: ['authSession']);
+    }
+
+    /**
+     * Marks the person's alerts read: these `ids`, or `all`.
+     *
+     * `POST auth/customer/alerts/read`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function markAlertsRead(array $body = []): array
+    {
+        return $this->api->send('POST', 'auth/customer/alerts/read', body: $body, headers: ['authSession']);
+    }
 }

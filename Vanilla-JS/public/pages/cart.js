@@ -58,7 +58,7 @@ function paint(root, snap) {
 		}),
 		cartSummary(snap, currency),
 		...cartActions({
-			onCheckout: async () => (await bd.checkout.start({ origin: location.origin })).url,
+			onCheckout: async () => (await bd.checkout.start({})).url,
 			onClear: async () => repaint(await bd.cart.clear()),
 		}),
 	);

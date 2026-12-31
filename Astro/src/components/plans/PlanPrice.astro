@@ -1,0 +1,35 @@
+---
+// [bd-file:subscriptions]
+/** One price of a plan, and its button. Sample plans can't be bought. */
+import type { PlanPage, PlanPriceView, PlanView } from "@businessdash/sdk/plans";
+
+interface Props {
+	page: PlanPage;
+	plan: PlanView;
+	price: PlanPriceView;
+	/** "Choose Pro", or "Choose Lifetime" for another way to pay for it. */
+	label: string;
+}
+
+const { page, plan, price, label } = Astro.props;
+---
+
+<p class="bd-plan__price"><strong>{price.amount}</strong>{price.per}</p>
+{price.promotion ? <p class="bd-plan__promotion">{price.promotion}</p> : null}
+<slot />
+{
+	page.isSample ? (
+		<button class="bd-btn" disabled type="button">
+			Sample plan
+		</button>
+	) : (
+		<form method="post" action="/api/bd/subscriptions/checkout">
+			<input type="hidden" name="planId" value={plan.id} />
+			<input type="hidden" name="priceId" value={price.id} />
+			<input type="hidden" name="billing" value={page.period} />
+			<button class="bd-btn" type="submit">
+				{label}
+			</button>
+		</form>
+	)
+}

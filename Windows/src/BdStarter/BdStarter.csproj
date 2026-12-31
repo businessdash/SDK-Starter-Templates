@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>BdStarter</RootNamespace>
+    <ApplicationIcon>Assets/app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF's Windows 11 theme is marked experimental. App.xaml turns it on. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BusinessDash.Wpf/BusinessDash.Wpf.csproj" />
+    <ProjectReference Include="../BdStarter.Core/BdStarter.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Your settings, built into the program once you've made the file. -->
+    <EmbeddedResource Include="../../bd.env" Condition="Exists('../../bd.env')" LogicalName="bd.env" />
+    <!-- The samples the Form and Quiz sections show until you set your own. -->
+    <EmbeddedResource Include="Assets/bd-demo-form.json" LogicalName="bd-demo-form.json" />
+    <EmbeddedResource Include="Assets/bd-demo-quiz.json" LogicalName="bd-demo-quiz.json" />
+    <!-- Placeholders: put your own icon and logo in their place. -->
+    <Resource Include="Assets/app.ico" />
+    <SplashScreen Include="Assets/splash.png" />
+  </ItemGroup>
+</Project>

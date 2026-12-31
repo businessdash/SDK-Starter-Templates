@@ -2,6 +2,7 @@ import 'package:businessdash_sdk/businessdash_sdk.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'layout.dart';
 import 'post_page.dart';
 import 'shop_parts.dart';
 
@@ -241,7 +242,12 @@ class PostCta extends StatelessWidget {
     if (link == null) return const SizedBox.shrink();
     return InfoBox(children: [
       if (post.ctaDescription?.isNotEmpty ?? false) Text(post.ctaDescription!),
-      FilledButton(onPressed: () => onOpen(link), child: Text(post.ctaLabel!)),
+      FilledButton(
+        style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10)),
+        onPressed: () => onOpen(link),
+        child: Text(post.ctaLabel!, textAlign: TextAlign.center),
+      ),
     ]);
   }
 }
@@ -282,8 +288,9 @@ class LikeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
+    return Wrap(
       spacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (signedIn)
           OutlinedButton.icon(
@@ -372,7 +379,7 @@ class PostComments extends StatelessWidget {
             child: Text(note,
                 style: TextStyle(
                     color: noteOk
-                        ? Colors.green.shade700
+                        ? okColor(context)
                         : theme.colorScheme.error)),
           ),
         for (final comment in comments) CommentTile(comment: comment),

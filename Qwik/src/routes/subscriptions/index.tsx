@@ -2,86 +2,63 @@
 import { $, component$, useSignal } from "@builder.io/qwik";
 import {
 	type DocumentHead,
+	Link,
 	routeLoader$,
 	server$,
 } from "@builder.io/qwik-city";
 
-import {
-	BdPaymentLapsedError,
-	BdServiceSuspendedError,
-} from "@businessdash/sdk";
-import type { SubscriptionOffering } from "@businessdash/sdk/contracts";
-
+import { PlanCard } from "../../components/bd/plans/PlanCard";
+import { PlanCompare } from "../../components/bd/plans/PlanCompare";
 import { Footer } from "../../components/bd/Footer";
 import { SiteHeader } from "../../components/bd/SiteHeader";
 import { StoreNav } from "../../components/bd/StoreNav";
-import { getBd } from "../../lib/bd";
-import { formatMoney } from "../../lib/bd-store";
+import {
+	getCustomerSession,
+	planCheckoutProblem,
+	startPlanCheckout,
+} from "../../lib/bd-portal";
+import { loadPlans } from "../../lib/bd-store";
 // [bd:store]
 import { getCartSnapshot } from "../../lib/bd-store";
 // [/bd:store]
-import { getCustomerSession, startPlanCheckout } from "../../lib/bd-portal";
 
-const SIGN_IN = "/my-account?next=/subscriptions";
+/** This page, on the way to pay the customer was looking at. */
+const hrefFor = (period: string | null | undefined) =>
+	period === "year" ? "/subscriptions?billing=year" : "/subscriptions";
 
-/** Subscription offerings list. Each plan starts its own Stripe checkout. */
-export const useSubscriptions = routeLoader$(async ({ cookie }) => {
-	const bd = getBd();
-	if (!bd) {
-		return {
-			configured: false,
-			suspended: false,
-			items: [],
-			signedIn: false,
-		} as const;
-	}
-	try {
-		const [res, session] = await Promise.all([
-			bd.subscriptions.list(),
-			getCustomerSession(cookie),
-		]);
-		return {
-			configured: true,
-			suspended: false,
-			items: res.items,
-			signedIn: !!session,
-		} as const;
-	} catch (err) {
-		if (
-			err instanceof BdServiceSuspendedError ||
-			err instanceof BdPaymentLapsedError
-		) {
-			return {
-				configured: true,
-				suspended: true,
-				items: [],
-				signedIn: false,
-			} as const;
-		}
-		return {
-			configured: true,
-			suspended: false,
-			items: [],
-			signedIn: false,
-		} as const;
-	}
+/**
+ * The plans. `?billing=year` shows yearly prices, so the switch is two links
+ * and works without JavaScript.
+ */
+export const usePlans = routeLoader$(async ({ cookie, url }) => {
+	const [page, session] = await Promise.all([
+		loadPlans(url.searchParams.get("billing")),
+		getCustomerSession(cookie),
+	]);
+	return { page, signedIn: session !== null };
 });
 
-const startSubscriptionRpc = server$(async function (this, id: string) {
-	if (!getBd()) return { ok: false as const, error: "Plans aren't connected." };
+/**
+ * Hand the signed-in customer to Stripe-hosted checkout for one of the plan's
+ * prices; anyone else signs in first and comes back here. BD checks the plan
+ * and the price; no amount is taken from the browser.
+ */
+const checkout = server$(async function (
+	planId: string,
+	priceId: string,
+	period: string | null,
+) {
+	const plans = hrefFor(period);
 	try {
-		// A plan is the signed-in customer's own; anyone else signs in first.
-		const res = await startPlanCheckout(this.cookie, id, {
+		const res = await startPlanCheckout(this.cookie, planId, {
+			priceId,
 			successUrl: `${this.url.origin}/store/order?session_id={CHECKOUT_SESSION_ID}`,
-			cancelUrl: `${this.url.origin}/subscriptions`,
+			cancelUrl: `${this.url.origin}${plans}`,
 		});
-		if (!res) return { ok: true as const, url: SIGN_IN };
-		return { ok: true as const, url: res.url };
+		const signIn = `/my-account?next=${encodeURIComponent(plans)}`;
+		return { ok: true as const, url: res?.url ?? signIn };
 	} catch (err) {
-		return {
-			ok: false as const,
-			error: err instanceof Error ? err.message : "Couldn't start checkout.",
-		};
+		return { ok: false as const, error: planCheckoutProblem(err) };
 	}
 });
 
@@ -93,100 +70,106 @@ export const useCartCount = routeLoader$(
 // [/bd:store]
 
 export default component$(() => {
-	const data = useSubscriptions();
+	const data = usePlans();
 	// [bd:store]
 	const cartCount = useCartCount();
 	// [/bd:store]
-	const busy = useSignal<string | null>(null);
+	const busy = useSignal(false);
 	const error = useSignal<string | null>(null);
 
-	const subscribe = $(async (id: string) => {
-		busy.value = id;
+	const page = data.value.page;
+	const signIn = data.value.signedIn
+		? null
+		: `/my-account?next=${encodeURIComponent(hrefFor(page?.period))}`;
+
+	const choose = $(async (planId: string, priceId: string) => {
+		busy.value = true;
 		error.value = null;
-		const res = await startSubscriptionRpc(id);
-		busy.value = null;
+		const res = await checkout(
+			planId,
+			priceId,
+			data.value.page?.period ?? null,
+		).catch(() => ({
+			ok: false as const,
+			error: "We couldn't open the checkout. Please try again in a minute.",
+		}));
+		busy.value = false;
 		if (res.ok) window.location.href = res.url;
 		else error.value = res.error;
 	});
 
-	const items = data.value.items as SubscriptionOffering[];
-
 	return (
 		<>
 			<SiteHeader signedIn={data.value.signedIn} />
-			{/* [bd:store] */}
-			<StoreNav cartCount={cartCount.value} />
-			{/* [/bd:store] */}
-			{/* [bd:!store] */}
-			<StoreNav />
-			{/* [/bd:!store] */}
+			<StoreNav
+				// [bd:store]
+				cartCount={cartCount.value}
+				// [/bd:store]
+			/>
 			<main>
 				<section class="bd-section">
 					<div class="bd-section__lead">
-						<span class="bd-section__eyebrow">Memberships</span>
-						<h2 class="bd-section__title">Plans</h2>
+						<span class="bd-section__eyebrow">Plans</span>
+						<h1 class="bd-section__title">Choose your plan</h1>
 						<p class="bd-section__sub">
-							Recurring offerings from the BD subscriptions surface. Each
-							subscribe button opens Stripe-hosted checkout.
+							You can see or cancel your plan in your account at any time.
 						</p>
 					</div>
 
-					{data.value.suspended ? (
+					{!page ? (
 						<div class="bd-empty">
-							Plans are temporarily unavailable. Please check back soon.
-						</div>
-					) : items.length === 0 ? (
-						<div class="bd-empty">
-							No subscription plans yet. Add some in BD at Dashboard → Products
-							→ Subscriptions.
+							We couldn't load our plans just now. Please try again in a few
+							minutes.
 						</div>
 					) : (
-						<div class="bd-grid-3">
-							{items.map((plan) => (
-								<div class="bd-card service-card" key={plan.id}>
-									{plan.imageUrl ? (
-										<img
-											width={1200}
-											height={900}
-											alt={plan.name}
-											src={plan.imageUrl}
-											style="border-radius: 0.75rem; aspect-ratio: 4/3; object-fit: cover;"
-										/>
-									) : null}
-									<h3>{plan.name}</h3>
-									{plan.description ? <p>{plan.description}</p> : null}
-									<div class="service-card__price">
-										{formatMoney(plan.amountCents, "usd")} / {plan.interval}
-									</div>
-									{data.value.signedIn ? (
-										<button
-											class="bd-btn"
-											disabled={busy.value === plan.id}
-											onClick$={() => subscribe(plan.id)}
-											style="align-self: flex-start; margin-top: 0.5rem;"
-											type="button"
+						<>
+							{page.isSample ? (
+								<p class="plans__note plans__note--sample">
+									These are sample plans. Publish yours in Business Dash under
+									Store, then Plans, and they appear here.
+								</p>
+							) : null}
+							{page.periods.length ? (
+								<nav aria-label="How often to pay" class="plans__switch">
+									{page.periods.map((period) => (
+										<Link
+											aria-current={period.selected ? "true" : undefined}
+											class={
+												period.selected
+													? "plans__period plans__period--on"
+													: "plans__period"
+											}
+											href={hrefFor(period.id)}
+											key={period.id}
+											scroll={false}
 										>
-											{busy.value === plan.id ? "Working…" : "Subscribe"}
-										</button>
-									) : (
-										<a
-											class="bd-btn"
-											href={SIGN_IN}
-											style="align-self: flex-start; margin-top: 0.5rem;"
-										>
-											Sign in to subscribe
-										</a>
-									)}
-								</div>
-							))}
-						</div>
+											{period.label}
+										</Link>
+									))}
+								</nav>
+							) : null}
+							{error.value ? (
+								<p class="plans__error" role="alert">
+									{error.value}
+								</p>
+							) : null}
+							<div class="plans">
+								{page.plans.map((plan) => (
+									<PlanCard
+										busy={busy.value}
+										isSample={page.isSample}
+										key={plan.id}
+										onChoose$={(priceId) => choose(plan.id, priceId)}
+										plan={plan}
+										signIn={signIn}
+									/>
+								))}
+							</div>
+							{page.plans.filter((plan) => plan.features.length).length > 1 ? (
+								<PlanCompare plans={page.plans} rows={page.comparison} />
+							) : null}
+						</>
 					)}
-
-					{error.value ? (
-						<div style="color: var(--danger); background: var(--danger-bg); padding: 0.75rem 1rem; border-radius: 0.5rem; margin-top: 1.5rem;">
-							{error.value}
-						</div>
-					) : null}
 				</section>
 			</main>
 			<Footer />
@@ -199,7 +182,7 @@ export const head: DocumentHead = {
 	meta: [
 		{
 			name: "description",
-			content: "Recurring subscription plans via Stripe.",
+			content: "Our plans, what each one includes and what it costs.",
 		},
 	],
 };

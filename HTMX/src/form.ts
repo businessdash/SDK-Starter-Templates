@@ -295,6 +295,7 @@ type View = {
 	/** Form-level messages (a failed submit, a file to pick again). */
 	notices: string[];
 	submitLabel: string;
+	source: string;
 	action: string;
 };
 
@@ -302,6 +303,8 @@ export type FormOptions = {
 	/** Where the form posts. Default `/forms/<slug>`. */
 	action?: string;
 	submitLabel?: string;
+	/** Where the form is, kept with the submission: `blog:my-post`. */
+	source?: string;
 };
 
 /** A form as it first appears. */
@@ -314,7 +317,9 @@ export async function handleFormPost(slug: string, req: Request, options: FormOp
 	const form = await req.formData();
 	const label = form.get("_label");
 	const submitLabel = options.submitLabel ?? (typeof label === "string" && label ? label.slice(0, 60) : undefined);
-	return run(slug, form, { ...options, ...(submitLabel ? { submitLabel } : {}) });
+	const from = form.get("_source");
+	const source = options.source ?? (typeof from === "string" && from ? from.slice(0, 200) : undefined);
+	return run(slug, form, { ...options, ...(submitLabel ? { submitLabel } : {}), ...(source ? { source } : {}) });
 }
 
 async function run(slug: string, form: Posted | null, options: FormOptions): Promise<Raw> {
@@ -326,7 +331,12 @@ async function run(slug: string, form: Posted | null, options: FormOptions): Pro
 			err instanceof Error ? err.message : "Could not load this form."
 		}</div></div>`;
 	}
-	const controller = createFormController({ slug, schema, client: clientFor(slug) });
+	const controller = createFormController({
+		slug,
+		schema,
+		client: clientFor(slug),
+		...(options.source ? { submitOptions: { source: options.source } } : {}),
+	});
 	await controller.load();
 
 	const notices: string[] = [];
@@ -389,6 +399,7 @@ async function run(slug: string, form: Posted | null, options: FormOptions): Pro
 		errors,
 		notices,
 		submitLabel: options.submitLabel ?? "Submit",
+		source: options.source ?? "",
 		action: options.action ?? `/forms/${encodeURIComponent(slug)}`,
 	});
 }
@@ -484,6 +495,7 @@ function renderView(view: View): Raw {
 		<input type="hidden" name="_step" value="${s.step}" />
 		<input type="hidden" name="_errors" value="${errorIds.join(",")}" />
 		<input type="hidden" name="_label" value="${view.submitLabel}" />
+		<input type="hidden" name="_source" value="${view.source}" />
 		<div class="bd-form__live" hx-post="${view.action}" hx-trigger="change" hx-target="closest form" hx-sync="closest form:replace">
 		${s.orgIcon ? html`<img class="bd-form__org-icon" src="${s.orgIcon}" alt="" />` : ""}
 		${

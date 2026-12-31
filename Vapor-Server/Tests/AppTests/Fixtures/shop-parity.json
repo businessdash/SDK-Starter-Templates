@@ -606,7 +606,7 @@
             {
               "chosen": {},
               "price": {
-                "amount": 118,
+                "amount": 238,
                 "from": true,
                 "stock": null,
                 "ready": false
@@ -615,7 +615,7 @@
                 "id": "p-trainer",
                 "name": "Everyday Trainer 3",
                 "image": "https://img.example/a.webp",
-                "priceCents": 11800
+                "priceCents": 23800
               }
             },
             {
@@ -642,7 +642,7 @@
                 "t-width": "o-wide"
               },
               "price": {
-                "amount": 125,
+                "amount": 245,
                 "from": false,
                 "stock": 2,
                 "ready": true
@@ -651,7 +651,7 @@
                 "id": "p-trainer",
                 "name": "Everyday Trainer 3",
                 "image": "https://img.example/a.webp",
-                "priceCents": 12500
+                "priceCents": 24500
               }
             },
             {
@@ -677,7 +677,7 @@
                 "t-size": "o-43"
               },
               "price": {
-                "amount": 118,
+                "amount": 238,
                 "from": true,
                 "stock": null,
                 "ready": false
@@ -686,7 +686,7 @@
                 "id": "p-trainer",
                 "name": "Everyday Trainer 3",
                 "image": "https://img.example/a.webp",
-                "priceCents": 11800
+                "priceCents": 23800
               }
             },
             {
@@ -694,7 +694,7 @@
                 "t-size": "missing"
               },
               "price": {
-                "amount": 118,
+                "amount": 238,
                 "from": true,
                 "stock": null,
                 "ready": false
@@ -703,7 +703,7 @@
                 "id": "p-trainer",
                 "name": "Everyday Trainer 3",
                 "image": "https://img.example/a.webp",
-                "priceCents": 11800
+                "priceCents": 23800
               }
             }
           ]
@@ -1125,7 +1125,7 @@
             {
               "chosen": {},
               "price": {
-                "amount": 29.99,
+                "amount": 59.989999999999995,
                 "from": true,
                 "stock": null,
                 "ready": false
@@ -1134,7 +1134,7 @@
                 "id": "p-tee",
                 "name": "Run Tee",
                 "image": "https://img.example/tee-1.webp",
-                "priceCents": 2999
+                "priceCents": 5999
               }
             },
             {
@@ -1142,7 +1142,7 @@
                 "t-tsize": "o-s"
               },
               "price": {
-                "amount": 29.99,
+                "amount": 59.989999999999995,
                 "from": false,
                 "stock": 1,
                 "ready": true
@@ -1151,7 +1151,7 @@
                 "id": "p-tee",
                 "name": "Run Tee",
                 "image": "https://img.example/tee-1.webp",
-                "priceCents": 2999
+                "priceCents": 5999
               }
             },
             {
@@ -1159,7 +1159,7 @@
                 "t-tsize": "o-s"
               },
               "price": {
-                "amount": 29.99,
+                "amount": 59.989999999999995,
                 "from": false,
                 "stock": 1,
                 "ready": true
@@ -1168,7 +1168,7 @@
                 "id": "p-tee",
                 "name": "Run Tee",
                 "image": "https://img.example/tee-1.webp",
-                "priceCents": 2999
+                "priceCents": 5999
               }
             },
             {
@@ -1176,7 +1176,7 @@
                 "t-tsize": "o-odd"
               },
               "price": {
-                "amount": 31,
+                "amount": 61,
                 "from": false,
                 "stock": null,
                 "ready": true
@@ -1185,7 +1185,7 @@
                 "id": "p-tee",
                 "name": "Run Tee",
                 "image": "https://img.example/tee-1.webp",
-                "priceCents": 3100
+                "priceCents": 6100
               }
             },
             {
@@ -1193,7 +1193,7 @@
                 "t-tsize": "o-s"
               },
               "price": {
-                "amount": 29.99,
+                "amount": 59.989999999999995,
                 "from": false,
                 "stock": 1,
                 "ready": true
@@ -1202,7 +1202,7 @@
                 "id": "p-tee",
                 "name": "Run Tee",
                 "image": "https://img.example/tee-1.webp",
-                "priceCents": 2999
+                "priceCents": 5999
               }
             },
             {
@@ -1210,7 +1210,7 @@
                 "t-tsize": "missing"
               },
               "price": {
-                "amount": 29.99,
+                "amount": 59.989999999999995,
                 "from": true,
                 "stock": null,
                 "ready": false
@@ -1219,7 +1219,7 @@
                 "id": "p-tee",
                 "name": "Run Tee",
                 "image": "https://img.example/tee-1.webp",
-                "priceCents": 2999
+                "priceCents": 5999
               }
             }
           ]
@@ -2681,6 +2681,408 @@
               "summary": {
                 "id": "p-none",
                 "name": "None",
+                "image": null,
+                "priceCents": 1250
+              }
+            }
+          ]
+        }
+      ],
+      "unknownVariant": {
+        "gallery": [],
+        "price": {
+          "amount": null,
+          "from": false,
+          "stock": 0,
+          "ready": false
+        }
+      }
+    },
+    {
+      "input": {
+        "id": "p-board",
+        "name": "Serving Board",
+        "variants": [
+          {
+            "id": "v-large",
+            "name": "Large",
+            "price": 80,
+            "stock": 5
+          },
+          {
+            "id": "v-unpriced",
+            "name": "Custom",
+            "price": null,
+            "stock": 5
+          }
+        ],
+        "crossVariantTitles": [
+          {
+            "id": "t-wood",
+            "title": "Wood",
+            "variantId": null
+          },
+          {
+            "id": "t-mark",
+            "title": "Engraving",
+            "variantId": null
+          }
+        ],
+        "crossVariants": [
+          {
+            "id": "o-walnut",
+            "crossVariantTitleId": "t-wood",
+            "value": "Walnut",
+            "price": 20,
+            "pricingBehavior": "price"
+          },
+          {
+            "id": "o-oak",
+            "crossVariantTitleId": "t-wood",
+            "value": "Oak",
+            "price": 12.5
+          },
+          {
+            "id": "o-initials",
+            "crossVariantTitleId": "t-mark",
+            "value": "Initials",
+            "price": 15,
+            "pricingBehavior": "note"
+          }
+        ]
+      },
+      "view": {
+        "id": "p-board",
+        "name": "Serving Board",
+        "description": "",
+        "categoryId": null,
+        "categoryName": null,
+        "images": [],
+        "variants": [
+          {
+            "id": "v-large",
+            "name": "Large",
+            "price": 80,
+            "stock": 5,
+            "available": true
+          },
+          {
+            "id": "v-unpriced",
+            "name": "Custom",
+            "price": null,
+            "stock": 5,
+            "available": true
+          }
+        ],
+        "variantImages": [],
+        "optionTitles": [
+          {
+            "id": "t-wood",
+            "title": "Wood",
+            "variantId": null
+          },
+          {
+            "id": "t-mark",
+            "title": "Engraving",
+            "variantId": null
+          }
+        ],
+        "optionValues": [
+          {
+            "id": "o-walnut",
+            "titleId": "t-wood",
+            "value": "Walnut",
+            "price": 20,
+            "stock": null,
+            "available": true
+          },
+          {
+            "id": "o-oak",
+            "titleId": "t-wood",
+            "value": "Oak",
+            "price": 12.5,
+            "stock": null,
+            "available": true
+          },
+          {
+            "id": "o-initials",
+            "titleId": "t-mark",
+            "value": "Initials",
+            "price": 0,
+            "stock": null,
+            "available": true
+          }
+        ],
+        "features": [],
+        "specs": [],
+        "priceRelease": null
+      },
+      "defaultVariant": "v-large",
+      "allOptionGroups": [
+        {
+          "id": "t-wood",
+          "title": "Wood",
+          "values": [
+            {
+              "id": "o-walnut",
+              "titleId": "t-wood",
+              "value": "Walnut",
+              "price": 20,
+              "stock": null,
+              "available": true
+            },
+            {
+              "id": "o-oak",
+              "titleId": "t-wood",
+              "value": "Oak",
+              "price": 12.5,
+              "stock": null,
+              "available": true
+            }
+          ],
+          "variantId": null
+        },
+        {
+          "id": "t-mark",
+          "title": "Engraving",
+          "values": [
+            {
+              "id": "o-initials",
+              "titleId": "t-mark",
+              "value": "Initials",
+              "price": 0,
+              "stock": null,
+              "available": true
+            }
+          ],
+          "variantId": null
+        }
+      ],
+      "photoSets": [
+        {
+          "variantId": "",
+          "photos": []
+        }
+      ],
+      "variants": [
+        {
+          "id": "v-large",
+          "gallery": [],
+          "groups": [
+            {
+              "id": "t-wood",
+              "title": "Wood",
+              "values": [
+                {
+                  "id": "o-walnut",
+                  "titleId": "t-wood",
+                  "value": "Walnut",
+                  "price": 20,
+                  "stock": null,
+                  "available": true
+                },
+                {
+                  "id": "o-oak",
+                  "titleId": "t-wood",
+                  "value": "Oak",
+                  "price": 12.5,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            },
+            {
+              "id": "t-mark",
+              "title": "Engraving",
+              "values": [
+                {
+                  "id": "o-initials",
+                  "titleId": "t-mark",
+                  "value": "Initials",
+                  "price": 0,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            }
+          ],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 92.5,
+                "from": true,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 9250
+              }
+            },
+            {
+              "chosen": {
+                "t-wood": "o-walnut"
+              },
+              "price": {
+                "amount": 92.5,
+                "from": true,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 9250
+              }
+            },
+            {
+              "chosen": {
+                "t-wood": "o-walnut",
+                "t-mark": "o-initials"
+              },
+              "price": {
+                "amount": 100,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 10000
+              }
+            },
+            {
+              "chosen": {
+                "t-wood": "o-oak",
+                "t-mark": "o-initials"
+              },
+              "price": {
+                "amount": 92.5,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 9250
+              }
+            }
+          ]
+        },
+        {
+          "id": "v-unpriced",
+          "gallery": [],
+          "groups": [
+            {
+              "id": "t-wood",
+              "title": "Wood",
+              "values": [
+                {
+                  "id": "o-walnut",
+                  "titleId": "t-wood",
+                  "value": "Walnut",
+                  "price": 20,
+                  "stock": null,
+                  "available": true
+                },
+                {
+                  "id": "o-oak",
+                  "titleId": "t-wood",
+                  "value": "Oak",
+                  "price": 12.5,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            },
+            {
+              "id": "t-mark",
+              "title": "Engraving",
+              "values": [
+                {
+                  "id": "o-initials",
+                  "titleId": "t-mark",
+                  "value": "Initials",
+                  "price": 0,
+                  "stock": null,
+                  "available": true
+                }
+              ]
+            }
+          ],
+          "prices": [
+            {
+              "chosen": {},
+              "price": {
+                "amount": 12.5,
+                "from": true,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 1250
+              }
+            },
+            {
+              "chosen": {
+                "t-wood": "o-walnut"
+              },
+              "price": {
+                "amount": 12.5,
+                "from": true,
+                "stock": null,
+                "ready": false
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 1250
+              }
+            },
+            {
+              "chosen": {
+                "t-wood": "o-walnut",
+                "t-mark": "o-initials"
+              },
+              "price": {
+                "amount": 20,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
+                "image": null,
+                "priceCents": 2000
+              }
+            },
+            {
+              "chosen": {
+                "t-wood": "o-oak",
+                "t-mark": "o-initials"
+              },
+              "price": {
+                "amount": 12.5,
+                "from": false,
+                "stock": null,
+                "ready": true
+              },
+              "summary": {
+                "id": "p-board",
+                "name": "Serving Board",
                 "image": null,
                 "priceCents": 1250
               }

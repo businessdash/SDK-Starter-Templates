@@ -1,3 +1,4 @@
+import { BdLogo } from "@businessdash/sdk/react";
 import { Link, useLoaderData } from "react-router";
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 
@@ -17,6 +18,7 @@ import {
 	loadServices,
 } from "~/lib/sdk-sections.server";
 // [bd:blog]
+import { formatPostDate } from "~/components/blog/blog";
 import { loadBlog } from "~/lib/sdk-sections.server";
 // [/bd:blog]
 
@@ -112,7 +114,7 @@ export default function Index() {
 			<NewsBanner message={bannerMessage} />
 			<header className="header">
 				<a className="brand" href="#hero">
-					Your Business
+					<BdLogo height={32}>Your Business</BdLogo>
 				</a>
 				<nav>
 					<a href="#about">About</a>
@@ -203,7 +205,9 @@ export default function Index() {
 								<li key={post.slug}>
 									<Link to={`/blog/${post.slug}`}>
 										<strong>{post.title}</strong>
-										<span className="muted">{post.publishedAt}</span>
+										<span className="muted">
+											{formatPostDate(post.publishedAt)}
+										</span>
 									</Link>
 									<p>{post.excerpt}</p>
 								</li>

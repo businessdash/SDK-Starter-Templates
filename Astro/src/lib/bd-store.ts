@@ -147,13 +147,12 @@ export async function getStoreProductAddons(productId: string) {
 // [/bd:store]
 
 // [bd:subscriptions]
-export async function listStoreSubscriptions() {
-	if (!bd) return null;
-	try {
-		return await bd.subscriptions.list();
-	} catch {
-		return null;
-	}
+/**
+ * Every plan for sale, with all its prices. An empty list before the site has
+ * its keys (the page shows sample plans). Throws when the plans can't be read.
+ */
+export async function listStorePlans() {
+	return bd ? (await bd.subscriptions.listPlans()).items : [];
 }
 
 // [/bd:subscriptions]

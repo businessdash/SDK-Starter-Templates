@@ -13,7 +13,7 @@ export function BdFooter() {
 				source="footer"
 			/>
 			<div>
-				Built with
+				Built with{" "}
 				<a href="https://github.com/businessdash/platform">@businessdash/sdk</a>
 			</div>
 		</footer>

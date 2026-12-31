@@ -31,6 +31,10 @@ database id you don't have yet. That's what lets a seed set reference rows in
 the same push: `{ "todo": "todo-seed-welcome" }` resolves after the base rows
 land. For a to-many relation, pass an array.
 
+**The sample rows belong to nobody.** The todos model lets each signed-in
+customer read only rows whose `owner` is them, so these show in your dashboard
+and not on the site. A todo added through the form gets its owner by itself.
+
 ## Language-agnostic on purpose
 
 This directory is plain JSON, so it is identical across every BD starter —

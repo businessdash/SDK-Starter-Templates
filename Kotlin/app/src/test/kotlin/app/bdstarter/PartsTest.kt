@@ -75,8 +75,8 @@ class PartsTest {
             {"id":"p9","name":"Trail Shell","category":{"name":"Jackets"},
              "variants":[{"id":"v1","name":"Onyx","price":120,"stock":0},{"id":"v2","name":"Storm","price":120}],
              "crossVariantTitles":[{"id":"t1","title":"Size","variantId":null}],
-             "crossVariants":[{"id":"l","crossVariantTitleId":"t1","value":"L","price":135},
-                              {"id":"s","crossVariantTitleId":"t1","value":"S","price":130,"stock":3}]}
+             "crossVariants":[{"id":"l","crossVariantTitleId":"t1","value":"L","price":15},
+                              {"id":"s","crossVariantTitleId":"t1","value":"S","price":10,"stock":3}]}
             """,
         ).jsonObject,
     )

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BDHost</key>
+	<string>$(BD_HOST)</string>
+	<key>BDPublishableKey</key>
+	<string>$(BD_PUBLISHABLE_KEY)</string>
+	<key>BDSiteID</key>
+	<string>$(BD_SITE_ID)</string>
+	<key>BDSiteURL</key>
+	<string>$(BD_SITE_URL)</string>
+	<key>BDOAuthProviders</key>
+	<string>$(BD_OAUTH_PROVIDERS)</string>
+	<key>BDPlanCheckout</key>
+	<string>$(BD_PLAN_CHECKOUT)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>bdstarter</string>
+			</array>
+		</dict>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchLogo</string>
+	</dict>
+</dict>
+</plist>

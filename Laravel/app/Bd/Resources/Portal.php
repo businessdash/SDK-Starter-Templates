@@ -172,6 +172,17 @@ class Portal
         );
     }
 
+    /**
+     * Whether this customer has a plan or unlock: `{allowed, reason}`. Use
+     * `Bd::paywall()`, which also says where to send them.
+     *
+     * @return array<string, mixed>
+     */
+    public function paywall(?string $name = null): array
+    {
+        return $this->client->get('customer-portal/paywall', ['name' => $name], $this->headers());
+    }
+
     // ── Subscription ────────────────────────────────────────────────────
 
     /**

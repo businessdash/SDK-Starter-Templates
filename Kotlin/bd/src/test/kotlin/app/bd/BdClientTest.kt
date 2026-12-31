@@ -167,6 +167,8 @@ class MoneyTest {
     fun `cents divides by 100 and amount does not`() {
         assertEquals("$19.99", Money.cents(1999))
         assertEquals("$19.99", Money.amount(19.99))
+        assertEquals("$1,234,567.80", Money.cents(123456780))
+        assertEquals("$999.00", Money.amount(999.0))
         assertEquals("", Money.cents(null))
         assertEquals("", Money.amount(null))
     }
@@ -179,12 +181,12 @@ class MoneyTest {
 
 class BundleTest {
     private val bundle = parseBundle(
-        """{"sections":{"hero":{"headline":"Real headline","subhead":""},"about":{}}}""",
+        """{"sections":{"hero":{"ok":true,"data":{"headline":"Real headline","subheadline":""}},"about":{}}}""",
     )
 
     @Test
     fun `a key path reads through nested objects`() {
-        assertEquals("Real headline", bundle.string("sections", "hero", "headline"))
+        assertEquals("Real headline", bundle.string("sections", "hero", "data", "headline"))
     }
 
     /**
@@ -193,13 +195,13 @@ class BundleTest {
      */
     @Test
     fun `an empty string is treated as missing`() {
-        assertNull(bundle.string("sections", "hero", "subhead"))
+        assertNull(bundle.string("sections", "hero", "data", "subheadline"))
     }
 
     @Test
     fun `a missing key path is null not a crash`() {
-        assertNull(bundle.string("sections", "nope", "headline"))
-        assertNull(bundle.string("sections", "about", "title"))
+        assertNull(bundle.string("sections", "nope", "data", "headline"))
+        assertNull(bundle.string("sections", "about", "data", "heading"))
     }
 }
 
@@ -261,6 +263,56 @@ class DonationsTest {
         val request = stub.requests.single()
         assertEquals("POST", request.method.value)
         assertTrue(request.url.encodedPath.endsWith("/donations/checkout"))
+    }
+}
+
+class RecurringGiftsTest {
+    private val gift = """
+        {"id":"g1","status":"paused","amountCents":2500,"coveredFeeCents":106,"totalAmountCents":2606,
+         "currency":"usd","nextGiftAt":null,"pause":{"since":"2026-11-24T08:00:00.000Z","resumesOn":null},
+         "startedAt":"2026-01-15T10:00:00.000Z","endedAt":null}
+    """.trimIndent()
+
+    private fun bodyText(req: HttpRequestData): String =
+        (req.body as? io.ktor.http.content.TextContent)?.text ?: ""
+
+    @Test
+    fun `lists gifts with the manage-link token`() = runTest {
+        val stub = Stub("""{"gifts":[$gift]}""")
+        val gifts = stub.client.recurringGifts(DonorAuth.ManageToken("tok.sig"))
+        assertEquals("paused", gifts.single().status)
+        assertNull(gifts.single().pause?.resumesOn)
+        val request = stub.requests.single()
+        assertTrue(request.url.encodedPath.endsWith("/donations/recurring"))
+        assertEquals("tok.sig", request.headers["x-bd-donor-token"])
+        assertNull(request.headers["x-bd-session"])
+    }
+
+    @Test
+    fun `pausing until resumed sends months null, not nothing`() = runTest {
+        val stub = Stub(gift)
+        stub.client.pauseRecurringGift(DonorAuth.Session("sess"), "g1", null)
+        val request = stub.requests.single()
+        assertTrue(request.url.encodedPath.endsWith("/donations/recurring/g1/pause"))
+        assertEquals("""{"months":null}""", bodyText(request))
+        assertEquals("sess", request.headers["x-bd-session"])
+    }
+
+    @Test
+    fun `pause, amount, resume and end reach their routes`() = runTest {
+        val stub = Stub(gift)
+        val donor = DonorAuth.ManageToken("t")
+        stub.client.pauseRecurringGift(donor, "g1", 2)
+        stub.client.changeRecurringGiftAmount(donor, "g1", 5000, coverFees = true)
+        stub.client.resumeRecurringGift(donor, "g1")
+        stub.client.endRecurringGift(donor, "g1")
+        assertEquals(
+            listOf("pause", "amount", "resume", "end"),
+            stub.requests.map { it.url.encodedPath.substringAfterLast('/') },
+        )
+        assertEquals("""{"months":2}""", bodyText(stub.requests[0]))
+        assertEquals("""{"amountCents":5000,"coverFees":true}""", bodyText(stub.requests[1]))
+        assertFailsWith<IllegalArgumentException> { stub.client.pauseRecurringGift(donor, "g1", 4) }
     }
 }
 

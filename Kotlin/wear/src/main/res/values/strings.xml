@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BD Starter</string>
+    <!-- [app:tile] -->
+    <string name="tile_label">Alerts</string>
+    <string name="tile_description">Your alerts, and the newest one</string>
+    <!-- [/app:tile] -->
+    <!-- [app:complication] -->
+    <string name="complication_label">Alerts</string>
+    <!-- [/app:complication] -->
+</resources>

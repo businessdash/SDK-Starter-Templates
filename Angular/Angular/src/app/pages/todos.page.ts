@@ -134,7 +134,7 @@ import { bdApi, type TodosPayload } from "../lib/bd-api.client";
 		}
 		.todo-item__title--done {
 			text-decoration: line-through;
-			opacity: 0.6;
+			color: var(--text-muted);
 		}
 		.todo-item__images {
 			display: flex;

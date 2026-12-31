@@ -1,0 +1,196 @@
+{
+	"about": "A post's safe HTML in, and where the SDK's splitPostForms cuts it. Each server starter's port must give the same. Written by sdk/scripts/gen-native-forms.ts from the cases in post-forms-parity.ts: don't edit it here.",
+	"cases": [
+		{
+			"input": "",
+			"parts": []
+		},
+		{
+			"input": "<p>Hi</p>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<p>Hi</p>"
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div>",
+			"parts": [
+				{
+					"kind": "form",
+					"slug": "contact",
+					"name": "Contact",
+					"url": "https://acme.example/f/contact"
+				}
+			]
+		},
+		{
+			"input": "<p>One</p><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div><p>Two</p>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<p>One</p>"
+				},
+				{
+					"kind": "form",
+					"slug": "contact",
+					"name": "Contact",
+					"url": "https://acme.example/f/contact"
+				},
+				{
+					"kind": "html",
+					"html": "<p>Two</p>"
+				}
+			]
+		},
+		{
+			"input": "<p>One</p>\n<div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--a\"><a href=\"https://acme.example/f/a\">Contact</a></div>\n<div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--b\"><a href=\"https://acme.example/f/b\">Contact</a></div>\n<p>é ☕ after</p>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<p>One</p>\n"
+				},
+				{
+					"kind": "form",
+					"slug": "a",
+					"name": "Contact",
+					"url": "https://acme.example/f/a"
+				},
+				{
+					"kind": "form",
+					"slug": "b",
+					"name": "Contact",
+					"url": "https://acme.example/f/b"
+				},
+				{
+					"kind": "html",
+					"html": "\n<p>é ☕ after</p>"
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--bake%20sale%20%2850%25%29\"><a href=\"https://acme.example/f/a?b=1&amp;c=2\">Order &quot;today&quot; &amp;  save &lt;10%&gt;</a></div>",
+			"parts": [
+				{
+					"kind": "form",
+					"slug": "bake sale (50%)",
+					"name": "Order \"today\" & save <10%>",
+					"url": "https://acme.example/f/a?b=1&c=2"
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--caf%C3%A9\"><a href=\"https://acme.example/f/caf%C3%A9\">Café &#39;24</a></div>",
+			"parts": [
+				{
+					"kind": "form",
+					"slug": "café",
+					"name": "Café '24",
+					"url": "https://acme.example/f/caf%C3%A9"
+				}
+			]
+		},
+		{
+			"input": "<blockquote><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div></blockquote><p>x</p>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<blockquote><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div></blockquote><p>x</p>"
+				}
+			]
+		},
+		{
+			"input": "<ul><li><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div></li></ul>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<ul><li><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div></li></ul>"
+				}
+			]
+		},
+		{
+			"input": "<div><p>a</p><div>b</div></div><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<div><p>a</p><div>b</div></div>"
+				},
+				{
+					"kind": "form",
+					"slug": "contact",
+					"name": "Contact",
+					"url": "https://acme.example/f/contact"
+				}
+			]
+		},
+		{
+			"input": "<h2>T</h2><img src=\"/a.jpg\" alt=\"1 &gt; 0\"><br><div class=\"bd-form-embed bd-form-id--3f0c1c2e bd-form--contact\"><a href=\"https://acme.example/f/contact\">Contact</a></div><hr>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<h2>T</h2><img src=\"/a.jpg\" alt=\"1 &gt; 0\"><br>"
+				},
+				{
+					"kind": "form",
+					"slug": "contact",
+					"name": "Contact",
+					"url": "https://acme.example/f/contact"
+				},
+				{
+					"kind": "html",
+					"html": "<hr>"
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embed\">No slug</div>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<div class=\"bd-form-embed\">No slug</div>"
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embed bd-form--x\">No link</div>",
+			"parts": [
+				{
+					"kind": "form",
+					"slug": "x",
+					"name": "No link",
+					"url": null
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embed bd-form--x\"><a href=\"/f/x\">Local</a></div>",
+			"parts": [
+				{
+					"kind": "form",
+					"slug": "x",
+					"name": "Local",
+					"url": null
+				}
+			]
+		},
+		{
+			"input": "<div class=\"bd-form-embeds bd-form--x\">Other</div>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<div class=\"bd-form-embeds bd-form--x\">Other</div>"
+				}
+			]
+		},
+		{
+			"input": "<p>bd-form-embed bd-form--x</p>",
+			"parts": [
+				{
+					"kind": "html",
+					"html": "<p>bd-form-embed bd-form--x</p>"
+				}
+			]
+		}
+	]
+}

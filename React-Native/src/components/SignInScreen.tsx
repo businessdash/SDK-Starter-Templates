@@ -7,6 +7,7 @@ import {
   DEFAULT_SIGN_IN_STRINGS,
   type SignInController,
   createSignInController,
+  parseOAuthProviders,
   signInPalette,
 } from '@businessdash/sdk/sign-in-core'
 import {
@@ -23,8 +24,6 @@ import {
   type ColorValue,
   Image,
   type ImageSourcePropType,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -33,11 +32,19 @@ import {
   View,
   useColorScheme,
 } from 'react-native'
-import Svg, { Path } from 'react-native-svg'
 
 import { appSignInBackend, continueWithProvider } from '@/bd/auth'
 import { BdButton, BdText, BdTextField } from '@/bd-forms'
 import { BdFormContext, defaultStrings, resolveTheme } from '@/bd-forms/theme'
+
+import { ProviderButton } from './ProviderButton'
+import { styles as ui } from './shop'
+
+/**
+ * The "Continue with …" buttons to show, from EXPO_PUBLIC_BD_OAUTH_PROVIDERS
+ * (`google,apple,discord`). Unset or empty: email and password only.
+ */
+const OAUTH_PROVIDERS = parseOAuthProviders(process.env.EXPO_PUBLIC_BD_OAUTH_PROVIDERS)
 
 /**
  * The business's own sign-in screen — the same screen as `<BdSignIn>` on the
@@ -79,6 +86,9 @@ export function SignInScreen({
       // No address bar here: provider sign-ins come back through the auth
       // session (continueWithProvider), not through the page's URL.
       currentUrl: null,
+      // EXPO_PUBLIC_BD_OAUTH_PROVIDERS: which "Continue with …" buttons to
+      // show. Unset or empty: email and password only.
+      oauthProviders: OAUTH_PROVIDERS,
       onSignedIn: (session) => signedIn.current(session),
     })
     setController(next)
@@ -202,11 +212,12 @@ export function SignInScreen({
 
   return (
     <BdFormContext.Provider value={{ theme, strings: defaultStrings }}>
-      <KeyboardAvoidingView
-        style={[styles.flex, { backgroundColor: c.background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={[styles.flex, { backgroundColor: c.background }]}>
+        <ScrollView
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
           {logoSource ? (
             <Image source={logoSource} style={styles.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
           ) : null}
@@ -218,28 +229,19 @@ export function SignInScreen({
           {snap.providers.length > 0 ? (
             <View style={styles.stack}>
               {snap.providers.map((p) => (
-                <Pressable
+                <ProviderButton
                   key={p.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: busy, busy: oauthBusy === p.id }}
+                  id={p.id}
+                  title={p.label}
                   disabled={busy}
+                  busy={oauthBusy === p.id}
                   onPress={() => void provider(p.id)}
-                  style={({ pressed }) => [
-                    styles.provider,
-                    {
-                      borderColor: c.border,
-                      borderRadius: theme.variant === 'ios' ? 12 : 22,
-                      opacity: busy && oauthBusy !== p.id ? 0.45 : pressed ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  {oauthBusy === p.id ? (
-                    <ActivityIndicator size="small" color={c.text} />
-                  ) : (
-                    <ProviderMark id={p.id} color={c.text} />
-                  )}
-                  <BdText variant="button">{p.label}</BdText>
-                </Pressable>
+                  dark={dark}
+                  // The screen's own radius.
+                  radius={theme.variant === 'ios' ? 12 : 22}
+                  neutralInk={c.text}
+                  neutralBorder={c.border}
+                />
               ))}
             </View>
           ) : null}
@@ -276,7 +278,7 @@ export function SignInScreen({
                 key={l.id}
                 accessibilityRole="link"
                 disabled={busy}
-                hitSlop={8}
+                style={ui.textButton}
                 onPress={() => {
                   setOauthProblem(null)
                   controller.follow(l.id)
@@ -289,7 +291,7 @@ export function SignInScreen({
             ))}
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </BdFormContext.Provider>
   )
 }
@@ -338,42 +340,6 @@ function traits(field: BdSignInField, creating: boolean): Traits {
   }
 }
 
-/** The providers' own marks (the same as the web screen's). */
-function ProviderMark({ id, color }: { id: BdOAuthProvider; color: ColorValue }) {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
-      {MARKS[id].map((part) => (
-        <Path key={part.d.slice(0, 12)} d={part.d} fill={part.fill ?? color} />
-      ))}
-    </Svg>
-  )
-}
-
-const MARKS: Record<BdOAuthProvider, Array<{ d: string; fill?: string }>> = {
-  apple: [
-    {
-      d: 'M16.37 12.6c-.02-2.2 1.8-3.26 1.88-3.31-1.03-1.5-2.62-1.7-3.18-1.73-1.35-.14-2.64.8-3.33.8-.69 0-1.74-.78-2.87-.76-1.47.02-2.83.86-3.59 2.18-1.53 2.66-.39 6.6 1.1 8.75.73 1.05 1.6 2.24 2.73 2.2 1.1-.05 1.51-.71 2.84-.71 1.32 0 1.7.71 2.86.69 1.18-.02 1.93-1.07 2.65-2.13.84-1.22 1.18-2.4 1.2-2.46-.03-.01-2.3-.88-2.32-3.5zM14.2 6.13c.6-.73 1.01-1.75.9-2.76-.87.04-1.92.58-2.54 1.3-.56.64-1.05 1.67-.92 2.66.97.08 1.96-.49 2.56-1.2z',
-    },
-  ],
-  google: [
-    { fill: '#4285F4', d: 'M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.56-5.17 3.56-8.81z' },
-    { fill: '#34A853', d: 'M12 24c3.24 0 5.96-1.07 7.94-2.92l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A12 12 0 0 0 12 24z' },
-    { fill: '#FBBC05', d: 'M5.29 14.28a7.2 7.2 0 0 1 0-4.56v-3.1H1.28a12 12 0 0 0 0 10.76l4.01-3.1z' },
-    { fill: '#EA4335', d: 'M12 4.77c1.76 0 3.34.6 4.59 1.8l3.44-3.44A11.97 11.97 0 0 0 12 0 12 12 0 0 0 1.28 6.62l4.01 3.1C6.23 6.88 8.88 4.77 12 4.77z' },
-  ],
-  github: [
-    {
-      d: 'M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z',
-    },
-  ],
-  discord: [
-    {
-      fill: '#5865F2',
-      d: 'M20.32 4.37A19.8 19.8 0 0 0 15.39 2.8a13.7 13.7 0 0 0-.63 1.29 18.4 18.4 0 0 0-5.52 0 13 13 0 0 0-.64-1.29 19.7 19.7 0 0 0-4.93 1.53C.53 9.05-.32 13.6.1 18.09a19.9 19.9 0 0 0 6.04 3.05c.49-.66.92-1.36 1.29-2.1a12.9 12.9 0 0 1-2.03-.97l.5-.38a14.2 14.2 0 0 0 12.2 0l.5.38c-.65.38-1.33.71-2.04.97.37.74.8 1.44 1.29 2.1a19.9 19.9 0 0 0 6.05-3.05c.5-5.2-.84-9.71-3.58-13.72zM8.02 15.33c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.96 2.42-2.16 2.42zm7.96 0c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.95 2.42-2.16 2.42z',
-    },
-  ],
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
@@ -384,16 +350,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12 },
   half: { flex: 1 },
   under: { marginTop: 4 },
-  provider: {
-    minHeight: 48,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-  },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
-  links: { gap: 12, alignItems: 'center', paddingTop: 4 },
+  links: { alignItems: 'center' },
 })

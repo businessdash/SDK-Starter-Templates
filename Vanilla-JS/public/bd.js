@@ -283,16 +283,21 @@ export const bd = {
 
 	// [bd:subscriptions]
 	subscriptions: {
-		async list() {
-			return await getJson("/api/bd/subscriptions");
+		/**
+		 * What the plans page shows, for monthly or yearly.
+		 * @param {string | null} [billing]
+		 * @returns {Promise<import("@businessdash/sdk/plans").PlanPage>}
+		 */
+		async plans(billing) {
+			return await getJson(`/api/bd/subscriptions?billing=${encodeURIComponent(billing ?? "")}`);
 		},
 		/**
-		 * A Stripe URL for the signed-in customer, or where to sign in first.
-		 * @param {string} planId
-		 * @returns {Promise<{ url?: string; signIn?: string }>}
+		 * Where to pay for this price, or where to sign in first.
+		 * @param {{ planId: string; priceId: string; billing?: string }} input
+		 * @returns {Promise<{ url: string }>}
 		 */
-		async checkout(planId) {
-			return await postJson("/api/bd/subscriptions/checkout", { planId });
+		async checkout(input) {
+			return await postJson("/api/bd/subscriptions/checkout", input);
 		},
 	},
 	// [/bd:subscriptions]
@@ -335,7 +340,7 @@ export const bd = {
 		},
 	},
 	checkout: {
-		/** @param {{ origin: string; customerEmail?: string }} input @returns {Promise<{ url: string }>} */
+		/** @param {{ customerEmail?: string }} input @returns {Promise<{ url: string }>} */
 		async start(input) {
 			return await postJson("/api/bd/checkout/start", input);
 		},

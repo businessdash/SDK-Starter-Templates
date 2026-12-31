@@ -1,0 +1,52 @@
+/// The answers machines read: the sitemap, robots.txt, llms.txt and the
+/// `content.published` webhook.
+///
+/// Two different sources, easy to mix up. `sitemap.xml` and `robots.txt` are
+/// site routes that need the key; `llms.txt` is a public feed that must not be
+/// sent one. Everything falls back to a valid document, never a 500: a crawler
+/// may read a failing robots.txt as "stay out".
+namespace web
+
+pub fn sitemap() -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let empty = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>"
+    text(200, site_file("sitemap.xml") ?? empty, "application/xml; charset=utf-8")
+}
+
+pub fn robots() -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let fallback = "User-agent: *\nAllow: /\nSitemap: ${bd.Site.settings().origin}/sitemap.xml\n"
+    text(200, site_file("robots.txt") ?? fallback, "text/plain; charset=utf-8")
+}
+
+priv fn site_file(name: str) -> Option<str> needs { bd.Site, http.Client, std.sys.Stdio } {
+    let .Ok(c) = try bd.client() else { return .None }
+    match (try bd.document(c, name)) {
+        .Ok(body) => .Some(body)
+        .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); .None }
+    }
+}
+
+/// The product feed for AI shopping needs no route here: it is already public
+/// at `{BD_HOST}/api/public/ai-feed/{siteId}/products`.
+pub fn llms() -> http.Response needs { bd.Site, http.Client } {
+    let s = bd.Site.settings()
+    let body = "# llms.txt is not configured for this site.\n"
+    if s.client is .Some(c) {
+        let got: Option<http.ClientResponse> = try http.Client.execute(http.ClientRequest.get("${s.host}/api/public/ai-feed/${bd.esc(c.site_id)}/llms.txt"))
+        if got is .Some(r) { if r.status >= 200 && r.status < 300 { body = std.text.from_utf8_lossy(r.bytes()) } }
+    }
+    text(200, body, "text/plain; charset=utf-8")
+}
+
+/// Business Dash calls this when content is published, signed over the raw
+/// body, and the pages that carry it are read fresh.
+pub fn revalidate(req: http.Request) -> http.Response needs { bd.Site, std.sys.Clock, std.sys.Stdio } {
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let checked = bd.webhook.verify(req.body_bytes(), req.header("x-bd-signature") ?? "", bd.Site.settings().revalidation_secret, now)
+    match checked {
+        .Err(reason) => {
+            std.sys.Stdio.eprintln("webhook refused: $reason")
+            json(400, js.obj().with("ok", .Bool(false)).with_s("reason", reason))
+        }
+        .Ok(tags) => json(200, js.obj().with("ok", .Bool(true)).with("purged", js.int_of(bd.Site.purge(tags).to_i64())))
+    }
+}

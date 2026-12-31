@@ -2,7 +2,7 @@
 import type { BlogPublicComment } from "@businessdash/sdk/contracts";
 import { useState } from "react";
 import { BdLink } from "../bd-link";
-import type { CommentResult } from "./BlogPost";
+import type { CommentResult } from "../../lib/bd";
 import { CommentForm } from "./CommentForm";
 import { CommentList } from "./CommentList";
 

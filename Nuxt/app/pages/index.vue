@@ -48,8 +48,8 @@ useHead({
 		<BdHeader />
 		<main>
 			<Hero :hero="data.hero" />
-			<About :body="data.about" />
-			<Services :services="data.services" />
+			<About :body="data.about" :heading="data.aboutHeading" />
+			<Services :heading="data.servicesHeading" :services="data.services" />
 			<Gallery :items="data.gallery" />
 			<!-- [bd:booking] -->
 			<Booking :event-types="data.eventTypes" />

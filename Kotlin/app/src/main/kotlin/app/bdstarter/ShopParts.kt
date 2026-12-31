@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
@@ -113,7 +117,7 @@ fun Photo(url: String?, modifier: Modifier = Modifier, label: String? = null, co
 @Composable
 fun Notice(message: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Column(
-        modifier.fillMaxSize().padding(24.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -123,6 +127,7 @@ fun Notice(message: String, modifier: Modifier = Modifier, action: (@Composable 
 }
 
 /** A card in the store grid: photo, badges, stars, "From" and sale prices. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProductCard(product: Product, modifier: Modifier = Modifier) {
     val app = LocalApp.current
@@ -131,12 +136,12 @@ fun ProductCard(product: Product, modifier: Modifier = Modifier) {
     OutlinedCard(onClick = { app.open(Route.Product(product.id)) }, modifier = modifier) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             Photo(product.coverImage, Modifier.fillMaxSize())
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(start = 8.dp, top = 8.dp, end = 52.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (product.isBestSeller == true) ProductBadge("Best seller")
                 if (product.isNew == true) ProductBadge("New")
                 if (product.isOnSale == true) ProductBadge("Sale", sale = true)
             }
-            SaveButtons(SavedProduct.of(product), compact = true, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+            SaveButtons(SavedProduct.of(product), compact = true, modifier = Modifier.align(Alignment.TopEnd))
         }
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -146,12 +151,12 @@ fun ProductCard(product: Product, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.titleSmall,
             )
             if (reviews > 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     StarRating(product.avgRating ?: 0.0, size = 13.sp)
-                    Text("($reviews)", style = MaterialTheme.typography.bodySmall)
+                    Text("($reviews)", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     if (price == null) "View details" else (if (product.hasMultipleVariants == true) "From " else "") + Money.cents(price),
                     style = MaterialTheme.typography.titleSmall,
@@ -162,6 +167,7 @@ fun ProductCard(product: Product, modifier: Modifier = Modifier) {
                         Money.cents(product.comparePriceCents),
                         style = MaterialTheme.typography.bodySmall,
                         textDecoration = TextDecoration.LineThrough,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
             }
@@ -189,6 +195,7 @@ fun ProductBadge(label: String, sale: Boolean = false) {
 }
 
 /** Save to the wishlist (♥) and pick for comparing (⇄). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SaveButtons(product: SavedProduct, modifier: Modifier = Modifier, compact: Boolean = false) {
     val app = LocalApp.current
@@ -201,11 +208,10 @@ fun SaveButtons(product: SavedProduct, modifier: Modifier = Modifier, compact: B
         else -> "Compare"
     }
     if (compact) {
-        Row(modifier) {
+        Column(modifier) {
             FilledTonalIconToggleButton(
                 checked = saved,
                 onCheckedChange = { app.wishlist.toggle(product) },
-                modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     if (saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -218,13 +224,13 @@ fun SaveButtons(product: SavedProduct, modifier: Modifier = Modifier, compact: B
                 onCheckedChange = { app.compare.toggle(product) },
                 enabled = !full,
                 // Its own stop for TalkBack, read as "Compare, checkbox, checked".
-                modifier = Modifier.size(36.dp).semantics { contentDescription = compareLabel },
+                modifier = Modifier.semantics { contentDescription = compareLabel },
             ) {
                 Text("⇄", fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics { })
             }
         }
     } else {
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = saved,
                 onClick = { app.wishlist.toggle(product) },
@@ -245,21 +251,23 @@ fun SaveButtons(product: SavedProduct, modifier: Modifier = Modifier, compact: B
 }
 
 /** Along the bottom of the store while products are picked to compare. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompareBar() {
     val app = LocalApp.current
     val picks = app.compare.items.size
     if (picks == 0) return
     Surface(tonalElevation = 3.dp, shadowElevation = 3.dp) {
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("$picks of ${app.compare.limit} picked to compare", Modifier.weight(1f))
-            TextButton(onClick = app.compare::clear) { Text("Clear") }
-            Button(onClick = { app.open(Route.Compare) }, enabled = picks >= 2) {
-                Text(if (picks < 2) "Pick one more" else "Compare")
+            Text("$picks of ${app.compare.limit} picked to compare", Modifier.align(Alignment.CenterVertically))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = app.compare::clear) { Text("Clear") }
+                Button(onClick = { app.open(Route.Compare) }, enabled = picks >= 2) {
+                    Text(if (picks < 2) "Pick one more" else "Compare")
+                }
             }
         }
     }
@@ -315,8 +323,6 @@ fun ReviewStrip(totals: ReviewTotals?, modifier: Modifier = Modifier) {
             Text(
                 "· $total ${if (total == 1) "review" else "reviews"}",
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))

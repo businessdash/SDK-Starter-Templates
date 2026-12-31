@@ -34,12 +34,14 @@ struct TodosView: View {
                 if let error = model.addError {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }
-            } footer: {
+                // A row, not a footer: the Mac cuts those to one line.
                 Text("Only you see your todos. Your team sees them all in the dashboard.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Your todos") {
-                LoadableView(state: model.state) { todos in
+                LoadableView(state: model.state, retry: model.refresh) { todos in
                     if todos.isEmpty {
                         Text("Nothing yet. Add your first todo above.").foregroundStyle(.secondary)
                     }
@@ -49,6 +51,7 @@ struct TodosView: View {
                 }
             }
         }
+        .readableList()
         .navigationTitle("My todos")
         .refreshable { await model.refresh() }
         .task {

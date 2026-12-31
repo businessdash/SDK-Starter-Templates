@@ -9,6 +9,8 @@
 //   BDPublishableKey   $(BD_PUBLISHABLE_KEY)
 //   BDSiteID           $(BD_SITE_ID)
 //   BDSiteURL          $(BD_SITE_URL)   optional: your website, for Share links
+//   BDOAuthProviders   $(BD_OAUTH_PROVIDERS)   optional: sign-in providers
+//   BDPlanCheckout     $(BD_PLAN_CHECKOUT)     optional: `browser`, `apple` or `off`
 //
 // Keep real values out of source control — copy this to
 // BdStarter.local.xcconfig, add that to .gitignore, and `#include` it.
@@ -33,4 +35,15 @@ BD_SITE_ID =
 // `//` starts a comment in an xcconfig, so write it like BD_HOST above:
 // https:/$()/example.com
 BD_SITE_URL =
+
+// Optional. The "Continue with …" buttons on the sign-in screen, any of
+// google, apple, github, discord, separated by commas: google,apple,discord
+// Empty: email and password only. Each one shows once BusinessDash offers it.
+BD_OAUTH_PROVIDERS =
+
+// Selling plans on Stripe's page in the browser. Empty: decided by the store
+// rules (see PlanCheckoutPolicy.swift). `browser`: always. `off`: never.
+// `apple`: sold through Apple, once `bd add apple-billing` has run. In the
+// browser instead where BusinessDash says so, and in a Mac app you hand out.
+BD_PLAN_CHECKOUT =
 

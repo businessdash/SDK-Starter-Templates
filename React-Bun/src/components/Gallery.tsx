@@ -23,13 +23,16 @@ type GalleryItem = Pick<BundleGalleryItem, (typeof FIELDS)[number]>;
 
 export function Gallery() {
 	const [items, setItems] = useState<GalleryItem[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const [failed, setFailed] = useState(false);
 
 	useEffect(() => {
 		bd.gallery
 			.list({ limit: 12, fields: FIELDS })
 			.then((rows) => setItems(rows))
-			.catch((err) => setError(err.message));
+			.catch((err) => {
+				console.error("[bd] gallery failed", err);
+				setFailed(true);
+			});
 	}, []);
 
 	return (
@@ -42,8 +45,10 @@ export function Gallery() {
 					fields it actually displays.
 				</p>
 			</div>
-			{error ? (
-				<div className="bd-empty">Couldn't load gallery: {error}</div>
+			{failed ? (
+				<div className="bd-empty">
+					We couldn't load the gallery. Please try again in a minute.
+				</div>
 			) : items === null ? (
 				<div className="bd-loading">Loading gallery…</div>
 			) : items.length === 0 ? (

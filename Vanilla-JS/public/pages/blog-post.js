@@ -49,7 +49,7 @@ export default async function render(root) {
 				postMeta(post, data.minutes),
 			]),
 			post.imageUrl ? el("img", { alt: "", class: "post__cover", referrerpolicy: "no-referrer", src: post.imageUrl }) : null,
-			data.paywalled ? membersOnly(signInHref) : postBody(data.html),
+			...(data.paywalled ? [membersOnly(signInHref)] : postBody(data.parts, post.slug)),
 			postCta(post),
 			postTags(post.tags),
 			likeButton({ likes: data.likes, signedIn: data.signedIn, likeUrl: `${api}/like`, signInHref }),

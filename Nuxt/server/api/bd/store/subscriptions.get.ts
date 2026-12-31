@@ -1,42 +1,31 @@
 // [bd-file:subscriptions]
-import {
-	BdPaymentLapsedError,
-	BdServiceSuspendedError,
-} from "@businessdash/sdk";
-import type { SubscriptionOfferingsListResponse } from "@businessdash/sdk/contracts";
+import { type PlanPage, planPage } from "@businessdash/sdk/plans";
 
 /**
- * GET /api/bd/store/subscriptions
+ * GET /api/bd/store/subscriptions?billing=year
  *
- * Live recurring-plan offerings. Returns `{ items: [] }` when
- * unconfigured / suspended so the subscriptions page degrades to an
- * empty state.
+ * Everything the plans page shows, prices already written out. Until a plan is
+ * published, or while the site has no keys, it holds made-up plans marked
+ * `isSample`. A call that failed is null, so an outage never shows made-up
+ * prices to customers.
  */
-export type StoreSubscriptionsResult = {
-	items: SubscriptionOfferingsListResponse["items"];
-	suspended: boolean;
-	/** Subscribing needs a signed-in customer; anyone else signs in first. */
+export type PlansResult = {
+	page: PlanPage | null;
+	/** Choosing a plan needs a signed-in customer; anyone else signs in first. */
 	signedIn: boolean;
 };
 
-export default defineEventHandler(
-	async (event): Promise<StoreSubscriptionsResult> => {
-		const bd = getBd();
-		if (!bd) return { items: [], suspended: false, signedIn: false };
-		try {
-			const [res, session] = await Promise.all([
-				bd.subscriptions.list(),
-				getCustomerSession(event),
-			]);
-			return { items: res.items, suspended: false, signedIn: session !== null };
-		} catch (err) {
-			if (
-				err instanceof BdServiceSuspendedError ||
-				err instanceof BdPaymentLapsedError
-			) {
-				return { items: [], suspended: true, signedIn: false };
-			}
-			return { items: [], suspended: false, signedIn: false };
-		}
-	},
-);
+export default defineEventHandler(async (event): Promise<PlansResult> => {
+	const { billing } = getQuery(event);
+	const period = typeof billing === "string" ? billing : null;
+	const bd = getBd();
+	if (!bd) return { page: planPage([], { period }), signedIn: false };
+	const [page, session] = await Promise.all([
+		bd.subscriptions.listPlans().then(
+			({ items }) => planPage(items, { period }),
+			() => null,
+		),
+		getCustomerSession(event),
+	]);
+	return { page, signedIn: session !== null };
+});

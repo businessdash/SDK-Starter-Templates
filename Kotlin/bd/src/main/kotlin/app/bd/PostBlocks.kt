@@ -1,5 +1,7 @@
 package app.bd
 
+import java.net.URLDecoder
+
 /**
  * A post's body as native pieces — a heading, a paragraph, a list, a photo…
  * — for an app to draw with its own text and image composables. The HTML goes
@@ -49,19 +51,23 @@ public sealed interface PostBlock {
     public data class Quote(val text: List<PostRun>) : PostBlock
     public data class ItemList(val items: List<PostListItem>) : PostBlock
     public data class Code(val text: String) : PostBlock
-    public data class Image(val url: String, val alt: String) : PostBlock
+    /** [layout] is the width and side the writer picked; null on a picture from before. */
+    public data class Image(val url: String, val alt: String, val layout: PostPictureLayout? = null) : PostBlock
 
     /** A photo's caption (`<figcaption>`) or a table's (`<caption>`). */
     public data class Caption(val text: List<PostRun>) : PostBlock
     public data class Table(val rows: List<PostTableRow>) : PostBlock
     public data object Rule : PostBlock
+
+    /** A form the post has in it. [url] is a page to fill it in on the web. */
+    public data class Form(val slug: String, val name: String, val url: String?) : PostBlock
 }
 
 private val TAG = Regex("<(/?)([a-z0-9]+)((?:\\s+[a-z-]+=\"[^\"]*\")*)\\s*/?>")
 private val ATTRIBUTE = Regex("([a-z-]+)=\"([^\"]*)\"")
 private val SPACE = Regex("[\\t\\n\\r\\f ]+")
 private val ENTITY = Regex("&(#[0-9]{1,7}|#x[0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});")
-private val WEB_PHOTO = Regex("^https?://", RegexOption.IGNORE_CASE)
+private val WEB_ADDRESS = Regex("^https?://", RegexOption.IGNORE_CASE)
 private val OPEN_LINK = Regex("^(https?://|mailto:|tel:)", RegexOption.IGNORE_CASE)
 private val NAMED = mapOf(
     "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
@@ -70,6 +76,15 @@ private val NAMED = mapOf(
     "bull" to "•", "copy" to "©", "reg" to "®", "trade" to "™",
     "times" to "×", "deg" to "°", "euro" to "€", "pound" to "£",
 )
+
+/** The form a marker's class names: `bd-form-embed bd-form--SLUG`. */
+private fun formSlug(classes: String?): String? {
+    val names = classes.orEmpty().split(SPACE)
+    if ("bd-form-embed" !in names) return null
+    val slug = names.firstOrNull { it.startsWith("bd-form--") }?.removePrefix("bd-form--")
+    // A "+" is itself in a path, but a space to URLDecoder.
+    return runCatching { slug?.let { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") } }.getOrNull()?.ifEmpty { null }
+}
 
 private class ListState(val ordered: Boolean, var next: Int)
 
@@ -100,6 +115,9 @@ private class Reader {
     private var rowIsHeader = true
     private var inHead = false
 
+    /** The slug of the form whose marker is open. */
+    private var form: String? = null
+
     fun read(html: String) {
         var at = 0
         for (match in TAG.findAll(html)) {
@@ -127,7 +145,10 @@ private class Reader {
 
     private fun open(name: String, attrs: Map<String, String>) {
         when (name) {
-            "p", "div" -> if (items.isNotEmpty() || row != null) newLine() else finishParagraph()
+            "p", "div" -> {
+                if (items.isNotEmpty() || row != null) newLine() else finishParagraph()
+                if (name == "div" && lists.isEmpty() && row == null && quoteDepth == 0) form = formSlug(attrs["class"])
+            }
             "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 finishParagraph()
                 heading = name.substring(1).toIntOrNull() ?: 2
@@ -176,7 +197,9 @@ private class Reader {
             "img" -> {
                 finishParagraph()
                 val src = attrs["src"].orEmpty()
-                if (WEB_PHOTO.containsMatchIn(src)) emit(PostBlock.Image(src, attrs["alt"].orEmpty()))
+                if (WEB_ADDRESS.containsMatchIn(src)) {
+                    emit(PostBlock.Image(src, attrs["alt"].orEmpty(), PostPictureLayout.fromClasses(attrs["class"])))
+                }
             }
             "hr" -> {
                 finishParagraph()
@@ -195,7 +218,18 @@ private class Reader {
 
     private fun close(name: String) {
         when (name) {
-            "p", "div" -> if (items.isEmpty() && row == null) finishParagraph()
+            "p", "div" -> {
+                val slug = form
+                if (name == "div" && slug != null) {
+                    val url = inline.firstNotNullOfOrNull { run -> run.link?.takeIf(WEB_ADDRESS::containsMatchIn) }
+                    val title = inline.plainText().trim()
+                    inline = mutableListOf()
+                    form = null
+                    emit(PostBlock.Form(slug, title, url))
+                } else if (items.isEmpty() && row == null) {
+                    finishParagraph()
+                }
+            }
             "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 finishParagraph()
                 heading = null

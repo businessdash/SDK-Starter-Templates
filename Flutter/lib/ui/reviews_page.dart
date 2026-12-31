@@ -3,6 +3,7 @@ import 'package:businessdash_sdk/businessdash_sdk.dart';
 import 'package:flutter/material.dart';
 
 import 'bd_scope.dart';
+import 'layout.dart';
 import 'review_parts.dart';
 import 'shop_parts.dart';
 
@@ -102,7 +103,8 @@ class _ReviewsPageState extends State<ReviewsPage> {
       body: _client == null
           ? const Center(child: Text('Not connected to BD.'))
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              padding: pageInsets(
+                  context, const EdgeInsets.fromLTRB(16, 8, 16, 32)),
               children: [
                 ReviewSummaryCard(
                     summary: Reviews.summarize(_totals, fallbackTotal: _total)),

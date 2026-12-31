@@ -40,11 +40,11 @@ function card(service) {
 
 /** @param {HTMLElement} target */
 export async function renderServices(target) {
-	function paint(items) {
+	function paint(items, heading = "Services") {
 		target.replaceChildren(
 			el("div", { class: "bd-section__lead" }, [
 				el("span", { class: "bd-section__eyebrow" }, ["What we do"]),
-				el("h2", { class: "bd-section__title" }, ["Services"]),
+				el("h2", { class: "bd-section__title" }, [heading]),
 				el("p", { class: "bd-section__sub" }, [
 					"Clear scope, clear price. Add-ons quoted before any work starts.",
 				]),
@@ -62,8 +62,13 @@ export async function renderServices(target) {
 	try {
 		const bundle = await bd.marketing.getPageBundle({ pageKey: "home" });
 		const raw = bundle?.sections?.services;
-		const list = raw?.ok ? raw.data?.items : null;
-		if (Array.isArray(list) && list.length > 0) paint(list);
+		if (!raw?.ok || !raw.data) return;
+		const list = raw.data.items;
+		const items =
+			Array.isArray(list) && list.length > 0
+				? list.map((item) => ({ title: item.type, description: item.description }))
+				: FALLBACK;
+		paint(items, raw.data.heading);
 	} catch {
 		// stay on fallback
 	}

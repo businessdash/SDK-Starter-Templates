@@ -1,0 +1,166 @@
+/// The business's reviews: the rating over all of them with a bar per star, a
+/// platform filter, each review with its photos, more on demand, and writing
+/// one.
+///
+///     GET  /reviews?source=yelp&shown=20   the filter and "Show more" are links
+///     POST /reviews/write                  JSON from <bd-review-writer>
+namespace web
+
+/// The most a "Show more" link asks for.
+priv const MOST_SHOWN: i64 = 200
+
+pub fn reviews_page(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let connected = bd.configured()
+    let p = page("Reviews", html"""
+        <div class="bd-section__lead">
+          <span class="bd-section__eyebrow">Reviews</span>
+          <h1 class="bd-section__title">What customers say</h1>
+        </div>
+        ${if connected { reviews_wall(req) } else { html"""
+        <div class="bd-empty">Reviews aren't connected yet. Set BD_API_KEY and BD_SITE_ID, and your rating and reviews appear here.</div>
+        """ }}
+        """)
+    p.head = stylesheets(["bd-pages.css", "bd-reviews.css"])
+    p.main_class = "bd-page"
+    if connected { p.scripts = module("reviews-elements.js") }
+    send(200, p)
+}
+
+/// The first `shown` reviews, newest first, up to 50 at a time.
+priv fn first_reviews(c: bd.Client, shown: i64, source: str) -> js.Val needs { http.Client } fails { bd.Error } {
+    let items = js.list()
+    let next: Option<i64> = .Some(0)
+    let total: i64 = 0
+    // Four pages of 50 is the most `shown` can ask for; a server that sends
+    // short pages can't hold this one.
+    for _ in 0..20 {
+        let .Some(offset) = next else { break }
+        let have = items.r().len().to_i64()
+        if have >= shown { break }
+        let got = bd.review_page(c, std.num.min<i64>(50, shown - have), offset, source)?
+        for r in got.k("items").items() { items.push(r.own()) }
+        total = got.k("totalCount").int() ?? items.r().len().to_i64()
+        next = got.k("nextOffset").int()
+        if got.k("items").len() == 0 { break }
+    }
+    let more = next.is_some()
+    js.obj().with("items", move items).with("totalCount", js.int_of(total)).with("more", .Bool(more))
+}
+
+priv fn reviews_wall(req: http.Request) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let source = reviews.source_param(query(req, "source") ?? "") ?? ""
+    let shown = std.num.clamp<i64>(txt.whole(query(req, "shown") ?? "") ?? reviews.PAGE_SIZE, reviews.PAGE_SIZE, MOST_SHOWN)
+    shown -= shown % reviews.PAGE_SIZE
+
+    let first = bd.read("reviews:${txt.or(source, "all")}:$shown", ["bd:reviews"], { c => bd.heard(try first_reviews(c, shown, source)) }) ?? .Null
+    let bundle = home_bundle()
+    // The platforms for the filter, from the newest 50.
+    let newest = bd.read("reviews:sources", ["bd:reviews"], { c => bd.heard(try bd.review_page(c, 50, 0, "")) }) ?? .Null
+    let me = signed_in(req)
+
+    let list = first.k("items").items()
+    let probe = newest.k("items").items()
+    let sources = reviews.sources_in(if probe.len() > 0 { probe.view_of() } else { list.view_of() })
+    let s = reviews.summarize(bundle.k("reviews"), first.k("totalCount").count())
+    let average = if s.average is .Some(a) { std.text.fmt_f64_fixed(a, 1) } else { "" }
+    let rated = average.len() > 0
+
+    let cards: Vec<html.Html> = []
+    for i in 0..list.len() { cards.push(review_card(list[i], i)) }
+    let chips: Vec<html.Html> = [review_chip("All", "/reviews", source.len() == 0)]
+    for one in sources { chips.push(review_chip(reviews.source_label(one), "/reviews?source=$one", one == source)) }
+    let empty = if source.len() > 0 { "No ${reviews.source_label(source)} reviews yet." } else {
+        "No reviews yet. Connect Google or Yelp in BusinessDash, or add reviews in the dashboard, and they'll appear here."
+    }
+    let more = first.k("more").yes() && shown < MOST_SHOWN
+    let wanted = shown + reviews.PAGE_SIZE
+
+    html"""
+        <section class="reviews-summary" aria-label="${if rated { "Rating" } else { "Write a review" }}">
+          ${if !rated { none() } else { html"""
+          <div class="reviews-summary__score">
+            <span class="reviews-summary__average">${average}</span>
+            <span class="review-stars" role="img" aria-label="${average} out of 5">${reviews.stars(s.average)}</span>
+            <span class="reviews-summary__count">${s.total} ${if s.total == 1 { "review" } else { "reviews" }}</span>
+          </div>
+          <ul class="reviews-bars">${html.each(s.bars, { b => review_bar(b) })}</ul>
+          """ }}
+          <div class="reviews-summary__write">
+            <bd-review-writer data-write-url="/reviews/write" data-sign-in-href="/my-account?next=%2Freviews">
+              ${data(js.obj().with("signedIn", .Bool(me.is_some())))}
+            </bd-review-writer>
+          </div>
+        </section>
+        ${if sources.len() > 1 { html"<nav aria-label=\"Platform\"><ul class=\"reviews-filter\">${chips}</ul></nav>" } else { none() }}
+        ${if cards.len() == 0 { html"<p class=\"reviews-empty\">${empty}</p>" } else { html"<ul class=\"review-wall\">${cards}</ul>" }}
+        ${if cards.len() > 0 && more { html"""
+        <p class="reviews-more"><a class="bd-btn bd-btn--ghost" href="/reviews?${if source.len() > 0 { "source=$source&" } else { "" }}shown=${wanted}#review-${shown}">Show more reviews</a></p>
+        """ } else { none() }}
+        """
+}
+
+priv fn review_chip(label: str, href: str, current: bool) -> html.Html {
+    html"""
+        <li><a href="${href}" aria-current="${current}">${label}</a></li>
+        """
+}
+
+priv fn review_bar(b: reviews.Bar) -> html.Html {
+    let label = "${b.stars} ${if b.stars == 1 { "star" } else { "stars" }}: ${b.count}"
+    html"""
+        <li aria-label="${label}">
+          <span>${b.stars} ★</span>
+          <span class="reviews-bars__track"><span class="reviews-bars__fill" style="width: ${html.Css.Value.percent(txt.round(b.share * 100.0).to_f32())}"></span></span>
+          <span>${b.count}</span>
+        </li>
+        """
+}
+
+/// Photo or initial, name, stars, date, text, photos, and where it came from.
+priv fn review_card(r: js.Ref, i: u64) -> html.Html {
+    let name = reviews.reviewer_name(r)
+    let avatar = reviews.web_url(r.k("reviewerImageUrl").s())
+    let platform = reviews.platform_name(r.k("source").s())
+    let rating = r.k("rating").num()
+    let photos: Vec<html.Html> = []
+    for p in r.k("photos").strs() {
+        if reviews.web_url(p) is .Some(url) { photos.push(html"<li><img src=\"${url}\" alt=\"\" loading=\"lazy\"></li>") }
+    }
+    let verified = r.k("verified").yes()
+    html"""
+        <li class="review-card" id="review-${i}">
+          <div class="review-card__head">
+            ${if avatar is .Some(a) { html"<img class=\"review-card__avatar\" src=\"${a}\" alt=\"\" loading=\"lazy\">" } else { html"<span class=\"review-card__avatar\" aria-hidden=\"true\">${reviews.initial(name)}</span>" }}
+            <div>
+              <p class="review-card__name">${name}</p>
+              <p class="review-card__meta"><span class="review-stars" role="img" aria-label="${txt.round(rating ?? 0.0)} out of 5">${reviews.stars(rating)}</span> · ${txt.short_date(r.k("timeCreated").s())}</p>
+            </div>
+          </div>
+          <p class="review-card__text">${r.k("text")}</p>
+          ${if photos.len() > 0 { html"<ul class=\"review-card__photos\" aria-label=\"Photos from the reviewer\">${photos}</ul>" } else { none() }}
+          ${if platform.is_none() && !verified { none() } else { html"""
+          <p class="review-card__foot">
+            ${if platform is .Some(p) { html"<span class=\"review-card__platform\">${p}</span>" } else { none() }}
+            ${if verified { html"<span class=\"review-card__verified\">✓ Verified</span>" } else { none() }}
+            ${if reviews.link(r) is .Some(href) { html"<a class=\"review-card__link\" href=\"${href}\" target=\"_blank\" rel=\"noopener noreferrer\">Read on ${platform.clone() ?? ""}</a>" } else { none() }}
+          </p>
+          """ }}
+        </li>
+        """
+}
+
+/// `{ rating, title?, body }` from <bd-review-writer>, for the signed-in customer.
+pub fn write_review(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if json_refusal(req) is .Some(no) { return no }
+    let .Ok(c) = try bd.client() else { return refuse(503, "Reviews aren't connected yet.") }
+    let .Some(who) = signed_in(req) else { return refuse(401, "Sign in to write a review.") }
+    let checked = reviews.check(json_body(req).r())
+    match checked {
+        .Err(message) => refuse(400, message)
+        .Ok(review) => {
+            let p = bd.portal(c, who.token, who.me.k("organizationId").text())
+            if bd.heard(try p.submit_review(review)).is_none() { return refuse(502, "Couldn't send your review. Try again.") }
+            json(200, js.obj().with("ok", .Bool(true)))
+        }
+    }
+}

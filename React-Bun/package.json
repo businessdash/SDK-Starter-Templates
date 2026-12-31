@@ -10,14 +10,20 @@
     "build": "tsc -b && vite build",
     "preview": "bun run server.ts",
     "lint": "eslint .",
+    "bd:audit": "bun node_modules/@businessdash/sdk/dist/cli.js audit",
+    "bd:doctor": "bun node_modules/@businessdash/sdk/dist/cli.js doctor",
+    "bd:restore": "bun node_modules/@businessdash/sdk/dist/cli.js restore",
+    "bd:update": "bun node_modules/@businessdash/sdk/dist/cli.js update",
     "sync-schema": "bun node_modules/@businessdash/sdk/dist/cli.js sync-schema --config bd.config.ts",
     "sync-content": "bun node_modules/@businessdash/sdk/dist/cli.js sync-content --config bd.config.ts",
     "print-schema": "bun node_modules/@businessdash/sdk/dist/cli.js print-schema --config bd.config.ts",
     "sync-data-model": "bun node_modules/@businessdash/sdk/dist/cli.js sync-data-model --config bd.data-model.config.ts",
-    "print-data-model": "bun node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts"
+    "print-data-model": "bun node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts",
+    "view-data-model": "bun node_modules/@businessdash/sdk/dist/cli.js view-data-model",
+    "seed": "bun node_modules/@businessdash/sdk/dist/cli.js sync-records --records-dir ./bd-records"
   },
   "dependencies": {
-    "@businessdash/sdk": "^1.0.1",
+    "@businessdash/sdk": "^1.2.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "zod": "^4.6.7"
@@ -38,7 +44,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",
-    "vite": "^8.2.4"
+    "vite": "^8.4.6"
   },
   "pnpm": {
     "overrides": {

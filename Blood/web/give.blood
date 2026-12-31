@@ -1,0 +1,293 @@
+/// `/give`: one-time and monthly gifts, paid on Stripe's own page.
+///
+/// The donor always sees the exact cents "cover the fee" adds before paying.
+/// `fee_for` says which amount the page last showed the fee for; when the
+/// posted amount is another one, the page comes back with the right fee
+/// instead of going on to Stripe. With htmx the fee follows the choice, so that
+/// only happens without JavaScript.
+namespace web
+
+/// The form's boxes, as they are drawn again after a mistake.
+priv struct Gift {
+    monthly: bool = false
+    /// Cents. None when nothing usable was chosen.
+    amount: Option<i64> = .None
+    custom: str = ""
+    cover: bool = false
+    updates: bool = false
+    name: str = ""
+    email: str = ""
+    message: str = ""
+    /// What is wrong, above the button.
+    problem: str = ""
+}
+
+/// Shown until Business Dash is connected. It takes no money, and the tax line
+/// is a note: that sentence is never this site's to write.
+priv const SAMPLE_PAGE: str = """
+    {"title":"Support our work","appeal":"This is a sample giving page. Connect Business Dash, turn on Donations, and yours appears here.","presetAmountsCents":[2500,5000,10000],"monthlyPresetAmountsCents":[1000,2500,5000],"allowOneTime":true,"allowMonthly":true,"defaultFrequency":"one_time","minAmountCents":100,"maxAmountCents":1000000,"currency":"usd","offerCoverFees":true,"coverFee":{"rateBps":290,"fixedCents":30},"taxStatement":"Your organization's tax statement from Business Dash appears here, word for word."}
+    """
+
+/// The giving page, or null when Business Dash can't be read.
+priv fn giving() -> js.Val needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if !bd.configured() { return js.parse(SAMPLE_PAGE) ?? .Null }
+    bd.read_for("donations:page", ["bd:donations"], 60_000, { c => bd.heard(try bd.donations.page(c)) }) ?? .Null
+}
+
+pub fn give(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if posted(req) && !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let p = giving()
+    if !bd.donations.is_accepting(p.r()) { return no_giving() }
+    if posted(req) { return give_post(req, p) }
+    let g = Gift { monthly: starts_monthly(p.r()) }
+    g.amount = default_amount(presets(p.r(), g.monthly))
+    give_page(200, p, g)
+}
+
+/// Giving is off, Stripe isn't connected yet, or Business Dash didn't answer.
+priv fn no_giving() -> http.Response needs { bd.Site } {
+    give_shell(200, "Give", html"""
+        <h1>Give</h1>
+        <p class="notice">Online giving isn't open right now. Please check back soon, or <a href="/#contact">get in touch</a>.</p>
+        """)
+}
+
+priv fn give_shell(status: u16, title: str, content: html.Html) -> http.Response needs { bd.Site } {
+    let p = page(title, content.clone())
+    p.head = stylesheets(["bd-give-book.css"])
+    private_page(status, p)
+}
+
+// ── amounts ──────────────────────────────────────────────────────────────
+
+priv fn starts_monthly(p: js.Ref) -> bool {
+    p.k("allowMonthly").yes() && (p.k("defaultFrequency").s() == "monthly" || !p.k("allowOneTime").yes())
+}
+
+/// The preset amounts, in cents. A business may set none.
+priv fn presets(p: js.Ref, monthly: bool) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for v in p.k(if monthly { "monthlyPresetAmountsCents" } else { "presetAmountsCents" }).items() {
+        if v.int() is .Some(n) { if n > 0 && out.len() < 12 { out.push(n) } }
+    }
+    out
+}
+
+/// The one picked at first: the middle one.
+priv fn default_amount(list: [i64]) -> Option<i64> { if list.len() > 0 { .Some(list[(list.len() - 1) / 2]) } else { .None } }
+
+priv fn cash(p: js.Ref, amount: i64) -> str { money.cents(.Some(amount), p.k("currency").s()) }
+
+/// "25", "$25.50" or "1,000" as cents, read digit by digit so 0.29 stays 29.
+pub fn typed_cents(raw: str) -> Option<i64> {
+    let whole: i64 = 0
+    let part: i64 = 0
+    let digits: u64 = 0
+    let after: Option<u64> = .None
+    let t = txt.trim(raw)
+    let start: u64 = if t.starts_with("$$") { 1 } else { 0 }
+    for i in start..t.len() {
+        let b = t.byte(i)
+        if b == ',' && after.is_none() { continue }
+        if b == '.' && after.is_none() { after = .Some(0); continue }
+        if b < '0' || b > '9' { return .None }
+        let n = (b - '0').to_i64()
+        digits += 1
+        if after is .Some(places) {
+            if places >= 2 { return .None }
+            part = part * 10 + n
+            after = .Some(places + 1)
+        } else {
+            if whole > 100_000_000 { return .None }
+            whole = whole * 10 + n
+        }
+    }
+    if digits == 0 { return .None }
+    if after == .Some(1) { part *= 10 }
+    .Some(whole * 100 + part)
+}
+
+/// What is wrong with an amount, or "".
+pub fn amount_problem(p: js.Ref, amount: Option<i64>) -> str {
+    let .Some(n) = amount else { return "Choose an amount, or type one like 25 or 25.50." }
+    let least = p.k("minAmountCents").int() ?? 1
+    let most = p.k("maxAmountCents").int() ?? 100_000_000
+    if n < least || n > most || n <= 0 { return "Choose an amount from ${cash(p, least)} to ${cash(p, most)}." }
+    ""
+}
+
+/// The amount and frequency boxes, from a post or from `/give/fee`'s query.
+priv fn chosen(p: js.Ref, value: str -> str) -> Gift {
+    let monthly = if p.k("allowMonthly").yes() && p.k("allowOneTime").yes() { value("frequency") == "monthly" } else { starts_monthly(p) }
+    let custom = txt.take(txt.trim(value("custom")), 20)
+    // A typed amount wins over a button.
+    let amount = if custom.len() > 0 { typed_cents(custom) } else { txt.whole(value(if monthly { "preset_monthly" } else { "preset_one_time" })) }
+    Gift { monthly, amount, custom, cover: value("coverFees") == "on" }
+}
+
+// ── the page ─────────────────────────────────────────────────────────────
+
+priv fn give_page(status: u16, p: js.Val, g: Gift) -> http.Response needs { bd.Site } {
+    let r = p.r()
+    let both = r.k("allowMonthly").yes() && r.k("allowOneTime").yes()
+    let title = r.k("title").text() ?? "Give"
+    let appeal = if r.k("appealHtml").text() is .Some(h) { made(post_html.safe(h)) } else if r.k("appeal").text() is .Some(t) { html"<p class=\"pre-line\">${t}</p>" } else { none() }
+    let how = if !both { none() } else { html"""
+        <fieldset class="picks">
+          <legend>How often</legend>
+          <label class="pick" for="give-one_time"><input type="radio" name="frequency" id="give-one_time" value="one_time"${html.flag("checked", !g.monthly)}> One time</label>
+          <label class="pick" for="give-monthly"><input type="radio" name="frequency" id="give-monthly" value="monthly"${html.flag("checked", g.monthly)}> Monthly</label>
+        </fieldset>
+        """ }
+    let content = html"""
+        <h1>${title}</h1>
+        ${appeal}
+        ${if g.problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\" id=\"give-problem\">${g.problem}</p>" } else { none() }}
+        <form class="give" method="post" action="/give">
+          ${how}
+          ${if r.k("allowOneTime").yes() { amounts(r, g, false) } else { none() }}
+          ${if r.k("allowMonthly").yes() { amounts(r, g, true) } else { none() }}
+          <p class="field"><label for="give-custom">Another amount</label>
+            <input id="give-custom" name="custom" inputmode="decimal" autocomplete="off" maxlength="20" placeholder="${cash(r, r.k("minAmountCents").int() ?? 100)} or more" value="${g.custom}"></p>
+          <div id="give-fee" hx-get="/give/fee" hx-trigger="change from:closest form, input delay:300ms from:#give-custom" hx-include="closest form" hx-params="frequency,preset_one_time,preset_monthly,custom,coverFees" hx-swap="innerHTML" hx-sync="this:replace">${fee_box(r, g)}</div>
+          <p class="field"><label for="give-name">Your name</label>
+            <input id="give-name" name="name" autocomplete="name" maxlength="120" required value="${g.name}"></p>
+          <p class="field"><label for="give-email">Email</label>
+            <input id="give-email" name="email" type="email" autocomplete="email" maxlength="254" required value="${g.email}"></p>
+          <p class="field"><label for="give-message">A note (optional)</label>
+            <textarea id="give-message" name="message" maxlength="500">${g.message}</textarea></p>
+          ${if r.k("offerEmailUpdates").yes() { html"<p><label for=\"give-updates\"><input type=\"checkbox\" id=\"give-updates\" name=\"emailUpdates\"${html.flag("checked", g.updates)}> Email me updates</label></p>" } else { none() }}
+          <p><button type="submit">Go to payment</button></p>
+          <p class="muted">You pay on Stripe's secure page. Your receipt comes by email.</p>
+          <p class="tax">${r.k("taxStatement")}</p>
+        </form>
+        <p class="muted">Already give monthly? <a href="/give/manage">Pause, change or end your gift</a>.</p>
+        """
+    give_shell(status, title, content)
+}
+
+/// The amounts for one frequency. Both sets are on the page; the stylesheet
+/// hides the one that isn't chosen, and the server reads only the right one.
+priv fn amounts(p: js.Ref, g: Gift, monthly: bool) -> html.Html {
+    let list = presets(p, monthly)
+    if list.len() == 0 { return none() }
+    let kind = if monthly { "monthly" } else { "one_time" }
+    let picked: Option<i64> = if g.custom.len() == 0 && g.monthly == monthly { g.amount } else { .None }
+    if g.monthly != monthly { picked = default_amount(list) }
+    let buttons = html.each(list, { n => html"""
+        <label class="pick" for="give-${kind}-${n}"><input type="radio" name="preset_${kind}" id="give-${kind}-${n}" value="${n}"${html.flag("checked", picked == .Some(n))}> ${cash(p, n)}</label>
+        """ })
+    html"""
+        <fieldset class="picks picks-${kind}">
+          <legend>${if monthly { "Each month" } else { "Amount" }}</legend>
+          ${buttons}
+        </fieldset>
+        """
+}
+
+/// "Cover the fee", with the cents it adds to the amount chosen now.
+priv fn fee_box(p: js.Ref, g: Gift) -> html.Html {
+    if !p.k("offerCoverFees").yes() { return none() }
+    if g.amount.is_none() || amount_problem(p, g.amount).len() > 0 {
+        return html"<p class=\"muted\">Choose an amount to see what covering the processing fee adds.</p>"
+    }
+    let amount = g.amount ?? 0
+    let fee = bd.donations.cover_fee_cents(p, amount)
+    let each = if g.monthly { " each month" } else { "" }
+    html"""
+        <input type="hidden" name="fee_for" value="${amount}">
+        <p><label for="give-cover"><input type="checkbox" id="give-cover" name="coverFees"${html.flag("checked", g.cover)}> Add ${cash(p, fee)} to cover the processing fee on ${cash(p, amount)}</label></p>
+        <p class="give-total" aria-live="polite">You pay <strong>${cash(p, if g.cover { amount + fee } else { amount })}</strong>${each}</p>
+        """
+}
+
+/// The fee box alone, for htmx.
+pub fn give_fee(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let p = giving()
+    let sent = pairs(std.text.from_utf8_lossy(req.query()))
+    let g = chosen(p.r(), { name => first_of(sent, name) })
+    text(200, fee_box(p.r(), g).as_str().to_owned(), "text/html; charset=utf-8").with_header("Cache-Control", "no-store")
+}
+
+pub fn first_of(sent: [bd.Pair], name: str) -> str {
+    for x in sent { if x.name == name { return x.value.clone() } }
+    ""
+}
+
+// ── the post ─────────────────────────────────────────────────────────────
+
+priv fn give_post(req: http.Request, p: js.Val) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let r = p.r()
+    let g = chosen(r, { name => post.text(name) })
+    g.name = txt.take(txt.trim(post.text("name")), 120)
+    g.email = txt.take(txt.trim(post.text("email")), 254)
+    g.message = txt.take(txt.trim(post.text("message")), 500)
+    g.updates = post.text("emailUpdates") == "on"
+    g.cover = g.cover && r.k("offerCoverFees").yes()
+
+    g.problem = amount_problem(r, g.amount)
+    if g.problem.len() == 0 && g.name.len() == 0 { g.problem = "Add your name." }
+    if g.problem.len() == 0 && !forms.email_ok(g.email) { g.problem = "Add an email address for your receipt, like name@example.com." }
+    let amount = g.amount ?? 0
+    if g.problem.len() == 0 && g.cover && txt.whole(post.text("fee_for")) != .Some(amount) {
+        g.problem = "Covering the fee on ${cash(r, amount)} adds ${cash(r, bd.donations.cover_fee_cents(r, amount))}. Press the button again to go on."
+        return give_page(200, p, g)
+    }
+    if g.problem.len() > 0 { return give_page(422, p, g) }
+
+    let .Ok(c) = try bd.client() else {
+        g.problem = "This is a sample page, so nothing was charged. Connect Business Dash to take gifts."
+        return give_page(200, p, g)
+    }
+    let origin = bd.Site.settings().origin
+    let frequency = if g.monthly { "monthly" } else { "one_time" }
+    let input = js.obj()
+        .with("amountCents", js.int_of(amount))
+        .with_s("frequency", frequency)
+        .with("coverFees", .Bool(g.cover))
+        .with("donor", js.obj().with_s("name", g.name).with_s("email", g.email))
+        .with_opt("message", txt.some(g.message))
+        .with_s("successUrl", "$origin/give/thanks?gift=$frequency")
+        .with_s("cancelUrl", "$origin/give")
+    if r.k("offerEmailUpdates").yes() { input.set("emailUpdates", .Bool(g.updates)) }
+    match (try bd.donations.start_checkout(c, input)) {
+        .Ok(a) => {
+            let url = a.k("url").s()
+            if url.starts_with("https://") { return redirect(url) }
+            std.sys.Stdio.eprintln("Business Dash gave no payment page for a gift")
+            g.problem = "The payment page couldn't be opened. Nothing was charged. Try again in a moment."
+            give_page(502, p, g)
+        }
+        .Err(e) => {
+            // A 400 here is about this site's setup or the amount; its words
+            // (a return address that isn't verified) are for the log.
+            std.sys.Stdio.eprintln("${e.log_line()}${if e.status() == 400 || e.status() == 403 { ": ${e.message()}" } else { "" }}")
+            g.problem = match e.status() {
+                409 => "Online giving isn't open right now. Nothing was charged."
+                400 => "That gift couldn't be started. Check the amount and your details. Nothing was charged."
+                _ => "The payment page couldn't be opened. Nothing was charged. Try again in a moment."
+            }
+            give_page(if e.status() == 400 { 422 } else { 502 }, p, g)
+        }
+    }
+}
+
+/// Where Stripe sends the donor back. Anyone can open this address, so it says
+/// thank you and claims no amount.
+pub fn give_thanks(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let p = giving()
+    let words = if p.k("thankYouHtml").text() is .Some(h) { made(post_html.safe(h)) } else { html"<p class=\"pre-line\">${p.k("thankYouMessage").text() ?? "Your gift means a lot to us."}</p>" }
+    give_shell(200, "Thank you", html"""
+        <h1>Thank you</h1>
+        ${words}
+        <p>Your receipt is on its way by email.</p>
+        ${if query(req, "gift") == .Some("monthly") { html"<p>You can <a href=\"/give/manage\">pause, change or end your monthly gift</a> at any time.</p>" } else { none() }}
+        <p><a href="/">Back to the home page</a></p>
+        """)
+}
+
+test "typed amounts" {
+    assert typed_cents("25") == .Some(2500) && typed_cents(" $$1,000.5 ") == .Some(100_050) && typed_cents("0.29") == .Some(29) && typed_cents(".5") == .Some(50)
+    for bad in ["", "-5", "1e9", "2.555", "1.2.3", "$$", ".", "9".repeat(60), "١٢", "NaN", "1.0,0"] { assert typed_cents(bad).is_none() }
+}

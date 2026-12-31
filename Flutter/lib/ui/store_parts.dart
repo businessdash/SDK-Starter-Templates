@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:businessdash_sdk/businessdash_sdk.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -106,36 +108,35 @@ class StoreResultsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 8,
       children: [
-        Text('$count ${count == 1 ? 'product' : 'products'}', style: theme.textTheme.bodyMedium),
-        if (loading)
-          const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
-        else if (failed)
-          Flexible(
-            child: Text("Couldn't update. Try again.",
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
-          ),
-        const Spacer(),
-        Flexible(
-          flex: 3,
-          child: TextButton.icon(
-            onPressed: onFilters,
-            icon: const Icon(Icons.tune, size: 18),
-            label: Text(
-              '${filterCount > 0 ? 'Filters ($filterCount)' : 'Filters'} · ${storeSorts[sort]}',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            Text('$count ${count == 1 ? 'product' : 'products'}', style: theme.textTheme.bodyMedium),
+            if (loading)
+              const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          ],
+        ),
+        if (failed && !loading)
+          Text("Couldn't update. Try again.",
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+        TextButton.icon(
+          onPressed: onFilters,
+          icon: const Icon(Icons.tune, size: 18),
+          label: Text('${filterCount > 0 ? 'Filters ($filterCount)' : 'Filters'} · ${storeSorts[sort]}'),
         ),
       ],
     );
   }
 }
 
-/// The products, two across on a phone and more when wider: a
-/// [ProductCard] each. A sliver, for a [CustomScrollView].
+/// The products, two across on a phone, more when wider and one when the text
+/// is large: a [ProductCard] each. A sliver, for a [CustomScrollView].
 class SliverProductGrid extends StatelessWidget {
   const SliverProductGrid({super.key, required this.products});
 
@@ -144,19 +145,25 @@ class SliverProductGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverLayoutBuilder(
         builder: (context, constraints) {
-          // A card is its square photo plus room for the text under it.
-          const gap = 12.0;
-          final columns = (constraints.crossAxisExtent / 240).ceil().clamp(2, 6);
-          final width = (constraints.crossAxisExtent - gap * (columns - 1)) / columns;
-          return SliverGrid.builder(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: gap,
-              crossAxisSpacing: gap,
-              mainAxisExtent: width + MediaQuery.textScalerOf(context).scale(132),
+          final card = MediaQuery.textScalerOf(context).scale(240);
+          final columns = (constraints.crossAxisExtent / card).ceil().clamp(1, 6);
+          return SliverList.separated(
+            itemCount: (products.length / columns).ceil(),
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            // A row is as tall as its tallest card, whatever the names and
+            // prices take.
+            itemBuilder: (context, row) => IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  for (var i = row * columns; i < (row + 1) * columns; i++)
+                    Expanded(
+                      child: i < products.length ? ProductCard(product: products[i]) : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
             ),
-            itemCount: products.length,
-            itemBuilder: (context, index) => ProductCard(product: products[index]),
           );
         },
       );
@@ -202,7 +209,7 @@ class _StoreFilterSheetState extends State<StoreFilterSheet> {
     final low = widget.listing?.minDollars;
     final high = widget.listing?.maxDollars;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.paddingOf(context).bottom)),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -265,6 +272,7 @@ class _StoreFilterSheetState extends State<StoreFilterSheet> {
             Text('Rating', style: theme.textTheme.labelLarge),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
                 for (final stars in [4, 3, 2])
                   ChoiceChip(
@@ -311,7 +319,7 @@ class StoreNotice extends StatelessWidget {
 }
 
 /// A line in the cart: photo, name, option, price each, − and + (− at one
-/// removes it), Remove, and the line's total. Null callbacks disable them
+/// removes it), Remove, and the line's total beside it. Null callbacks disable them
 /// (while the cart is busy).
 class CartLine extends StatelessWidget {
   const CartLine({
@@ -350,38 +358,49 @@ class CartLine extends StatelessWidget {
           ),
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 2,
               children: [
                 Text(item.name ?? 'Item', style: theme.textTheme.titleSmall),
                 // The style and options, as the store wrote them.
                 if (item.variantTitle?.isNotEmpty ?? false) Text(item.variantTitle!, style: theme.textTheme.bodySmall),
                 // Cart lines arrive DECIMAL, unlike product cards.
-                Text(Money.amount(item.unitPrice, currency: currency), style: theme.textTheme.bodySmall),
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
                   children: [
-                    IconButton(
-                      tooltip: item.quantity <= 1 ? 'Remove' : 'One fewer',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.remove),
-                      onPressed: onDecrease,
+                    Text(Money.amount(item.unitPrice, currency: currency), style: theme.textTheme.bodySmall),
+                    Text(Money.amount(item.subtotal ?? (item.unitPrice ?? 0) * item.quantity, currency: currency),
+                        style: theme.textTheme.titleSmall),
+                  ],
+                ),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: item.quantity <= 1 ? 'Remove' : 'One fewer',
+                          icon: const Icon(Icons.remove),
+                          onPressed: onDecrease,
+                        ),
+                        Text('${item.quantity}', semanticsLabel: 'Quantity ${item.quantity}'),
+                        IconButton(
+                          tooltip: 'One more',
+                          icon: const Icon(Icons.add),
+                          onPressed: onIncrease,
+                        ),
+                      ],
                     ),
-                    Text('${item.quantity}', semanticsLabel: 'Quantity ${item.quantity}'),
-                    IconButton(
-                      tooltip: 'One more',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.add),
-                      onPressed: onIncrease,
-                    ),
-                    const Spacer(),
                     TextButton(onPressed: onRemove, child: const Text('Remove')),
                   ],
                 ),
               ],
             ),
           ),
-          Text(Money.amount(item.subtotal ?? (item.unitPrice ?? 0) * item.quantity, currency: currency),
-              style: theme.textTheme.titleSmall),
         ],
       ),
     );
@@ -455,21 +474,31 @@ class CartSummaryBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      spacing: 8,
-      children: [
-        Expanded(
-          child: Column(
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text('Subtotal', style: theme.textTheme.bodySmall),
               Text(Money.amount(subtotal, currency: currency), style: theme.textTheme.titleMedium),
             ],
           ),
-        ),
-        TextButton(onPressed: onClear, child: const Text('Clear')),
-        FilledButton(onPressed: onCheckout, child: const Text('Checkout')),
-      ],
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              TextButton(onPressed: onClear, child: const Text('Clear')),
+              FilledButton(onPressed: onCheckout, child: const Text('Checkout')),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

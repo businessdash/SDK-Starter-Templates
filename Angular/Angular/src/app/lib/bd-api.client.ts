@@ -17,6 +17,9 @@
 import type { ProductPageData } from "../shop/shop";
 import type { CompareColumn } from "../shop/shop-elements";
 // [/bd:store]
+// [bd:subscriptions]
+import type { PlanPage } from "@businessdash/sdk/plans";
+// [/bd:subscriptions]
 // [bd:blog]
 import type {
 	BlogCategory,
@@ -26,6 +29,7 @@ import type {
 } from "@businessdash/sdk/contracts";
 // [/bd:blog]
 import type { ReviewsPageData } from "../shop/reviews-page";
+import type { AccountJob } from "./account-work";
 
 /** Resolve a path against the current origin (works in SSR + browser). */
 function apiUrl(path: string): string {
@@ -214,20 +218,14 @@ export type ProductAddonsPayload = { items: ProductAddon[] };
 // [/bd:store]
 
 // [bd:subscriptions]
-export type Subscription = {
-	id: string;
-	name: string;
-	description: string | null;
-	imageUrl: string | null;
-	amountCents: number;
-	interval: string;
+/** The plans page; `page` is null when the plans couldn't be loaded. */
+export type PlansPayload = {
+	page: PlanPage | null;
+	/** Choosing a plan needs a signed-in customer. */
+	signedIn: boolean;
 };
-export type SubscriptionsPayload = {
-	items: Subscription[];
-	configured?: boolean;
-	/** Subscribing needs a signed-in customer. */
-	signedIn?: boolean;
-};
+/** The members page's content, or where to go without a plan. */
+export type MembersPayload = { title: string; body: string } | { href: string };
 /** The customer's plan, as the portal reports it. */
 export type CustomerPlan = {
 	hasAccess: boolean;
@@ -304,7 +302,7 @@ export type PortalMe = {
 	role?: string | null;
 	work?: {
 		unlinked: boolean;
-		jobs: Array<{ id: string; name: string | null; status: string; dueDate: string | null }>;
+		jobs: AccountJob[];
 		summary?: {
 			openJobCount: number;
 			pendingQuoteCount: number;
@@ -448,13 +446,16 @@ export const bdApi = {
 	// [/bd:store]
 
 	// [bd:subscriptions]
-	subscriptions: () => getJson<SubscriptionsPayload>("/api/bd/subscriptions"),
-	/** A Stripe URL for the signed-in customer, or where to sign in first. */
-	subscribe: (id: string) =>
-		sendJson<{ url?: string; signIn?: string }>(
+	plans: (yearly: boolean) =>
+		getJson<PlansPayload>(`/api/bd/subscriptions${yearly ? "?billing=year" : ""}`),
+	/** A Stripe URL for the signed-in customer, where to sign in first, or why not. */
+	choosePlan: (id: string, priceId: string, period: string | null) =>
+		sendJson<{ url?: string; signIn?: string; error?: string }>(
 			`/api/bd/subscriptions/${encodeURIComponent(id)}/checkout`,
 			"POST",
+			{ priceId, period },
 		),
+	members: () => getJson<MembersPayload>("/api/bd/members"),
 	/** Cancel at the end of the paid period, or take the cancel back. */
 	changePlan: (intent: "cancel" | "resume") =>
 		sendJson<{ cancelAtPeriodEnd: boolean; accessUntil: string | null }>(
@@ -492,7 +493,7 @@ export const bdApi = {
 	},
 
 	portalMe: () => getJson<PortalMe>("/api/bd/portal/me"),
-	submitReview: (input: { rating: number; title?: string; body: string }) =>
+	submitReview: (input: { rating: number; title?: string; body: string; jobId?: string }) =>
 		sendJson<{ ok: boolean; status?: string }>("/api/bd/portal/review", "POST", input),
 
 	// [bd:booking]

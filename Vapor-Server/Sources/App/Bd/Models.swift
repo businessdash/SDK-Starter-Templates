@@ -195,17 +195,68 @@ struct ReviewListResponse: Content {
     let nextOffset: Int?
 }
 
+/// A plan for sale, with every way to pay. All amounts are **integer cents**.
 struct SubscriptionPlan: Content {
+    struct Feature: Content {
+        let text: String
+        /// Listed on the plan and not available yet.
+        let comingSoon: Bool
+    }
+
+    struct Price: Content {
+        struct Promotion: Content { let description: String? }
+
+        /// Pass as `priceId` to `startPlanCheckout`.
+        let id: String
+        let label: String
+        /// `recurring`, or `one_time` (lifetime).
+        let kind: String
+        let interval: String?
+        /// 3 with `month` = every 3 months.
+        let intervalCount: Int?
+        let amountCents: Int
+        let currency: String?
+        let isDefault: Bool?
+        let promotion: Promotion?
+
+        func isEvery(_ period: String) -> Bool {
+            kind == "recurring" && interval == period && (intervalCount ?? 1) == 1
+        }
+    }
+
+    /// What a plan charges for each person. `basis`: `each` or `added`.
+    struct PerUnit: Content {
+        let name: String
+        let amountCents: Int
+        let minimum: Int
+        let basis: String
+    }
+
     let id: String
     let name: String
-    /// **Integer cents** — named `amountCents`, not `priceCents`.
-    let amountCents: Int?
-    let interval: String?
+    let tagline: String?
+    let description: String?
+    let imageUrl: String?
+    let isFeatured: Bool?
+    let trialDays: Int?
+    let features: [Feature]?
+    let highlights: [String]?
+    let perUnit: PerUnit?
+    let prices: [Price]?
 }
 
 struct SubscriptionListResponse: Content {
     let items: [SubscriptionPlan]
-    var subscriptions: [SubscriptionPlan] { items }
+}
+
+struct PlanCheckout: Content {
+    let priceId: String?
+    let successUrl: String
+    let cancelUrl: String
+}
+
+struct PlanCheckoutSession: Content {
+    let stripeUrl: String
 }
 
 struct DataModelRecord: Content {

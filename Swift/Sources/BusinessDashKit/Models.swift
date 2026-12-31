@@ -492,6 +492,34 @@ public struct SubscriptionPlan: Decodable, Sendable, Identifiable, Equatable {
     public let trialDays: Int?
     /// Every way to pay. Only from ``SubscriptionsResource/plans()``.
     public let prices: [SubscriptionPlanPrice]?
+    /// One short line under the name.
+    public let tagline: String?
+    /// The few facts to show first.
+    public let highlights: [String]?
+    /// What the plan includes, line by line.
+    public let features: [SubscriptionPlanFeature]?
+    /// The plan the business wants noticed.
+    public let isFeatured: Bool?
+    /// A price per person, on a plan that charges by the person.
+    public let perUnit: SubscriptionPlanPerUnit?
+}
+
+/// One line of what a plan includes.
+public struct SubscriptionPlanFeature: Decodable, Sendable, Equatable {
+    public let text: String
+    /// Listed on the plan and not available yet.
+    public let comingSoon: Bool
+}
+
+/// What a plan charges for each person.
+public struct SubscriptionPlanPerUnit: Decodable, Sendable, Equatable {
+    /// What one is called: "rep", "employee".
+    public let name: String
+    public let amountCents: Int
+    /// The fewest a buyer may hold.
+    public let minimum: Int
+    /// `each`: the plan's price is for one person. `added`: on top of it.
+    public let basis: String
 }
 
 /// One way to pay for a plan: monthly, annual, one-time lifetime...
@@ -512,6 +540,12 @@ public struct SubscriptionPlanPrice: Decodable, Sendable, Identifiable, Equatabl
     public let bonuses: [SubscriptionPlanBonus]
     /// Applied at checkout with no code.
     public let promotion: SubscriptionPlanPromotion?
+    /// What a store charges for it instead, when the app sells through one.
+    public private(set) var offer: PlanOffer?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, kind, interval, intervalCount, amountCents, currency, isDefault, bonuses, promotion
+    }
 
     /// "/month", "/3 months", or "" for a one-time price.
     public var perInterval: String {
@@ -569,6 +603,8 @@ public struct SubscriptionListResponse: Decodable, Sendable {
 // MARK: - Customer portal
 
 public struct CustomerWorkBundle: Decodable, Sendable {
+    /// True when the sign-in's email matches no customer of this business yet.
+    public let unlinked: Bool?
     public let jobs: [CustomerJob]?
     public let quotes: [CustomerQuote]?
     public let invoices: [CustomerInvoice]?
@@ -580,6 +616,8 @@ public struct CustomerJob: Decodable, Sendable, Identifiable, Equatable {
     public let status: String?
     public let startDate: String?
     public let dueDate: String?
+    /// Set once the job is done.
+    public let statusCompletedAt: String?
 }
 
 /// ⚠️ Portal money is **DECIMAL**, not cents.

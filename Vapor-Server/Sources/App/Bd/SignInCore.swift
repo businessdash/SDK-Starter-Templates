@@ -25,6 +25,15 @@ enum SignInPurpose: String, Codable, Sendable {
 enum SignInProvider: String, CaseIterable, Sendable {
     // The order the screen shows them.
     case apple, google, github, discord
+
+    /// The providers a setting names (`BD_OAUTH_PROVIDERS=google,apple,discord`):
+    /// commas or spaces, any case. nil, empty or `none` is none: email and
+    /// password only. Unknown names are dropped; the order is the screen's
+    /// own. `parseOAuthProviders` in the SDK.
+    static func parse(_ raw: String?) -> [SignInProvider] {
+        let named = Set((raw ?? "").lowercased().split { $0 == "," || $0.isWhitespace }.map(String.init))
+        return allCases.filter { named.contains($0.rawValue) }
+    }
 }
 
 /// Every word the screen shows (`DEFAULT_SIGN_IN_STRINGS`).

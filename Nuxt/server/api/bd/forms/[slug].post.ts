@@ -22,11 +22,13 @@ export default defineEventHandler(async (event) => {
 		data: Record<string, unknown>;
 		submitterEmail?: string;
 		submitterName?: string;
+		source?: string;
 	}>(event);
 	try {
 		return await bd.forms.submit(slug, body.data, {
 			submitterEmail: body.submitterEmail,
 			submitterName: body.submitterName,
+			source: body.source,
 			// The signed-in customer, if any: rows this form adds to a table with
 			// an owner policy (the todos) become theirs.
 			sessionToken: getCookie(event, "bd_session"),

@@ -1,6 +1,6 @@
 import { Link } from 'expo-router'
 import type { ReactNode } from 'react'
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { cents } from '@/bd/money'
 import { compareList, type SavedProduct, useSavedList, wishlist } from '@/shop/saved'
@@ -10,12 +10,15 @@ export const shop = {
   accent: '#5b3cc4',
   accentSoft: '#efeafd',
   text: '#111827',
-  muted: '#6b7280',
+  muted: '#5b6472',
   border: '#e5e7eb',
   soft: '#f6f5f9',
   sale: '#b91c1c',
   ok: '#15803d',
 }
+
+/** The smallest thing a finger can hit reliably, as each platform sets it. */
+export const TAP = Platform.OS === 'android' ? 48 : 44
 
 /** ★★★★☆, with the rating said out loud for screen readers. */
 export function Stars({ rating, size = 13 }: { rating: number; size?: number }) {
@@ -48,12 +51,14 @@ export function Chip({
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      style={[styles.chip, active && styles.chipActive]}
+      style={styles.chipTap}
     >
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>
-        {label}
-        {count !== undefined ? <Text style={styles.chipCount}> {count}</Text> : null}
-      </Text>
+      <View style={[styles.chip, active && styles.chipActive]}>
+        <Text style={[styles.chipText, active && styles.chipTextActive]}>
+          {label}
+          {count !== undefined ? <Text style={styles.chipCount}> {count}</Text> : null}
+        </Text>
+      </View>
     </Pressable>
   )
 }
@@ -129,17 +134,17 @@ export function ProductCard({ product, width }: { product: ListedProduct; width:
             {reviews > 0 ? (
               <View style={styles.row}>
                 <Stars rating={product.avgRating ?? 0} size={12} />
-                <Text style={styles.muted}> ({reviews})</Text>
+                <Text style={[styles.muted, { marginLeft: 4 }]}>({reviews})</Text>
               </View>
             ) : null}
-            <View style={styles.row}>
+            <View style={[styles.row, { columnGap: 6 }]}>
               <Text style={styles.price}>
                 {product.cheapestPriceCents != null
                   ? `${product.hasMultipleVariants ? 'From ' : ''}${cents(product.cheapestPriceCents)}`
                   : 'View details'}
               </Text>
               {product.isOnSale && product.comparePriceCents != null ? (
-                <Text style={styles.compareAt}> {cents(product.comparePriceCents)}</Text>
+                <Text style={styles.compareAt}>{cents(product.comparePriceCents)}</Text>
               ) : null}
             </View>
             {product.isLowStock ? <Text style={styles.lowStock}>Low stock</Text> : null}
@@ -202,14 +207,16 @@ export function CompareBar() {
       <Text style={styles.compareText}>
         {picks.length} of {compareList.limit} picked to compare
       </Text>
-      <Pressable accessibilityRole="button" onPress={() => compareList.clear()}>
-        <Text style={styles.link}>Clear</Text>
-      </Pressable>
-      <Link href="/compare" asChild>
-        <Pressable accessibilityRole="button" style={styles.button} disabled={picks.length < 2}>
-          <Text style={styles.buttonText}>{picks.length < 2 ? 'Pick one more' : 'Compare'}</Text>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Pressable accessibilityRole="button" onPress={() => compareList.clear()} style={styles.textButton}>
+          <Text style={styles.link}>Clear</Text>
         </Pressable>
-      </Link>
+        <Link href="/compare" asChild>
+          <Pressable accessibilityRole="button" style={styles.button} disabled={picks.length < 2}>
+            <Text style={styles.buttonText}>{picks.length < 2 ? 'Pick one more' : 'Compare'}</Text>
+          </Pressable>
+        </Link>
+      </View>
     </View>
   )
 }
@@ -253,7 +260,7 @@ export function ReviewStrip({ rating, total }: { rating: number | null; total: n
       >
         <Stars rating={rating} size={12} />
         <Text style={styles.stripRating}>{rating.toFixed(1)}</Text>
-        <Text style={styles.muted}>
+        <Text style={[styles.muted, { flexShrink: 1 }]}>
           · {total} {total === 1 ? 'review' : 'reviews'}
         </Text>
         <Text style={[styles.muted, { marginLeft: 'auto' }]}>›</Text>
@@ -263,14 +270,19 @@ export function ReviewStrip({ rating, total }: { rating: number | null; total: n
 }
 
 export const styles = StyleSheet.create({
+  /** A readable width in the middle of a tablet. */
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   muted: { color: shop.muted, fontSize: 13 },
   link: { color: shop.accent, fontWeight: '600' },
+  textButton: { minHeight: TAP, justifyContent: 'center' },
   sectionTitle: { fontSize: 17, fontWeight: '700', color: shop.text },
-  button: { backgroundColor: shop.accent, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center' },
-  buttonText: { color: '#fff', fontWeight: '700' },
-  ghostButton: { borderWidth: 1, borderColor: shop.border, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center' },
-  ghostButtonText: { color: shop.text, fontWeight: '600' },
+  button: { backgroundColor: shop.accent, borderRadius: 10, minHeight: TAP, justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center' },
+  buttonText: { color: '#fff', fontWeight: '700', textAlign: 'center' },
+  ghostButton: { borderWidth: 1, borderColor: shop.border, borderRadius: 10, minHeight: TAP, justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center' },
+  ghostButtonText: { color: shop.text, fontWeight: '600', textAlign: 'center' },
+  field: { minWidth: 0, minHeight: TAP, padding: 10, borderWidth: 1, borderColor: shop.border, borderRadius: 10, fontSize: 16, color: shop.text },
+  chipTap: { minHeight: TAP, minWidth: TAP, maxWidth: '100%', alignItems: 'center', justifyContent: 'center' },
   chip: { borderWidth: 1, borderColor: shop.border, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#fff' },
   chipActive: { borderColor: shop.accent, backgroundColor: shop.accentSoft },
   chipText: { color: shop.text, fontSize: 14 },
@@ -279,28 +291,28 @@ export const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: shop.border, borderRadius: 14, backgroundColor: '#fff', overflow: 'hidden' },
   media: { aspectRatio: 1, backgroundColor: shop.soft, alignItems: 'center', justifyContent: 'center' },
   mediaImage: { width: '100%', height: '100%' },
-  noImage: { color: shop.muted, fontSize: 12 },
-  badges: { position: 'absolute', top: 8, left: 8, gap: 4, alignItems: 'flex-start' },
+  noImage: { position: 'absolute', left: 8, bottom: 8, color: shop.muted, fontSize: 12 },
+  badges: { position: 'absolute', top: 8, left: 8, right: TAP + 8, gap: 4, alignItems: 'flex-start' },
   badge: { backgroundColor: '#fff', color: shop.text, fontSize: 11, fontWeight: '700', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
   cardBody: { padding: 10, gap: 4 },
   cardName: { fontWeight: '600', color: shop.text },
   price: { fontWeight: '700', color: shop.text, fontVariant: ['tabular-nums'] },
   compareAt: { color: shop.muted, textDecorationLine: 'line-through', fontSize: 13 },
   lowStock: { color: shop.sale, fontSize: 12, fontWeight: '600' },
-  saveCorner: { position: 'absolute', top: 6, right: 6 },
-  saveButtons: { flexDirection: 'row', gap: 8 },
-  saveButtonsCompact: { gap: 4 },
-  saveButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 32, minHeight: 32, justifyContent: 'center', paddingHorizontal: 8, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: shop.border },
+  saveCorner: { position: 'absolute', top: 4, right: 4 },
+  saveButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  saveButtonsCompact: { flexDirection: 'column', flexWrap: 'nowrap', gap: 4 },
+  saveButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: TAP, minHeight: TAP, justifyContent: 'center', paddingHorizontal: 8, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.92)', borderWidth: 1, borderColor: shop.border },
   saveButtonOn: { borderColor: shop.accent, backgroundColor: shop.accentSoft },
   saveIcon: { fontSize: 15, color: shop.text },
   saveIconOn: { color: shop.accent },
   saveLabel: { fontSize: 14, color: shop.text },
-  compareBar: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderTopWidth: 1, borderTopColor: shop.border, backgroundColor: '#fff' },
-  compareText: { flex: 1, color: shop.text },
+  compareBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, padding: 12, borderTopWidth: 1, borderTopColor: shop.border, backgroundColor: '#fff' },
+  compareText: { flexGrow: 1, color: shop.text },
   railCard: { width: 132, gap: 4 },
   railMedia: { width: 132, height: 132, borderRadius: 10, overflow: 'hidden', backgroundColor: shop.soft },
   railName: { fontSize: 13, fontWeight: '600', color: shop.text },
-  strip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: shop.soft },
+  strip: { minHeight: TAP, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: shop.soft },
   stripRating: { fontWeight: '700', color: shop.text },
   empty: { padding: 32, gap: 8, alignItems: 'center' },
 })

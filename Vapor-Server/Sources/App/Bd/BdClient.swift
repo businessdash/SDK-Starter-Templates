@@ -128,11 +128,29 @@ struct BdClient: Sendable {
 
     // MARK: - Internals
 
+    /// What this server runs, sent with every request: `vapor/1`, and the
+    /// starter version from the businessdash.json the installer wrote.
+    static let clientHeader = "vapor/1" + starterToken(
+        in: DirectoryConfiguration.detect().workingDirectory + "businessdash.json")
+
+    static func starterToken(in path: String) -> String {
+        struct Origin: Decodable { let version: String }
+        guard
+            let data = FileManager.default.contents(atPath: path),
+            let version = try? JSONDecoder().decode(Origin.self, from: data).version,
+            (1...32).contains(version.count),
+            version.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._+-".contains($0)) })
+        else { return "" }
+        return " starter-vapor/" + version
+    }
+
     private func headers(_ extra: [(String, String)]) -> HTTPHeaders {
         var headers = HTTPHeaders()
         headers.bearerAuthorization = BearerAuthorization(token: apiKey)
         headers.add(name: .accept, value: "application/json")
         headers.add(name: .origin, value: origin)
+        // Tells Business Dash this is a Swift server, not an old JavaScript SDK.
+        headers.add(name: "X-BD-Client", value: Self.clientHeader)
         for (name, value) in extra { headers.add(name: name, value: value) }
         return headers
     }

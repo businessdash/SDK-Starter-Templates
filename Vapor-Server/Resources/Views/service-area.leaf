@@ -1,9 +1,15 @@
 #extend("base"):
-  #export("title"):#(heading)#endexport
+  #export("title"):#(title)#endexport
   #export("content"):
     <article>
       <h1>#(heading)</h1>
       <div>#unsafeHTML(html)</div>
+      #for(item in items):
+        <section>
+          #if(item.name):<h2>#(item.name)</h2>#endif
+          #if(item.about):<p>#(item.about)</p>#endif
+        </section>
+      #endfor
     </article>
   #endexport
 #endextend

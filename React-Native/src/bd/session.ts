@@ -18,6 +18,20 @@ import * as SecureStore from 'expo-secure-store'
 const SESSION_KEY = 'bd.session-token'
 const VISITOR_KEY = 'bd.cart-visitor-token'
 
+const listeners = new Set<() => void>()
+
+/** Called after someone signs in or out on this device. */
+export function onSessionChange(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function sessionChanged() {
+  for (const listener of listeners) listener()
+}
+
 export async function getSessionToken(): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(SESSION_KEY)
@@ -28,10 +42,12 @@ export async function getSessionToken(): Promise<string | null> {
 
 export async function setSessionToken(token: string): Promise<void> {
   await SecureStore.setItemAsync(SESSION_KEY, token)
+  sessionChanged()
 }
 
 export async function clearSessionToken(): Promise<void> {
   await SecureStore.deleteItemAsync(SESSION_KEY)
+  sessionChanged()
 }
 
 /**

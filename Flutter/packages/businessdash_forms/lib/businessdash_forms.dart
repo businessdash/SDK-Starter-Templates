@@ -15,12 +15,18 @@
 /// password, emailed codes and "Continue with Google / Apple / GitHub /
 /// Discord", through BD's `auth/customer/*` routes (WorkOS underneath).
 ///
+/// [BdLogo] draws the business's logo, kept current with the dashboard, and
+/// [BdLoadingScreen] is the loading screen that shows it.
+///
+/// [BdWrappedImage] is a picture with text wrapped around it.
+///
 /// [BdQuiz] takes a BD quiz, invited or practice, the same way: lettered
 /// choices, typed answers, a countdown, each answer's verdict and the results.
 library;
 
 export 'package:businessdash_sdk/forms.dart';
 
+export 'src/brand.dart' show BdLoadingScreen, BdLogo, BdLogos;
 export 'src/form.dart' show BdForm, BdFormControllerListenable;
 export 'src/icons.dart' show BdIcon, BdIconStore;
 export 'src/quiz.dart'
@@ -43,6 +49,9 @@ export 'src/style.dart'
         BdLinkOpener,
         bdDefaultHost;
 export 'src/tree.dart' show BdFieldControl;
+
+export 'src/wrapped_image.dart'
+    show BdWrappedImage, BdWrappedImageSide, BdWrappedImageSize;
 
 // The business's own sign-in screen, and the logic behind it.
 export 'src/sign_in.dart' show BdSignIn;

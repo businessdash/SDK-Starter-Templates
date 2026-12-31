@@ -139,7 +139,8 @@ SDK-Starter-Templates/Remix/
         ├── api.blog.$slug.comment.ts   # post a comment (resource route)
 <!-- [/bd:blog] -->
 <!-- [bd:subscriptions] -->
-        ├── store.subscriptions.tsx     # subscription offerings + subscribe checkout
+        ├── store.subscriptions.tsx     # plans: every price, monthly / yearly, checkout
+        ├── members.tsx                 # example page for customers with a plan
 <!-- [/bd:subscriptions] -->
         ├── my-account.tsx              # session → user + getWork() + review-submit action
         ├── reviews.tsx                 # reviews: rating + bars, platform filter, show more, write one
@@ -187,7 +188,20 @@ The product page's parts are in `app/components/shop/`; so are the store page's 
 <!-- [bd:subscriptions] -->
 ## Plans
 
-`store.subscriptions.tsx` lists `subscriptions.list()` and starts a recurring checkout via `subscriptions.startCheckout(id, …)`. Stripe sends the customer back to the same page.
+`store.subscriptions.tsx` shows every plan you've published in Business Dash (Store, then Plans) with all its prices: a monthly / yearly switch (a link, `?billing=year`), one-time prices, and a comparison table. Until you publish one it shows sample plans, which can't be bought. The cards are `components/plans/PlanList.tsx`, styled by `bd-plans.css`. Choosing one starts `subscriptions.withSession(token).startCheckout(planId, { priceId })`, after signing in, and Stripe sends the customer back to the same page.
+
+### Members-only pages
+
+`members.tsx` is an example of a page only customers with a plan can open. The check is one line in its loader:
+
+```ts
+const access = await checkPaywall(request, "pro", "/members"); // null instead of "pro" = any plan
+if (!access.allowed) throw redirect(access.href);
+```
+
+Return what's paid for from the loader, after that check. Anything written in a component is in the site's JavaScript, where everyone can read it.
+
+For part of a page, pass the loader's `access` to `<BdPaywall access={access}>` (`@businessdash/sdk/react-paywall`), and only load what's inside when `access.allowed`. To draw something differently for customers with a plan (a lock in a menu, an upgrade button), use `usePaywall("pro")` from `@businessdash/sdk/react`, as `MembersLink.tsx` does. Every component shares one answer, kept for five minutes, so it doesn't ask again on each page; a "no" is asked again when the customer comes back from paying, and nobody has to sign out and in.
 <!-- [/bd:subscriptions] -->
 
 <!-- [bd:blog] -->
@@ -202,7 +216,7 @@ The product page's parts are in `app/components/shop/`; so are the store page's 
 | Page | Parts |
 | --- | --- |
 | Blog (`BlogIndex`) | `BlogFilters` (categories and tags), `PostCard` |
-| Post (`BlogPost`) | `PostMeta`, `PostBody` (or `MembersOnly` for a members-only post signed out), `PostCta`, `PostTags`, `LikeButton`, `Comments` (`CommentForm`, `CommentList`) |
+| Post (`BlogPost`) | `PostMeta`, `PostForm` (a form in the post), `PostBody` (or `MembersOnly` for a members-only post signed out), `PostCta`, `PostTags`, `LikeButton`, `Comments` (`CommentForm`, `CommentList`) |
 <!-- [/bd:blog] -->
 
 ## Auth + customer portal
@@ -366,53 +380,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+Copy `.env.example` to `.env.local` and fill these in. The site reads them, and so do
+the commands below:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
-| `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
+| `VITE_BD_SITE_ID` | Which site this is. |
+| `VITE_BD_PACKAGE_API_BASE_URL` | BusinessDash's address. `https://businessdash.us` if you leave it out. |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
-
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key is for the server and these commands. Never give it a name
+> your framework sends to the browser.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -422,18 +444,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

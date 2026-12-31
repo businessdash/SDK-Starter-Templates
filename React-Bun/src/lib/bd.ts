@@ -15,8 +15,8 @@ import type {
 	BlogCategory,
 	BlogLikeResponse,
 	BlogListPostsResponse,
+	BlogPublicComment,
 } from "@businessdash/sdk/contracts";
-import type { BlogPostData, CommentResult } from "../components/blog/BlogPost";
 // [/bd:blog]
 import type {
 	BundleGalleryItem,
@@ -25,6 +25,9 @@ import type {
 	GalleryField,
 	GalleryItemFor,
 } from "@businessdash/sdk";
+// [bd:subscriptions]
+import type { SubscriptionPlan } from "@businessdash/sdk/contracts";
+// [/bd:subscriptions]
 // [bd:ordering]
 import type {
 	RestaurantMenu,
@@ -41,6 +44,35 @@ import type {
 	SchedulingSlot,
 } from "@businessdash/sdk";
 // [/bd:booking]
+
+// [bd:blog]
+export type BlogPostData = {
+	post: {
+		title: string;
+		slug: string;
+		excerpt: string | null;
+		imageUrl: string | null;
+		publishedAt: string | null;
+		authorName: string | null;
+		authorAvatarUrl: string | null;
+		tags: string[];
+		ctaLabel: string | null;
+		ctaHref: string | null;
+		ctaDescription: string | null;
+	};
+	/** The post body, already rebuilt by `safePostHtml` on the server. */
+	html: string;
+	minutes: number;
+	paywalled: boolean;
+	likes: BlogLikeResponse;
+	comments: BlogPublicComment[];
+	signedIn: boolean;
+};
+
+export type CommentResult =
+	| { ok: true; approved: boolean; comments: BlogPublicComment[] }
+	| { ok: false; error: string };
+// [/bd:blog]
 
 export type TodoImage = {
 	id: string;
@@ -351,12 +383,19 @@ export const bd = {
 	// [/bd:store]
 	// [bd:subscriptions]
 	subscriptions: {
-		async list(): Promise<Loose> {
-			return await getJson<Loose>("/api/bd/subscriptions");
+		/** Every plan for sale, with all its prices. */
+		async list(): Promise<{ items: SubscriptionPlan[] }> {
+			return await getJson("/api/bd/subscriptions");
 		},
-		/** A Stripe URL for the signed-in customer, or where to sign in first. */
-		async checkout(planId: string, origin: string): Promise<{ url?: string; signIn?: string }> {
-			return await postJson("/api/bd/subscriptions/checkout", { planId, origin });
+		/** Where to pay for this price, or where to sign in first. */
+		async checkout(input: { planId: string; priceId: string; billing?: string }): Promise<{ url: string }> {
+			return await postJson("/api/bd/subscriptions/checkout", input);
+		},
+	},
+	members: {
+		/** The members page, or where to go for somebody without a plan. */
+		async get(): Promise<MembersAnswer> {
+			return await getJson("/api/bd/members");
 		},
 	},
 	// [/bd:subscriptions]
@@ -420,7 +459,7 @@ export const bd = {
 		},
 	},
 	checkout: {
-		async start(input: { origin: string; customerEmail?: string }): Promise<{ url: string }> {
+		async start(input: { customerEmail?: string } = {}): Promise<{ url: string }> {
 			return await postJson<{ url: string }>("/api/bd/checkout/start", input);
 		},
 	},
@@ -435,7 +474,7 @@ export const bd = {
 			return await postJson("/api/bd/portal/plan", { intent });
 		},
 		// [/bd:subscriptions]
-		async submitReview(input: { rating: number; body: string; jobId?: string | null }): Promise<Loose> {
+		async submitReview(input: { rating: number; title?: string; body: string; jobId?: string | null }): Promise<Loose> {
 			return await postJson<Loose>("/api/bd/portal/submit-review", input);
 		},
 	},
@@ -458,6 +497,13 @@ export const bd = {
 /** Loose shape for the JSON the server passes through from surfaces the SDK leaves untyped. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Loose = Record<string, any>;
+
+// [bd:subscriptions]
+/** `GET /api/bd/members`: the page, only for a customer who may see it. */
+export type MembersAnswer =
+	| { allowed: true; title: string; paragraphs: string[] }
+	| { allowed: false; href: string };
+// [/bd:subscriptions]
 
 /** The customer's plan, as the portal reports it. */
 export type CustomerPlan = {

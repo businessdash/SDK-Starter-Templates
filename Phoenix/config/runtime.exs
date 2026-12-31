@@ -47,6 +47,9 @@ config :bd_starter,
   bd_publishable_key: System.get_env("BD_PK"),
   bd_revalidation_secret: System.get_env("BD_REVALIDATION_SECRET"),
   bd_auth_callback_url: System.get_env("BD_AUTH_CALLBACK_URL"),
+  # The sign-in screen's "Continue with …" buttons: google,apple,discord.
+  # Unset or empty: email and password only.
+  bd_oauth_providers: System.get_env("BD_OAUTH_PROVIDERS", ""),
   bd_site_origin: System.get_env("BD_SITE_ORIGIN", "http://localhost:4000"),
   bd_cache_ttl: String.to_integer(System.get_env("BD_CACHE_TTL", "300")),
   # The home page's contact form and the quiz at /quiz (see .env.example).

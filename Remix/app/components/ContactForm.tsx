@@ -15,7 +15,7 @@ import type { FormSchema, FormSubmitResult } from "@businessdash/sdk";
  * Replace `slug="general-inquiry"` with the slug of the form you authored in BD at
  * Dashboard → Forms.
  */
-const bdFormsProxy: BdFormsClient = {
+export const bdFormsProxy: BdFormsClient = {
 	forms: {
 		async schema(slug: string): Promise<FormSchema> {
 			const res = await fetch(

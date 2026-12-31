@@ -1,122 +1,143 @@
 // [bd-file:subscriptions]
-import { Form, useActionData, useLoaderData } from "react-router";
-import { redirect } from "react-router";
+import { planPage } from "@businessdash/sdk/plans";
+import {
+	Form,
+	Link,
+	redirect,
+	useActionData,
+	useLoaderData,
+	useNavigation,
+} from "react-router";
 import type {
 	ActionFunctionArgs,
+	LinksFunction,
 	LoaderFunctionArgs,
 	MetaFunction,
 } from "react-router";
 
+import plansStyles from "~/bd-plans.css?url";
+import { PlanList } from "~/components/plans/PlanList";
 import { SiteHeader } from "~/components/SiteHeader";
 import { StoreNav } from "~/components/StoreNav";
+import { startPlanCheckout } from "~/lib/bd-portal.server";
 // [bd:store]
 import { getCartSnapshot } from "~/lib/bd-store.server";
 // [/bd:store]
-import { getCustomerSession, startPlanCheckout } from "~/lib/bd-portal.server";
-import {
-	formatCents,
-	listStoreSubscriptions,
-	sdkErrorMessage,
-} from "~/lib/bd-store.server";
+import { listStorePlans } from "~/lib/bd-store.server";
 
-const SIGN_IN = "/my-account?next=/store/subscriptions";
-
-export const meta: MetaFunction = () => [
-	{ title: "Subscriptions — Your Business" },
+export const links: LinksFunction = () => [
+	{ rel: "stylesheet", href: plansStyles },
 ];
 
+export const meta: MetaFunction = () => [{ title: "Plans — Your Business" }];
+
 export async function loader({ request }: LoaderFunctionArgs) {
-	const [list, session] = await Promise.all([
-		listStoreSubscriptions(),
-		getCustomerSession(request),
-	]);
+	const params = new URL(request.url).searchParams;
+	const plans = await listStorePlans();
 	// The header's cart badge; a project without a store has no cart.
 	let cartCount = 0;
 	// [bd:store]
 	cartCount = (await getCartSnapshot(request))?.itemCount ?? 0;
 	// [/bd:store]
 	return {
-		connected: list !== null,
-		offerings: (list?.items ?? []).map((s) => ({
-			id: s.id,
-			name: s.name,
-			description: s.description ?? "",
-			image: s.imageUrl,
-			priceLabel: `${formatCents(s.amountCents)} / ${s.interval}`,
-		})),
+		// Null when the plans couldn't be read.
+		page: plans
+			? planPage(plans, { period: params.get("billing"), locale: "en-US" })
+			: null,
 		cartCount,
-		signedIn: session !== null,
-		// Stripe sends the customer back here with the session id.
-		subscribed: new URL(request.url).searchParams.has("session_id"),
+		// The payment page sends the customer back here with the session id.
+		subscribed: params.has("session_id"),
 	};
 }
 
 export async function action({ request }: ActionFunctionArgs) {
-	const fd = await request.formData();
-	const offeringId = String(fd.get("offeringId") ?? "");
-	const origin = new URL(request.url).origin;
+	const form = await request.formData();
+	// The browser says which address the customer is on: behind a proxy, the
+	// request's own URL can be the server's local one.
+	const origin =
+		request.headers.get("origin") ?? new URL(request.url).origin;
+	const plans =
+		form.get("billing") === "year"
+			? "/store/subscriptions?billing=year"
+			: "/store/subscriptions";
 	try {
 		// A plan is the signed-in customer's own; anyone else signs in first.
-		const res = await startPlanCheckout(request, offeringId, {
-			successUrl: `${origin}/store/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
-			cancelUrl: `${origin}/store/subscriptions`,
-		});
-		return redirect(res ? res.url : SIGN_IN);
-	} catch (err) {
-		return { ok: false as const, error: sdkErrorMessage(err) };
+		const checkout = await startPlanCheckout(
+			request,
+			String(form.get("planId") ?? ""),
+			{
+				priceId: String(form.get("priceId") ?? ""),
+				successUrl: `${origin}/store/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
+				cancelUrl: `${origin}${plans}`,
+			},
+		);
+		return redirect(
+			checkout?.url ?? `/my-account?next=${encodeURIComponent(plans)}`,
+		);
+	} catch {
+		return { failed: true };
 	}
 }
 
-export default function SubscriptionsPage() {
-	const { connected, offerings, cartCount, signedIn, subscribed } =
-		useLoaderData<typeof loader>();
-	const actionData = useActionData<typeof action>();
+/** The plans page. `?billing=year` shows yearly prices. */
+export default function PlansPage() {
+	const { page, cartCount, subscribed } = useLoaderData<typeof loader>();
+	const failed = useActionData<typeof action>()?.failed;
+	const sending = useNavigation().formMethod === "POST";
 	return (
 		<>
 			<SiteHeader />
 			<StoreNav cartCount={cartCount} />
 			<main>
 				<section className="section">
-					<h1 className="section__title">Subscriptions</h1>
+					<h1 className="section__title">Plans</h1>
+					<p>
+						Pick the plan that suits you. You can cancel from your account.
+					</p>
 					{subscribed ? (
-						<p className="muted">
-							Thanks for subscribing. Your plan is in{" "}
-							<a href="/my-account">your account</a>.
+						<p className="bd-plans__note" role="status">
+							Thank you. Your plan is in <a href="/my-account">your account</a>.
 						</p>
 					) : null}
-					{actionData && actionData.ok === false ? (
-						<p className="error">{actionData.error}</p>
+					{failed ? (
+						<p className="bd-plans__note bd-plans__note--error" role="alert">
+							We couldn't open the checkout. Please try again.
+						</p>
 					) : null}
-					{!connected ? (
-						<p className="muted">Subscriptions aren't connected yet.</p>
-					) : offerings.length === 0 ? (
-						<p className="muted">No subscription plans yet.</p>
-					) : (
-						<div className="grid">
-							{offerings.map((o) => (
-								<article className="card" key={o.id}>
-									{o.image ? (
-										<img className="card__img" src={o.image} alt={o.name} />
-									) : null}
-									<h3>{o.name}</h3>
-									{o.description ? <p>{o.description}</p> : null}
-									<span className="price">{o.priceLabel}</span>
-									{signedIn ? (
-										<Form method="post">
-											<input type="hidden" name="offeringId" value={o.id} />
-											<button className="bd-btn" type="submit">
-												Subscribe
-											</button>
-										</Form>
-									) : (
-										<a className="bd-btn" href={SIGN_IN}>
-											Sign in to subscribe
-										</a>
-									)}
-								</article>
+					{!page ? (
+						<p className="bd-plans__note bd-plans__note--error" role="alert">
+							We couldn't load the plans just now. Please try again in a minute.
+						</p>
+					) : null}
+					{page && page.periods.length > 0 ? (
+						<nav aria-label="Billing" className="bd-plans__switch">
+							{page.periods.map((period) => (
+								<Link
+									aria-current={period.selected ? "true" : undefined}
+									key={period.id}
+									preventScrollReset
+									to={`/store/subscriptions?billing=${period.id}`}
+								>
+									{period.label}
+								</Link>
 							))}
-						</div>
-					)}
+						</nav>
+					) : null}
+					{page ? (
+						<PlanList
+							buy={(plan, price, label) => (
+								<Form method="post">
+									<input name="planId" type="hidden" value={plan.id} />
+									<input name="priceId" type="hidden" value={price.id} />
+									<input name="billing" type="hidden" value={page.period} />
+									<button className="bd-btn" disabled={sending} type="submit">
+										{label}
+									</button>
+								</Form>
+							)}
+							page={page}
+						/>
+					) : null}
 				</section>
 			</main>
 		</>

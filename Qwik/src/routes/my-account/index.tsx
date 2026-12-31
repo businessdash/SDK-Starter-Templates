@@ -19,6 +19,11 @@ import {
 	isCustomerPortalConfigured,
 	submitCustomerReview,
 } from "../../lib/bd-portal";
+import { jobGroups, jobLine, jobName, jobsNotice, REVIEW_FAILED, REVIEW_THANKS } from "../../lib/account-work";
+// [bd:subscriptions]
+import { usePaywall } from "@businessdash/sdk/qwik";
+import { shortDate } from "../../lib/account-work";
+// [/bd:subscriptions]
 // [bd:subscriptions]
 import { getCustomerSubscription, setPlanCancelled } from "../../lib/bd-portal";
 // [/bd:subscriptions]
@@ -30,11 +35,6 @@ function safeNext(raw: string | null): string {
 		: "/my-account";
 }
 
-function formatDate(iso: string): string {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-		new Date(iso),
-	);
-}
 
 /**
  * Customer portal "my account" page.
@@ -115,17 +115,16 @@ export const useSubmitReview = routeAction$(
 			});
 			return {
 				ok: true as const,
-				message:
-					"Thanks! Your review was submitted and will appear once it's approved.",
+				// Which job's form was sent, so the answer shows on that one.
+				jobId: data.jobId,
+				message: REVIEW_THANKS,
 				status: res.status,
 			};
-		} catch (err) {
+		} catch {
 			return {
 				ok: false as const,
-				message:
-					err instanceof Error
-						? err.message
-						: "We couldn't submit your review. You may need to be signed in.",
+				jobId: data.jobId,
+				message: REVIEW_FAILED,
 			};
 		}
 	},
@@ -176,14 +175,55 @@ function WorkSummary({ work }: { work: CustomerWorkBundle }) {
 	);
 }
 
+/** The review form in a job's card. */
+const ReviewForm = component$(({ jobId }: { jobId: string }) => {
+	const review = useSubmitReview();
+	const answer = review.value;
+	const mine = answer && "jobId" in answer && answer.jobId === jobId;
+	if (mine && answer.ok) {
+		return <p class="account-job__sent">{answer.message}</p>;
+	}
+	return (
+		<Form action={review} class="account-job__form">
+			<input name="jobId" type="hidden" value={jobId} />
+			<label>
+				<span class="bd-label">Rating</span>
+				<select class="bd-select" name="rating">
+					{[5, 4, 3, 2, 1].map((n) => (
+						<option key={n} value={n}>
+							{`${"★".repeat(n)} (${n})`}
+						</option>
+					))}
+				</select>
+			</label>
+			<label>
+				<span class="bd-label">Title (optional)</span>
+				<input class="bd-input" maxLength={200} name="title" />
+			</label>
+			<label>
+				<span class="bd-label">Your review</span>
+				<textarea class="bd-textarea" maxLength={5000} name="body" required />
+			</label>
+			<button class="bd-btn" type="submit">
+				Submit review
+			</button>
+			{mine ? <p class="account-job__error">{answer.message}</p> : null}
+		</Form>
+	);
+});
+
 export default component$(() => {
 	const data = useAccount();
-	const review = useSubmitReview();
 	const signedIn = !!data.value.session;
 	const work = data.value.work;
+	const notice = jobsNotice(work);
 	// [bd:subscriptions]
 	const changePlan = useChangePlan();
 	const plan = data.value.plan;
+	// One answer for the whole site, kept in the browser, and asked again when
+	// the customer comes back from checkout.
+	const access = usePaywall();
+	const isMember = access.value?.allowed ?? plan?.hasAccess ?? false;
 	// What just happened wins over the stored status, which lags until the
 	// payment provider confirms.
 	const changed = changePlan.value?.ok ? changePlan.value : null;
@@ -199,8 +239,15 @@ export default component$(() => {
 			<main>
 				<section class="bd-section bd-section--narrow">
 					<div class="bd-section__lead">
-						<span class="bd-section__eyebrow">Portal</span>
-						<h2 class="bd-section__title">My account</h2>
+						<span class="bd-section__eyebrow">Account</span>
+						<h1 class="bd-section__title">My account</h1>
+						{signedIn ? (
+							<p class="bd-section__sub">
+								{data.value.session?.firstName
+									? `Welcome back, ${data.value.session.firstName}.`
+									: "Your jobs, quotes, and invoices live here."}
+							</p>
+						) : null}
 					</div>
 
 					{!data.value.configured ? (
@@ -223,6 +270,13 @@ export default component$(() => {
 					) : (
 						<div style="display: flex; flex-direction: column; gap: 2rem;">
 							<div class="bd-card" style="padding: 1.5rem;">
+								<a
+									class="bd-btn bd-btn--ghost"
+									href="/api/bd-auth/sign-out"
+									style="float: right;"
+								>
+									Sign out
+								</a>
 								<div style="font-weight: 600; color: var(--title);">
 									{[data.value.session?.firstName, data.value.session?.lastName]
 										.filter(Boolean)
@@ -233,14 +287,7 @@ export default component$(() => {
 								</div>
 							</div>
 
-							{work?.unlinked ? (
-								<div class="bd-empty">
-									Your account isn't linked to a customer record yet. Once we
-									connect it, your jobs and invoices will show here.
-								</div>
-							) : work ? (
-								<WorkSummary work={work} />
-							) : null}
+							{work && !work.unlinked ? <WorkSummary work={work} /> : null}
 
 							{/* [bd:subscriptions] */}
 							<div
@@ -262,9 +309,9 @@ export default component$(() => {
 											<>
 												<p>
 													{cancelPending
-														? `It won't renew. You keep everything${accessUntil ? ` until ${formatDate(accessUntil)}` : ""}.`
+														? `It won't renew. You keep everything${accessUntil ? ` until ${shortDate(accessUntil)}` : ""}.`
 														: accessUntil
-															? `Renews ${formatDate(accessUntil)}.`
+															? `Renews ${shortDate(accessUntil)}.`
 															: "Renews automatically."}
 												</p>
 												<Form action={changePlan}>
@@ -286,12 +333,16 @@ export default component$(() => {
 										)}
 									</>
 								) : (
-									<>
-										<p>You don't have a plan yet.</p>
-										<a class="bd-btn" href="/subscriptions">
-											See plans
-										</a>
-									</>
+									<p>You don't have a plan yet.</p>
+								)}
+								{isMember ? (
+									<a class="bd-btn bd-btn--ghost" href="/members">
+										Members
+									</a>
+								) : (
+									<a class="bd-btn" href="/subscriptions">
+										See plans
+									</a>
 								)}
 								{changePlan.value && !changePlan.value.ok ? (
 									<div style="color: var(--danger); font-size: 0.9rem;">
@@ -301,60 +352,33 @@ export default component$(() => {
 							</div>
 							{/* [/bd:subscriptions] */}
 
-							{/* Customer review submission */}
-							<div class="bd-card" style="padding: 2rem;">
-								<h3 style="margin-bottom: 1rem;">Leave a review</h3>
-								{review.value?.ok ? (
-									<p style="color: var(--success);">{review.value.message}</p>
-								) : (
-									<Form
-										action={review}
-										style="display: flex; flex-direction: column; gap: 1rem;"
-									>
-										<div>
-											<label class="bd-label" for="rating">
-												Rating
-											</label>
-											<select class="bd-select" id="rating" name="rating">
-												<option value="5">★★★★★ — Excellent</option>
-												<option value="4">★★★★ — Good</option>
-												<option value="3">★★★ — Okay</option>
-												<option value="2">★★ — Poor</option>
-												<option value="1">★ — Bad</option>
-											</select>
-										</div>
-										<div>
-											<label class="bd-label" for="title">
-												Title (optional)
-											</label>
-											<input class="bd-input" id="title" name="title" />
-										</div>
-										<div>
-											<label class="bd-label" for="body">
-												Your review
-											</label>
-											<textarea
-												class="bd-textarea"
-												id="body"
-												name="body"
-												required
-											/>
-										</div>
-										<button
-											class="bd-btn"
-											style="align-self: flex-start;"
-											type="submit"
-										>
-											Submit review
-										</button>
-										{review.value && !review.value.ok ? (
-											<div style="color: var(--danger); font-size: 0.9rem;">
-												{review.value.message}
-											</div>
-										) : null}
-									</Form>
-								)}
-							</div>
+							{notice ? <div class="bd-empty">{notice}</div> : null}
+							{notice
+								? null
+								: jobGroups(work?.jobs ?? []).map((group) => (
+				<section class="account__section" key={group.title}>
+					<h2 class="account__sectionTitle">{group.title}</h2>
+					<ul class="account__list">
+						{group.jobs.map((job) => (
+							<li class="bd-card account-job" key={job.id}>
+								<div class="account-job__head">
+									<div>
+										<h3>{jobName(job)}</h3>
+										<p class="account-job__meta">{jobLine(job)}</p>
+									</div>
+									<span class={`bd-badge ${group.completed ? "" : "bd-badge--active"}`}>
+										{group.completed ? "Completed" : "In progress"}
+									</span>
+								</div>
+								<details class="account-job__review">
+									<summary>★ Leave a review</summary>
+									<ReviewForm jobId={job.id} />
+								</details>
+							</li>
+						))}
+					</ul>
+				</section>
+			))}
 							<p style="font-size: 0.875rem;">
 								<a
 									href="/api/bd-auth/delete-account"

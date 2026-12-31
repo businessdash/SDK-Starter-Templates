@@ -18,7 +18,7 @@ import type {
 } from '@businessdash/sdk/contracts';
 // [/bd:store]
 // [bd:subscriptions]
-import type { SubscriptionOffering } from '@businessdash/sdk/contracts';
+import { type PlanPage, planPage } from '@businessdash/sdk/plans';
 // [/bd:subscriptions]
 
 import { bd } from '#lib/server/bd.ts';
@@ -186,12 +186,18 @@ export async function getStoreProduct(productId: string): Promise<StorefrontProd
 // [/bd:store]
 
 // [bd:subscriptions]
-export async function listStoreSubscriptions(): Promise<{ items: SubscriptionOffering[] } | null> {
-	if (!bd) return null;
+/**
+ * Everything the plans page shows, prices already written out. Until a plan is
+ * published, or while the site has no keys, it holds made-up plans marked
+ * `isSample`. Null when the call failed, so an outage never shows made-up
+ * prices to customers.
+ */
+export async function loadPlans(period: string | null): Promise<PlanPage | null> {
+	if (!bd) return planPage([], { period });
 	try {
-		return await bd.subscriptions.list();
+		return planPage((await bd.subscriptions.listPlans()).items, { period });
 	} catch (err) {
-		devwarn('subscriptions.list', err);
+		devwarn('subscriptions.listPlans', err);
 		return null;
 	}
 }

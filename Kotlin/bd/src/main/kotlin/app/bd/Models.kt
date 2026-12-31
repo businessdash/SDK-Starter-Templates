@@ -391,11 +391,80 @@ public data class SubscriptionPlan(
     /** **Integer cents** — named `amountCents`, not `priceCents`. */
     val amountCents: Int? = null,
     val interval: String? = null,
+    val description: String? = null,
+    val imageUrl: String? = null,
+    /** Free days before the first charge. */
+    val trialDays: Int? = null,
+    /** Every way to pay: monthly, annual, one-time. */
+    val prices: List<SubscriptionPlanPrice> = emptyList(),
+    /** One short line under the name. */
+    val tagline: String? = null,
+    /** The few facts to show first. */
+    val highlights: List<String> = emptyList(),
+    /** What the plan includes, line by line. */
+    val features: List<SubscriptionPlanFeature> = emptyList(),
+    /** The plan the business wants noticed. */
+    val isFeatured: Boolean = false,
+    /** A price per person, on a plan that charges by the person. */
+    val perUnit: SubscriptionPlanPerUnit? = null,
+)
+
+/** One line of what a plan includes. */
+@Serializable
+public data class SubscriptionPlanFeature(
+    val text: String,
+    /** Listed on the plan and not available yet. */
+    val comingSoon: Boolean = false,
+)
+
+/** What a plan charges for each person. */
+@Serializable
+public data class SubscriptionPlanPerUnit(
+    /** What one is called: "rep", "employee". */
+    val name: String,
+    val amountCents: Int,
+    /** The fewest a buyer may hold. */
+    val minimum: Int = 1,
+    /** `each`: the plan's price is for one person. `added`: on top of it. */
+    val basis: String = "each",
+)
+
+/** One way to pay for a plan. */
+@Serializable
+public data class SubscriptionPlanPrice(
+    /** Pass as `priceId` to [startPlanCheckout]. */
+    val id: String,
+    /** "Monthly", "Annual", "Lifetime", or the business's own label. */
+    val label: String = "",
+    /** `recurring` repeats; `one_time` is paid once and kept. */
+    val kind: String = "recurring",
+    /** Null for a one-time price. */
+    val interval: String? = null,
+    val intervalCount: Int = 1,
+    val amountCents: Int,
+    val currency: String = "USD",
+    val isDefault: Boolean = false,
+    /** Applied at checkout with no code. */
+    val promotion: SubscriptionPlanPromotion? = null,
+)
+
+@Serializable
+public data class SubscriptionPlanPromotion(
+    /** "50% off for 3 months, then $20.00/month". Show it as is. */
+    val description: String,
+)
+
+@Serializable
+internal data class PlanCheckoutInput(
+    val priceId: String,
+    val successUrl: String,
+    val cancelUrl: String,
 )
 
 @Serializable
 public data class SubscriptionListResponse(
-    val items: List<SubscriptionPlan> = emptyList(),
+    // No default: an answer without `items` is a failure, not "no plans yet".
+    val items: List<SubscriptionPlan>,
 ) {
     val subscriptions: List<SubscriptionPlan> get() = items
 }

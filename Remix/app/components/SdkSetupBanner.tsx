@@ -62,7 +62,7 @@ export function SdkSetupBanner() {
 					borderRadius: "0.5rem",
 					border: "1px solid rgba(45, 212, 191, 0.5)",
 					background: "rgba(45, 212, 191, 0.12)",
-					padding: "0.4rem 0.8rem",
+					padding: "0.65rem 0.8rem",
 					color: "rgb(153, 246, 228)",
 					fontWeight: 600,
 					textDecoration: "none",
@@ -85,7 +85,8 @@ export function SdkSetupBanner() {
 					cursor: "pointer",
 					fontSize: "1.1rem",
 					lineHeight: 1,
-					padding: "0.25rem",
+					minWidth: "2.75rem",
+					minHeight: "2.75rem",
 				}}
 				type="button"
 			>

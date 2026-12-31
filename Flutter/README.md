@@ -34,6 +34,7 @@ The app:
 ```sh
 flutter create --platforms=ios,android .   # once: the starter ships without platform folders
 flutter pub get
+flutter pub run flutter_native_splash:create      # the launch screen, once, or after changing it
 flutter run \
   --dart-define=BD_SITE_ID=… \
   --dart-define=BD_PK=pk_… \
@@ -75,6 +76,8 @@ packages/businessdash_sdk/lib/src/
   chat.dart        the polling chat API as a Stream
   bundle.dart      key-path reads for the two schema-driven surfaces
   money.dart       cents vs decimal — read this before rendering money
+  plans.dart       PlanPage: what a plans page shows, and the sample plans
+  paywall.dart     paywall() and the store that remembers what it answered
   shop.dart        the product page's rules: photos per style, option groups,
                    "from" prices, the cart line's options
   reviews.dart     the reviews' rules: the summary, platforms, safe links,
@@ -105,7 +108,8 @@ Every screen is laid out from public widgets, each taking plain values and callb
 
 - **Product page** (`lib/ui/product_parts.dart`): `ProductGallery`, `ProductTitle`, `ProductPriceText`, `StockNote`, `VariantPicker`, `OptionPicker` / `OptionRow`, `QuantityStepper`, `AddToCartButton`, `ProductNotice`, `ProductAddons` / `AddonTile`, `ProductDetails`, `ProductReviews` / `ProductReviewTile`.
 - **Store and cart** (`lib/ui/store_parts.dart`, `lib/ui/shop_parts.dart`): `StoreSearchField`, `CategoryChips`, `StoreResultsBar`, `SliverProductGrid`, `StoreFilterSheet`, `StoreNotice`, `ProductCard`, `SaveButtons`, `CompareBar`, `ProductRail`, `ReviewStrip`, `CartLine`, `CouponField`, `CartSummaryBar`; and the small pieces `StarRating`, `Photo` and `EmptyNote`.
-- **Blog** (`lib/ui/blog_parts.dart`): `BlogFilters` / `ChipRow`, `PostCard`, `PostMeta`, `PostCover`, `PostBody` (`post_body.dart`), `MembersOnly`, `PostCta`, `PostTags`, `LikeButton`, `PostComments` / `CommentTile`, `InfoBox`.
+- **Blog** (`lib/ui/blog_parts.dart`): `BlogFilters` / `ChipRow`, `PostCard`, `PostMeta`, `PostCover`, `PostBody` (`post_body.dart`), `PostFormView` (`post_form.dart`), `MembersOnly`, `PostCta`, `PostTags`, `LikeButton`, `PostComments` / `CommentTile`, `InfoBox`.
+- **Plans** (`lib/ui/plan_parts.dart`): `PlansHeader`, `SamplePlansNotice`, `PlansNotSoldHere`, `HeldPlanBanner`, `PlanPeriodPicker`, `PlanCards` / `PlanCard`, `PlanComparison`; and `Paywall` / `PaywallNotice` (`lib/ui/paywall.dart`).
 - **Reviews** (`lib/ui/review_parts.dart`): `ReviewSummaryCard`, `ReviewSourceFilter`, `ReviewCard`, `ReviewWriter`.
 
 While a product has a running launch price, `view.priceRelease` carries its ladder of prices and `view.price(variantId, chosen)` answers the launch price, because that is what checkout charges. `Unlocks.alreadyUnlocked(catalog, unlocks, productId)` says whether a product would give a signed-in customer nothing new (they bought it, or a bundle that includes it), so an app can hide its "buy".
@@ -163,6 +167,22 @@ The **Form tab** (`lib/ui/form_page.dart`) shows the Live form named by `--dart-
 
 Styling, localization, custom renderers, the headless `BdFormController` and card collection are covered in [Native Forms (Flutter)](https://businessdash.us/docs/developer/byFeature/forms/native-flutter).
 
+## Your logo, the launch screen and beta sign-up
+
+`BdLogo(BdLogoKind.app)`, under a `BdLogos`, draws the business's logo and keeps it on the device; a new one from the dashboard replaces it with no app update. `BdLoadingScreen` covers the app with that logo until it's ready, for four seconds at most.
+
+`client.accessProgram(…)` reads a beta or waitlist, and `client.applyForAccess(…)` asks to join it.
+
+The icon and the launch screen's picture are part of the app, so they can't follow the dashboard. Replace the placeholders before you ship: `assets/launch-logo.png` and `assets/launch-logo-android.png`, then run `flutter pub run flutter_native_splash:create`.
+
+More in the docs: [Logo & beta sign-up](https://businessdash.us/docs/developer/byFeature/logo-and-beta).
+
+## A picture with wrapped text
+
+`BdWrappedImage(image: …, aspectRatio: 3 / 2, text: '…')` (in `businessdash_forms`) wraps text around a picture. With less than 544 points of room, such as on a phone, the picture is full width and the text goes under it. It comes in a third, half or full width, on either side.
+
+More in the docs: [Picture with wrapped text](https://businessdash.us/docs/developer/byFeature/wrapped-image).
+
 ## Quizzes
 
 A BD quiz is a form with an answer key, and `BdQuiz` (in `businessdash_forms`) runs one the way BD's hosted quiz page does, drawn like `BdForm` (Material on Android, Cupertino on iOS). It covers:
@@ -192,6 +212,14 @@ The quiz engine lives in `businessdash_sdk` (pure Dart) and is a port of the JS 
 
 ## Sign-in
 
+Signed in, the Account tab is the customer's own page, the same as the web
+starters': a greeting, **Your plan** (cancel at the end of the paid period, or
+keep it while a cancel is pending), **Current jobs** and **Past jobs** with
+"Leave a review" on each, then sign out and delete the account. Plans and
+Members are in the top bar, signed in or out. The
+parts are in `lib/ui/account_parts.dart`, the rules in the SDK package's
+`account.dart`.
+
 The **Account tab** (`lib/ui/account_page.dart`) is the business's own sign-in screen, `BdSignIn` from `businessdash_forms` — the same screen as `<BdSignIn>` on the web and the Swift / Kotlin starters' native ones, drawn like `BdForm` (Material on Android, Cupertino on iOS): the business's name, logo and brand colours from BD (primary on the button, secondary on links), each box checked when you leave it and all of them when you press the button, password sign-in, create account and reset with an emailed code. Every step is BD's `auth/customer/*` routes with the publishable key; WorkOS is underneath.
 
 "Continue with Google / Apple / GitHub / Discord" (whichever the business has switched on) opens WorkOS's page for the provider with `flutter_web_auth_2` — ASWebAuthenticationSession on iOS, a Custom Tab on Android — and comes back to `bdstarter://bd-oauth` with a one-time code only this sign-in's PKCE verifier can redeem. iOS needs no setup. On Android, add the plugin's callback activity to `android/app/src/main/AndroidManifest.xml`, inside `<application>`:
@@ -210,6 +238,29 @@ The **Account tab** (`lib/ui/account_page.dart`) is the business's own sign-in s
 </activity>
 ```
 
+## Plans and the members' page
+
+**Plans** (`lib/ui/plans_page.dart`, laid out from `plan_parts.dart`) opens from the Shop and Account tabs. It shows what you publish in Business Dash under Store, then Plans: a Monthly / Yearly switch, each plan's price and features, other ways to pay, a table comparing them, and the customer's own plan. Until you publish one it shows three sample plans, marked as samples, that can't be bought.
+
+**Buying a plan is off to begin with.** App stores have their own rules about selling digital plans, so `--dart-define=BD_PLAN_CHECKOUT=…` decides, on Android and iOS alike:
+
+- `off` (the default): the page says plans can't be bought in the app and shows no prices or buy buttons. Customers who have a plan can still use it.
+- `browser`: checkout opens in the browser, and the customer's plan is read again when they come back. On iOS it suits a copy you hand out yourself, or one sold only in the US App Store.
+
+Check Google Play's and Apple's current payments rules before you turn it on for a copy you publish there. On Android, coming back from checkout needs the callback activity from "Sign-in" above.
+
+**Members** (`lib/ui/members_page.dart`) is a page only customers with a plan can open. Put the same check around anything:
+
+```dart
+// A plan's key, an unlock's name, or null for any plan. `page` is where to
+// come back to after signing in.
+Paywall('pro', page: (_) => const ReportPage(), builder: (_) => const Report())
+```
+
+Every page that asks shares one answer (`AppState.paywall`). A yes is kept for five minutes and a no isn't kept, so someone who has just paid gets in when they come back to the app, without signing out. Signing in or out clears it.
+
+The check decides what the app draws. Anything built into the app can be read by whoever has the phone, so load private content from a server that checks the plan too.
+
 ## What this starter does not do
 - **The session isn't persisted.** Keep `session.sessionToken` in `flutter_secure_storage` so a sign-in survives a relaunch; the customer-portal screens are yours to build on it.
 - **No widget tests for the chat screen.** The store, product, cart, blog and reviews screens have them (`test/`).
@@ -222,7 +273,7 @@ The **Account tab** (`lib/ui/account_page.dart`) is the business's own sign-in s
 
 `flutter test` passes in the root package: against a fake BD (`MockClient`), the store's categories and filters, a product's options going into the cart and the Cart tab's badge, a coupon BD refuses and one it takes, the blog's pinned posts, a tag and a post liked and commented on as a signed-in customer, the reviews' summary, "Show more", a platform filter and a written review, and the saved lists outlasting a relaunch. `test/parts_test.dart` lays out a product page from the public parts and drives its style, size, quantity and add to cart, and checks the blog, reviews and store parts on their own. The package's `test/shop_blog_reviews_test.dart` replays the post-HTML cases every BD starter checks its port against (`test/fixtures/post-html-parity.json`) and pins the product, review and request rules.
 
-The app builds and runs on the iOS simulator with Flutter 3.50 (from `flutter create --platforms=ios .`). The store, product, compare, cart, blog, post and reviews screens were also checked at phone size in a web build (`flutter create --platforms=web .`) against a mock BD. Splitting the screens into parts left every one of those screenshots unchanged.
+The app builds and runs on the iOS simulator with Flutter 3.50 (from `flutter create --platforms=ios .`). There, against a mock BD, the Account tab was signed in to, its plan cancelled and kept, and a review sent. The store, product, compare, cart, blog, post and reviews screens were also checked at phone size in a web build (`flutter create --platforms=web .`) against a mock BD. Splitting the screens into parts left every one of those screenshots unchanged.
 
 <!-- [bd:donations] -->
 ## Donations
@@ -273,53 +324,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+The commands below run on your computer, not in the app. They need two values:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
 | `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
+Copy `.env.example` to `.env` and fill them in.
 
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key stays on your computer. The app itself only ever holds a
+> publishable token (`pk_…`), because anyone can read what's inside an app.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -329,18 +388,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

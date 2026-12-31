@@ -26,6 +26,8 @@ dependencies:
   # The cart's visitor id, the wishlist, compare picks and recently viewed,
   # kept on the device.
   shared_preferences: ^2.5.6
+  # The folder the business's logos are kept in.
+  path_provider: ^2.1.5
   # [bd:devicestore]
   # The device store: Drift (SQLite) keeps the customer's records and queued
   # submissions on the phone; connectivity_plus says when to send them.
@@ -37,9 +39,36 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # [app:ui-tests]
+  # The whole app on a simulator, an emulator or a phone.
+  integration_test:
+    sdk: flutter
+  # [/app:ui-tests]
   # MockClient, for the app's tests: a fake BD with no network.
   http: ^1.2.0
   lints: ^4.0.0
+  # Writes the launch screen below into ios/ and android/.
+  flutter_native_splash: ^2.4.8
+
+# The launch screen, up from the tap until the first screen is drawn. After
+# `flutter create`, and after changing any of this:
+#
+#     flutter pub run flutter_native_splash:create
+flutter_native_splash:
+  color: "#FFFFFF"
+  color_dark: "#000000"
+  # 4x: 480 pixels show as 120 points.
+  image: assets/launch-logo.png
+  android_12:
+    # Android 12 draws it inside a circle, on this color.
+    image: assets/launch-logo-android.png
+    color: "#FFFFFF"
+    color_dark: "#000000"
+    icon_background_color: "#2A5BD7"
+    icon_background_color_dark: "#2A5BD7"
 
 flutter:
+  assets:
+    # The loading screen's picture until the business's own logo is there.
+    - assets/launch-logo.png
   uses-material-design: true

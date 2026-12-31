@@ -7,11 +7,13 @@ export const env = createEnv({
 	 * isn't built with invalid env vars.
 	 */
 	server: {
+		// [bd:drizzle]
 		// Optional: the BD Web Content SDK needs NO database. Set this only if you
 		// use this starter's example tRPC/DB features. Accessing `db` without it
 		// throws a helpful error (see src/server/db/index.ts) rather than crashing
 		// the app at boot.
 		DATABASE_URL: z.string().url().optional(),
+		// [/bd:drizzle]
 		NODE_ENV: z
 			.enum(["development", "test", "production"])
 			.default("development"),
@@ -24,6 +26,9 @@ export const env = createEnv({
 		// Public URL of your auth handler's /callback route. Required for
 		// sign-in / sign-up / customer portal. Prove its host once in Business Dash → Developer & API keys → Sign-in.
 		BD_AUTH_CALLBACK_URL: z.string().url().optional(),
+		// The sign-in screen's "Continue with …" buttons: google,apple,discord.
+		// Unset or empty: email and password only.
+		BD_OAUTH_PROVIDERS: z.string().optional(),
 	},
 
 	/**
@@ -51,13 +56,14 @@ export const env = createEnv({
 	 * middlewares) or client-side so we need to destruct manually.
 	 */
 	runtimeEnv: {
-		DATABASE_URL: process.env.DATABASE_URL,
+		DATABASE_URL: process.env.DATABASE_URL, // [bd-line:drizzle]
 		NODE_ENV: process.env.NODE_ENV,
 		BD_API_KEY: process.env.BD_API_KEY,
 		BD_SITE_ID: process.env.BD_SITE_ID,
 		BD_PACKAGE_API_BASE_URL: process.env.BD_PACKAGE_API_BASE_URL,
 		BD_REVALIDATION_SECRET: process.env.BD_REVALIDATION_SECRET,
 		BD_AUTH_CALLBACK_URL: process.env.BD_AUTH_CALLBACK_URL,
+		BD_OAUTH_PROVIDERS: process.env.BD_OAUTH_PROVIDERS,
 		NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
 		NEXT_PUBLIC_BD_PK: process.env.NEXT_PUBLIC_BD_PK,
 		NEXT_PUBLIC_BD_SITE_ID: process.env.NEXT_PUBLIC_BD_SITE_ID,

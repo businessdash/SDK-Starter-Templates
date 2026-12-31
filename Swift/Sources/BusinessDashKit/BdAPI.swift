@@ -20,31 +20,35 @@ import Foundation
 /// Pass the tokens the calls need and each call sends the right header:
 /// `sessionToken` for anything about a signed-in customer, `cartVisitor` for
 /// an anonymous shopper's cart, `portalOrganizationID` to pick one company's
-/// portal, `visitorKey` for the consent banner.
+/// portal, `visitorKey` for the consent banner, `donorToken` (the
+/// `bd_donor_token` in a donor's emailed link) for their monthly gifts.
 public struct BdAPI: Sendable {
     public let client: BdClient
     public var sessionToken: String?
     public var cartVisitor: String?
     public var portalOrganizationID: String?
     public var visitorKey: String?
+    public var donorToken: String?
 
     public init(
         client: BdClient,
         sessionToken: String? = nil,
         cartVisitor: String? = nil,
         portalOrganizationID: String? = nil,
-        visitorKey: String? = nil
+        visitorKey: String? = nil,
+        donorToken: String? = nil
     ) {
         self.client = client
         self.sessionToken = sessionToken
         self.cartVisitor = cartVisitor
         self.portalOrganizationID = portalOrganizationID
         self.visitorKey = visitorKey
+        self.donorToken = donorToken
     }
 
     /// The customer headers a call sends, as the JS SDK names them.
     enum Header: Sendable {
-        case session, cartVisitor, portalOrg, visitorKey, authSession
+        case session, cartVisitor, portalOrg, visitorKey, authSession, donorToken
     }
 
     /// The site id, escaped for a path. Not `site`: that is a JS SDK group.
@@ -65,6 +69,7 @@ public struct BdAPI: Sendable {
             case .portalOrg: headers["X-BD-Customer-Portal-Org"] = portalOrganizationID
             case .visitorKey: headers["x-bd-visitor"] = visitorKey
             case .authSession: headers["x-bd-session"] = sessionToken
+            case .donorToken: headers["x-bd-donor-token"] = donorToken
             }
         }
         let data = try body.map { try JSONEncoder.bd.encode($0) }
@@ -78,14 +83,16 @@ extension BdClient {
         sessionToken: String? = nil,
         cartVisitor: String? = nil,
         portalOrganizationID: String? = nil,
-        visitorKey: String? = nil
+        visitorKey: String? = nil,
+        donorToken: String? = nil
     ) -> BdAPI {
         BdAPI(
             client: self,
             sessionToken: sessionToken,
             cartVisitor: cartVisitor,
             portalOrganizationID: portalOrganizationID,
-            visitorKey: visitorKey
+            visitorKey: visitorKey,
+            donorToken: donorToken
         )
     }
 }

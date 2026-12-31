@@ -1,0 +1,8 @@
+# Only these go in the build. Never .env: its keys would stay in the image.
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!Resources
+!Public
+!businessdash.json

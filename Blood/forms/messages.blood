@@ -1,0 +1,52 @@
+/// What a visitor reads for a problem: the same words as the web form.
+namespace forms
+
+fn limit(f: js.Ref, name: str) -> Option<f64> { f.k("validation").k(name).or(f.k("sliderConfig").k(name)).num() }
+
+pub fn message(reason: str, label: str, f: js.Ref) -> str {
+    let name = txt.or(label, "This field")
+    match reason {
+        "required" => {
+            if kind(f) == "boolean" && must_be_true(f) { return "Please confirm to continue." }
+            if kind(f) == "or_condition" { return "Fill in at least one side to continue." }
+            if kind(f) == "multi_populator" { return "Add at least one entry." }
+            "$name is required."
+        }
+        "business_email" => "Please use your work email address."
+        "regex" => "$name isn't in the expected format."
+        "options" => "Choose one of the listed options."
+        "unknown_field" => "$name isn't part of this form."
+        "range_order" => "The end must come after the start."
+        "range_same_day" => "Choose an end date after the start date."
+        "format" => match kind(f) {
+            "email" => "Enter a valid email address."
+            "phone" => "Enter a valid phone number."
+            "url" => "Enter a valid web address, like example.com."
+            "image_input" => "Enter a valid web address, like example.com."
+            "address" => "Enter a 5-digit ZIP code."
+            "month_year" => "Choose a month and a year."
+            "color_picker" => "Enter a hex color, like #3366FF."
+            "schedule" => "Choose a valid time."
+            "number" => "Enter a whole number."
+            "measurement" => "Enter a whole number."
+            "currency" => if f.k("currencyConfig").k("allowDecimal").boolean() == .Some(false) { "Enter a whole amount." } else { "Enter an amount of 0 or more." }
+            _ => "$name isn't valid."
+        }
+        "min" => if limit(f, "min") is .Some(n) { "Enter ${js.num_str(n)} or more." } else { "Enter 0 or more." }
+        "max" => {
+            if limit(f, "max") is .Some(n) { return "Enter ${js.num_str(n)} or less." }
+            if kind(f) == "file_upload" { let n = most_files(f); return "Attach at most $n file${if n == 1 { "" } else { "s" }}." }
+            if kind(f) == "star_rating" { return "Choose up to ${f.k("starRatingConfig").k("maxStars").int() ?? 5} stars." }
+            "$name is too long."
+        }
+        "type" => "$name has an invalid value."
+        _ => {
+            // A repeater reports its own field: "Age: max".
+            let .Ok(p) = try reason.split_once(":") else { return "$name isn't valid." }
+            "${p.before}: ${js.lower(message(txt.trim(p.after), "", js.none()))}"
+        }
+    }
+}
+
+/// How many files a field takes.
+pub fn most_files(f: js.Ref) -> u64 { std.num.clamp<i64>(f.k("fileConfig").k("maxFiles").int() ?? 1, 0, 500).to_u64() }

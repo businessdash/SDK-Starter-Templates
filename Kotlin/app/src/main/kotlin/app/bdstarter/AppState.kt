@@ -11,12 +11,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import app.bd.BdClient
 import app.bd.CartSnapshot
+import app.bd.PaywallAccess
+import app.bd.PaywallBlock
+import app.bd.PaywallStore
+import app.bd.PlanCheckout
 import app.bd.Product
+import app.bd.paywall
 // [bd:devicestore]
 import app.bdstarter.devicestore.DeviceStore
 // [/bd:devicestore]
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -32,6 +40,9 @@ sealed interface Route {
     data class Post(val slug: String) : Route
     data class Order(val sessionId: String) : Route
     data object Todos : Route
+    data object Plans : Route
+    data object Members : Route
+    data object ConnectDevice : Route
 }
 
 /** A route on the stack; the id tells two visits to the same product apart. */
@@ -118,6 +129,9 @@ class AppState(
     /** The device store: the records each customer last read and the form submissions BusinessDash doesn't have yet. */
     val deviceStore: DeviceStore? = null,
     // [/bd:devicestore]
+    /** Whether a plan can be bought from this app (`bd.planCheckout` in local.properties). */
+    val planCheckout: PlanCheckout = PlanCheckout.parse(BuildConfig.BD_PLAN_CHECKOUT),
+    scope: CoroutineScope = MainScope(),
 ) {
     var tab by mutableStateOf(Tab.Shop)
     val stack = mutableStateListOf<Entry>()
@@ -127,11 +141,49 @@ class AppState(
         private set
 
     /** The signed-in customer's session token, for likes, comments and reviews. */
-    var sessionToken by mutableStateOf<String?>(null)
+    var sessionToken: String?
+        get() = heldToken
+        set(value) {
+            if (value == heldToken) return
+            heldToken = value
+            paywall.clear()
+            val wanted = afterSignIn
+            if (value != null && wanted != null) {
+                afterSignIn = null
+                open(wanted)
+            }
+        }
+    private var heldToken by mutableStateOf<String?>(null)
     val signedIn: Boolean get() = sessionToken != null
 
     /** The signed-in customer's user id, which their todos are kept under on this device. */
     var userId by mutableStateOf<String?>(null)
+
+    /**
+     * What this customer may open, one answer for the whole app. It decides what
+     * to draw and nothing more: the app is in the customer's hands, so load
+     * private content from a server that checks too.
+     */
+    val paywall = PaywallStore(scope) { name ->
+        client?.paywall(name, sessionToken) ?: PaywallAccess.Blocked(PaywallBlock.Unavailable)
+    }
+
+    /** Goes up when a payment for a plan comes through, so screens read the plan again. */
+    var plansBought by mutableIntStateOf(0)
+        private set
+
+    fun planBought() {
+        plansBought++
+        paywall.recheck()
+    }
+
+    private var afterSignIn: Route? = null
+
+    /** Show sign-in, then come back to [route]. */
+    fun signInFor(route: Route) {
+        showTab(Tab.Account)
+        afterSignIn = route
+    }
 
     val wishlist = SavedList("bd.wishlist", 60, prefs)
     val compare = SavedList("bd.compare", 4, prefs)
@@ -151,6 +203,7 @@ class AppState(
     /** Close every screen and show [tab]. */
     fun showTab(tab: Tab) {
         stack.clear()
+        afterSignIn = null
         this.tab = tab
     }
 
@@ -161,15 +214,22 @@ class AppState(
     /** Stripe's success address, which comes back to this app with the session id. */
     val checkoutSuccessUrl: String get() = "$returnScheme://checkout/success?session_id={CHECKOUT_SESSION_ID}"
     val checkoutCancelUrl: String get() = "$returnScheme://checkout/cancel"
+    val planSuccessUrl: String get() = "$returnScheme://checkout/plan-success"
+    val planCancelUrl: String get() = "$returnScheme://checkout/plan-cancel"
 
     /**
      * Stripe sent the customer back: show the order when it went through, the
-     * cart when they turned back. False for any other link.
+     * cart when they turned back, or the plans if that's what they were buying. False for any other link.
      */
     fun checkoutReturned(url: String?): Boolean {
         val prefix = "$returnScheme://checkout/"
         if (url == null || !url.startsWith(prefix, ignoreCase = true)) return false
         val rest = url.substring(prefix.length)
+        if (rest.startsWith("plan-")) {
+            // The plans screen reads the customer's plan as it opens, or as the app comes back.
+            if (stack.lastOrNull()?.route != Route.Plans) open(Route.Plans)
+            return true
+        }
         val sessionId = Regex("[?&]session_id=([^&#]+)").find(rest)?.groupValues?.get(1)
             ?.let { URLDecoder.decode(it, "UTF-8") }
         showTab(Tab.Cart)
@@ -190,5 +250,6 @@ class StarterViewModel(app: Application) : AndroidViewModel(app) {
         // [bd:devicestore]
         deviceStore = DeviceStore.open(app),
         // [/bd:devicestore]
+        scope = viewModelScope,
     )
 }

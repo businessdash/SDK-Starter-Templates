@@ -18,6 +18,9 @@ public final class BdEnvironment {
     public let sessions: BdSessionStore
 
     public private(set) var session: TenantSession?
+    /// What the last visit left here has been read. Until then the loading
+    /// screen covers the tabs, so nobody sees themselves signed out for a moment.
+    public private(set) var isReady = false
     public private(set) var visitorToken: String = ""
 
     /// The wishlist, the compare picks and recently viewed, on this device.
@@ -44,7 +47,20 @@ public final class BdEnvironment {
     /// Held in memory alongside `session` so `portal` is a plain computed
     /// property rather than something every call site has to await.
     /// The Keychain remains the source of truth across launches.
-    private var sessionToken: String?
+    private var sessionToken: String? {
+        // One customer's answers must never show for the next.
+        didSet {
+            guard sessionToken != oldValue else { return }
+            paywall.clear()
+            purchases.follow(portal)
+        }
+    }
+
+    /// Plans bought through Apple, once `bd add apple-billing` has added that.
+    public let purchases = PlanPurchases()
+
+    /// What the signed-in customer may see. Read by `Paywall`.
+    public let paywall = PaywallStore()
 
     /// False when Info.plist has no BD keys. Screens show local fallbacks
     /// and a setup notice instead of empty lists.
@@ -56,6 +72,7 @@ public final class BdEnvironment {
     ) {
         self.configuration = configuration
         self.sessions = sessions
+        purchases.onRecorded = { [paywall] in paywall.recheck() }
     }
 
     public var client: BdClient? { configuration?.client }
@@ -79,6 +96,7 @@ public final class BdEnvironment {
     /// Call once on launch. Restores the cart visitor id and revalidates any
     /// stored session token.
     public func bootstrap() async {
+        defer { isReady = true }
         visitorToken = await sessions.visitorToken()
         if let cart, let snapshot = try? await cart.snapshot() { noteCart(snapshot) }
 
@@ -148,6 +166,17 @@ public final class BdEnvironment {
     /// The signed-in customer's session token, for liking and commenting on
     /// posts; nil when nobody is signed in.
     var memberSessionToken: String? { session == nil ? nil : sessionToken }
+
+    /// Whether the customer has this plan or unlock (`nil`: any). Asks
+    /// BusinessDash only without a yes from the last five minutes.
+    @discardableResult
+    public func checkPaywall(_ name: String?) async -> PaywallAccess {
+        let (client, token, organization) = (client, memberSessionToken, session?.organizationId)
+        return await paywall.check(name) {
+            guard let client else { return .signIn }
+            return await client.paywall(name, sessionToken: token, organizationID: organization)
+        }
+    }
 
     public var cart: CartResource? {
         guard let client, !visitorToken.isEmpty else { return nil }

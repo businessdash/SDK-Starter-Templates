@@ -73,7 +73,7 @@ class Shop
                 'id' => self::text($option['id'] ?? null),
                 'titleId' => self::text($option['crossVariantTitleId'] ?? null),
                 'value' => self::text($option['value'] ?? null),
-                'price' => self::num($option['price'] ?? null) ?? 0,
+                'price' => ($option['pricingBehavior'] ?? null) === 'note' ? 0 : (self::num($option['price'] ?? null) ?? 0),
                 'stock' => self::num($option['stock'] ?? null),
                 'available' => ($option['isLive'] ?? null) !== false && ! self::isZero($option['stock'] ?? null),
             ], self::records($product['crossVariants'] ?? null)),
@@ -194,7 +194,7 @@ class Shop
     }
 
     /**
-     * The price without a price release: the variant's own, or its options'.
+     * The usual price, as checkout charges it: the variant's plus its options'.
      *
      * @return array{amount: int|float|null, from: bool, stock: int|float|null, ready: bool}
      */
@@ -226,7 +226,7 @@ class Shop
             $picks[] = $pick;
         }
         if (in_array(null, $picks, true)) {
-            $lowest = 0;
+            $lowest = $variant['price'] ?? 0;
             foreach ($groups as $group) {
                 $open = array_filter($group['values'], fn ($value) => $value['available']);
                 $lowest += $open ? min(array_column($open, 'price')) : 0;
@@ -242,7 +242,7 @@ class Shop
         $stocks = array_values(array_filter(array_column($picks, 'stock'), fn ($stock) => $stock !== null));
 
         return [
-            'amount' => array_sum(array_column($picks, 'price')),
+            'amount' => ($variant['price'] ?? 0) + array_sum(array_column($picks, 'price')),
             'from' => false,
             'stock' => $stocks ? min($stocks) : null,
             'ready' => true,

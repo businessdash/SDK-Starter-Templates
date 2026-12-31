@@ -1,0 +1,296 @@
+/// The chat: a panel on every page once Business Dash says the business has
+/// one, and `/chat`, the same chat as a page, which needs no JavaScript.
+///
+/// The browser holds only a cookie it can't read: the visitor's secret and the
+/// chat's id. The key, the assistant's instructions and every call stay here.
+///
+///     GET  /chat            the page; from htmx, the chat alone
+///     POST /chat            action=send, human or new
+///     GET  /chat/messages   the thread, asked for every few seconds
+///     GET  /chat/panel      the button in the corner, or nothing
+namespace web
+
+priv const CHAT_COOKIE: str = "bd_chat"
+priv const CHAT_SECONDS: u64 = 2_592_000
+priv const MOST_MESSAGE: u64 = 4000
+priv const HTML_TYPE: str = "text/html; charset=utf-8"
+
+/// What a visitor may know about the chat. The rest of the config is the
+/// assistant's private instructions, so it goes no further than `chat_facts`.
+priv struct ChatFacts { front_desk: bool, email: str }
+
+/// None when the business has no chat, or it can't be read now.
+priv fn chat_facts() -> Option<ChatFacts> needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(found) = bd.read("chatbot:facts", ["bd:chatbot"], { c =>
+        let .Some(v) = bd.heard(try bd.chat_config(c)) else { return .None }
+        .Some(js.obj().with("on", .Bool(v.k("enabled").boolean() ?? true)).with("frontDesk", .Bool(v.k("frontDeskEnabled").yes())).with_s("email", v.k("emailCaptureMode").s()))
+    }) else { return .None }
+    if !found.k("on").yes() { return .None }
+    .Some(ChatFacts { front_desk: found.k("frontDesk").yes(), email: found.k("email").s() })
+}
+
+/// What is being drawn.
+priv struct ChatView {
+    facts: ChatFacts
+    started: bool = false
+    /// `{ session, messages }`
+    thread: js.Val = .Null
+    typed: str = ""
+    email: str = ""
+    problem: str = ""
+}
+
+priv fn held_chat(req: http.Request, c: bd.Client) -> Option<bd.Chat> {
+    let .Some(raw) = cookie(req, CHAT_COOKIE) else { return .None }
+    let .Ok(p) = try raw.split_once("~") else { return .None }
+    if !token_ok(p.before) || !token_ok(p.after) { return .None }
+    .Some(bd.Chat { client: c.clone(), visitor: p.before.clone(), session: p.after.clone() })
+}
+
+priv fn keep_chat(move r: http.Response, req: http.Request, chat: bd.Chat) -> http.Response {
+    set_cookie(move r, req, CHAT_COOKIE, "${chat.visitor}~${chat.session}", "/chat", CHAT_SECONDS)
+}
+
+// ── the routes ───────────────────────────────────────────────────────────
+
+pub fn chat_page(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    if posted(req) && !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let .Ok(c) = try bd.client() else { return no_chat(req, "Chat isn't connected yet. Set BD_API_KEY and BD_SITE_ID, and your chat appears here and in the corner of every page.") }
+    let .Some(facts) = chat_facts() else { return no_chat(req, "Chat isn't available just now.") }
+    let v = ChatView { facts }
+    if posted(req) { return chat_post(req, c, v) }
+    let .Some(chat) = held_chat(req, c) else { return send_chat(req, v) }
+    match (try chat.messages()) {
+        .Ok(t) => { v.started = true; v.thread = t.clone(); send_chat(req, v) }
+        .Err(e) => {
+            // Gone, or not this browser's: start clean.
+            if e.status() == 404 || e.status() == 400 { return clear_cookie(send_chat(req, v), req, CHAT_COOKIE, "/chat") }
+            std.sys.Stdio.eprintln(e.log_line())
+            v.started = true
+            v.problem = "Your messages couldn't be loaded just now. Trying again."
+            send_chat(req, v)
+        }
+    }
+}
+
+priv fn no_chat(req: http.Request, words: str) -> http.Response needs { bd.Site } {
+    send_part(req, html"<section class=\"chat\" id=\"chat\"><p class=\"notice\">${words} You can also <a href=\"/#contact\">send us a message</a>.</p></section>")
+}
+
+priv fn send_chat(req: http.Request, v: ChatView) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    send_part(req, draw_chat(v))
+}
+
+/// The chat alone for htmx, which puts a 200 on the page and nothing else, so
+/// a problem is written in the chat rather than in the status.
+priv fn send_part(req: http.Request, content: html.Html) -> http.Response needs { bd.Site } {
+    if is_htmx(req) { return text(200, content.as_str().to_owned(), HTML_TYPE).with_header("Cache-Control", "no-store").with_header("Vary", "HX-Request") }
+    let p = page("Chat", html"<h1>Chat with us</h1>${content}")
+    p.chat = false
+    private_page(200, p).with_header("Vary", "HX-Request")
+}
+
+/// The thread alone. 204 tells htmx to leave the page as it is.
+pub fn chat_messages(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let same = http.Response.status(204).with_header("Cache-Control", "no-store")
+    let .Ok(c) = try bd.client() else { return same }
+    let .Some(chat) = held_chat(req, c) else { return same }
+    let .Some(facts) = chat_facts() else { return same }
+    let .Some(t) = bd.heard(try chat.messages()) else { return same }
+    text(200, draw_thread(ChatView { facts, started: true, thread: t }).as_str().to_owned(), HTML_TYPE).with_header("Cache-Control", "no-store")
+}
+
+/// The button in the corner. The page asks for it once it's loaded, so a slow
+/// answer about the chat never holds up a page.
+pub fn chat_panel(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let on = bd.configured() && chat_facts().is_some()
+    let part = if !on { none() } else { html"""
+        <details class="chat-panel" id="chat-panel">
+          <summary>Chat with us</summary>
+          <div hx-get="/chat" hx-trigger="toggle from:closest details once" hx-swap="innerHTML"><p class="muted">Opening the chat. <a href="/chat">Open it as a page</a></p></div>
+        </details>
+        """ }
+    text(200, part.as_str().to_owned(), HTML_TYPE).with_header("Cache-Control", "no-store")
+}
+
+// ── the posts ────────────────────────────────────────────────────────────
+
+priv fn chat_post(req: http.Request, c: bd.Client, blank: ChatView) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let v = blank.clone()
+    let action = post.text("action")
+    if action == "new" {
+        let r = if is_htmx(req) { send_chat(req, v) } else { redirect("/chat") }
+        return clear_cookie(move r, req, CHAT_COOKIE, "/chat")
+    }
+    let held = held_chat(req, c)
+    v.started = held.is_some()
+    v.email = txt.take(txt.trim(post.text("email")), 254)
+    v.typed = txt.take(txt.trim(post.text("message")), MOST_MESSAGE + 1)
+    let asking = action == "human"
+    if !asking {
+        if v.typed.len() == 0 { v.problem = "Write a message first." }
+        if txt.utf16_len(v.typed) > MOST_MESSAGE { v.problem = "That's a long one. Please keep it under $MOST_MESSAGE characters." }
+    }
+    if held.is_none() && v.problem.len() == 0 {
+        let wrong = v.email.len() > 0 && !forms.email_ok(v.email)
+        if wrong || (v.facts.email == "require" && v.email.len() == 0) { v.problem = "Add your email, like name@example.com, so we can write back if you leave." }
+    }
+    if v.problem.len() > 0 {
+        if held is .Some(chat) { v.thread = bd.heard(try chat.messages()) ?? .Null }
+        return send_chat(req, v)
+    }
+
+    let chat = held.clone()
+    if chat.is_none() { chat = new_chat(c, v.email) }
+    let sent = chat_step(chat, v.typed, asking)
+    if sent is .Err(e) {
+        // The old chat is gone: the message goes into a new one.
+        if e.status() == 404 && held.is_some() {
+            chat = new_chat(c, v.email)
+            sent = chat_step(chat, v.typed, asking)
+        }
+    }
+    let .Some(now) = chat else {
+        v.problem = "The chat couldn't be opened just now. Try again in a moment."
+        return send_chat(req, v)
+    }
+    match sent {
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e.log_line())
+            v.started = true
+            v.thread = bd.heard(try now.messages()) ?? .Null
+            v.problem = if asking { "Nobody can join this chat right now. Write your message and how to reach you, and we'll read it." } else { "That didn't send. Try again in a moment." }
+            keep_chat(send_chat(req, v), req, now)
+        }
+        .Ok(t) => {
+            v.started = true
+            v.thread = t.clone()
+            // Asking for a person keeps what was being written.
+            if !asking { v.typed = "" }
+            if !asking && t.k("session").k("status").s() == "bot" {
+                if assistant_turn(now, t) is .Some(after) { v.thread = after.clone() } else { v.problem = "Your message is here, but the assistant can't answer just now." }
+            }
+            let r = if is_htmx(req) || v.problem.len() > 0 || v.typed.len() > 0 { send_chat(req, v) } else { redirect("/chat") }
+            keep_chat(move r, req, now)
+        }
+    }
+}
+
+priv fn new_chat(c: bd.Client, email: str) -> Option<bd.Chat> needs { http.Client, std.sys.Random, std.sys.Stdio } {
+    let visitor = token()
+    if visitor.len() == 0 { return .None }
+    match (try bd.chat_start(c, visitor, txt.some(email))) {
+        .Ok(chat) => if token_ok(chat.session) { .Some(chat.clone()) } else { .None }
+        .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); .None }
+    }
+}
+
+/// Files the message, or asks for a person; then the thread.
+priv fn chat_step(chat: Option<bd.Chat>, message: str, asking: bool) -> Result<js.Val, bd.Error> needs { http.Client } {
+    let .Some(c) = chat.clone() else { return .Err(.NotConfigured) }
+    if !asking { return try c.say(message) }
+    if (try c.request_human()) is .Err(e) { return .Err(move e) }
+    try c.messages()
+}
+
+/// The assistant's turn, filed in the thread. A form it suggests is added as
+/// its address on this site, which `said` turns into a link.
+priv fn assistant_turn(chat: bd.Chat, thread: js.Val) -> Option<js.Val> needs { bd.Site, http.Client, std.sys.Stdio } {
+    let .Some(a) = bd.heard(try chat.reply(thread.k("messages"))) else { return .None }
+    let words = txt.trim(a.k("text").s())
+    for act in a.k("uiActions").items() {
+        let slug = act.k("formSlug").s()
+        if act.k("kind").s() == "show_form" && slug.len() > 0 && slug.len() <= 120 {
+            words = "$words${if words.len() > 0 { "\n\n" } else { "" }}${bd.Site.settings().origin}/forms/${bd.esc(slug)}"
+        }
+    }
+    if words.len() == 0 { return .None }
+    bd.heard(try chat.keep_reply(txt.take(words, 8000)))
+}
+
+// ── drawing ──────────────────────────────────────────────────────────────
+
+priv fn draw_chat(v: ChatView) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let closed = v.thread.k("session").k("status").s() == "closed"
+    // Asks again only while somebody can see it.
+    let watch = html"""
+        <div id="chat-thread" class="chat__thread" hx-ext="morph" hx-get="/chat/messages" hx-trigger="every 4s [document.visibilityState === 'visible' &amp;&amp; !document.querySelector('#chat-panel:not([open])')]" hx-swap="morph:innerHTML">${draw_thread(v)}</div>
+        """
+    let ask_email = !v.started && (v.facts.email == "require" || v.facts.email == "request")
+    let must = v.facts.email == "require"
+    html"""
+        <section class="chat" id="chat" aria-label="Chat">
+          ${if v.started && !closed { watch } else { html"<div id=\"chat-thread\" class=\"chat__thread\">${draw_thread(v)}</div>" }}
+          ${if v.problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\">${v.problem}</p>" } else { none() }}
+          ${if closed { html"""
+          <form method="post" action="/chat" hx-post="/chat" hx-target="#chat" hx-swap="outerHTML"><button name="action" value="new">Start a new chat</button></form>
+          """ } else { html"""
+          <form class="chat__form" id="chat-form" method="post" action="/chat" hx-post="/chat" hx-target="#chat" hx-swap="outerHTML" hx-disabled-elt="find button">
+            ${if ask_email { html"<p class=\"field\"><label for=\"chat-email\">Your email${if must { "" } else { " (optional)" }}</label><input id=\"chat-email\" name=\"email\" type=\"email\" autocomplete=\"email\" maxlength=\"254\"${html.flag("required", must)} value=\"${v.email}\"></p>" } else { none() }}
+            <label for="chat-message">Your message</label>
+            <textarea id="chat-message" name="message" rows="2" maxlength="${MOST_MESSAGE}" required>${v.typed}</textarea>
+            <button name="action" value="send">Send</button>
+            <span class="htmx-indicator muted" role="status">Waiting for an answer</span>
+          </form>
+          """ }}
+        </section>
+        """
+}
+
+/// The messages, where things stand, and "Talk to a person".
+priv fn draw_thread(v: ChatView) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let list = v.thread.k("messages").items()
+    let session = v.thread.k("session")
+    let status = session.k("status").s()
+    let place = session.k("placeInLine").count()
+    let here = if v.facts.front_desk && status != "assigned" && status != "closed" { availability() } else { js.Val.Null }
+    let state = match status {
+        "awaiting_human" => "${if place > 0 { "You're number $place in line." } else { "We've asked someone to join." }}${if session.k("stalled").yes() { " It's taking longer than usual. You can leave, and we'll answer here." } else { "" }}"
+        "assigned" => "You're talking with a person."
+        "closed" => "This chat has ended."
+        _ => if !v.facts.front_desk || !here.r().is_obj() { "" } else if here.k("staffAvailable").yes() { "Someone is here now." } else if !here.k("offline").yes() { "Someone usually answers in ${here.k("estimateLabel").text() ?? "a few minutes"}." } else { "Nobody is here right now. The assistant can help, or ask for a person and we'll answer when we're back." }
+    }
+    let offer = v.facts.front_desk && (status == "" || status == "bot")
+    html"""
+        <div class="chat__log" role="log" aria-label="Messages"><ol>
+          ${if list.len() == 0 { html"<li class=\"chat__msg chat__msg--bot\" id=\"chat-hello\"><p>Hi. How can we help?</p></li>" } else { html.each(list, { m => message(m) }) }}
+        </ol></div>
+        ${if state.len() > 0 { html"<p class=\"chat__state muted\" id=\"chat-state\" role=\"status\">${state}</p>" } else { none() }}
+        ${if offer { html"<p><button class=\"quiet\" id=\"chat-human\" type=\"submit\" form=\"chat-form\" formnovalidate name=\"action\" value=\"human\">Talk to a person</button></p>" } else { none() }}
+        """
+}
+
+/// Who could answer now, asked for at most every 20 seconds for everyone.
+priv fn availability() -> js.Val needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    bd.read_for("chatbot:availability", ["bd:chatbot"], 20_000, { c => bd.heard(try bd.chat_availability(c)) }) ?? .Null
+}
+
+priv fn message(m: js.Ref) -> html.Html needs { bd.Site } {
+    let role = m.k("role").s()
+    let id = "m-${bd.esc(m.k("id").s())}"
+    if role == "staff_note" { return none() }
+    if role == "system" { return html"<li class=\"chat__line muted\" id=\"${id}\">${m.k("content")}</li>" }
+    let mine = role == "visitor"
+    let who = if mine { "You" } else if role == "staff" { "Team" } else { "Assistant" }
+    html"""
+        <li class="chat__msg ${if mine { "chat__msg--mine" } else { "chat__msg--bot" }}" id="${id}">
+          <span class="chat__who">${who}</span>
+          ${said(m.k("content").s(), role == "assistant_bot")}
+        </li>
+        """
+}
+
+/// The words as text. A line that is one of this site's own forms becomes a
+/// link, in the assistant's messages only.
+priv fn said(words: str, links: bool) -> html.Html needs { bd.Site } {
+    let home = "${bd.Site.settings().origin}/forms/"
+    let parts: Vec<html.Html> = []
+    for line in words.split("\n") {
+        let slug = line.strip_prefix(home) ?? ""
+        if links && slug.len() > 0 && slug.len() <= 360 && !slug.contains("/") && !slug.contains(" ") {
+            parts.push(html"<p><a href=\"/forms/${slug}\">Open the form</a></p>")
+        } else if txt.trim(line).len() > 0 { parts.push(html"<p>${line}</p>") }
+    }
+    html.Html.concat(parts)
+}

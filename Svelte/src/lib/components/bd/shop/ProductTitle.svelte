@@ -42,4 +42,11 @@
 		color: var(--text-muted);
 		border-bottom: none;
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.product-detail__rating {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+		}
+	}
 </style>

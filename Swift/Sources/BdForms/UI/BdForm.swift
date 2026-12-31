@@ -142,6 +142,7 @@ struct BdFormBody: View {
     @Environment(BdFormController.self) private var controller
     @Environment(\.bdFormStyle) private var style
     @Environment(\.bdFormStrings) private var strings
+    @Environment(\.bdFormScrolls) private var scrolls
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -153,21 +154,18 @@ struct BdFormBody: View {
                         BdFieldTree(nodes: controller.visibleFields, entries: [])
                         footer
                     }
+                    .formStyle(.grouped)
                     .environment(\.bdRowMode, .section)
+                case .plain where scrolls:
+                    ScrollView { stack.padding() }
+                        .environment(\.bdRowMode, .inline)
                 case .plain:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: style.spacing) {
-                            header
-                            BdFieldTree(nodes: controller.visibleFields, entries: [])
-                            footer
-                        }
-                        .padding()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .environment(\.bdRowMode, .inline)
+                    stack.environment(\.bdRowMode, .inline)
                 }
             }
+            #if !os(visionOS)
             .scrollDismissesKeyboard(.interactively)
+            #endif
             .animation(style.animation, value: controller.currentStep)
             .animation(style.animation, value: controller.errors)
             .onChange(of: controller.errorScrollToken) { _, _ in
@@ -175,6 +173,15 @@ struct BdFormBody: View {
                 withAnimation(style.animation) { proxy.scrollTo(key, anchor: .top) }
             }
         }
+    }
+
+    private var stack: some View {
+        VStack(alignment: .leading, spacing: style.spacing) {
+            header
+            BdFieldTree(nodes: controller.visibleFields, entries: [])
+            footer
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The first field with an error, in the order the visitor sees them.
@@ -319,7 +326,13 @@ struct BdNavigationButtons: View {
         switch style.submitButton {
         case .prominent: button.buttonStyle(.borderedProminent)
         case .standard: button.buttonStyle(.bordered)
-        case .glass: button.buttonStyle(.glassProminent)
+        case .glass:
+            #if os(visionOS)
+            // Buttons on Vision Pro are glass already.
+            button.buttonStyle(.borderedProminent)
+            #else
+            button.buttonStyle(.glassProminent)
+            #endif
         }
     }
 }

@@ -2,7 +2,7 @@ import { Link } from 'expo-router'
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { cents } from '@/bd/money'
-import { shop, styles as ui } from '@/components/shop'
+import { shop, styles as ui, TAP } from '@/components/shop'
 import { useSavedList, wishlist } from '@/shop/saved'
 
 /** The products saved with ♥, kept on this device. */
@@ -13,11 +13,11 @@ export default function WishlistScreen() {
       contentInsetAdjustmentBehavior="automatic"
       data={items}
       keyExtractor={(item) => item.id}
-      contentContainerStyle={{ padding: 16, gap: 12 }}
+      contentContainerStyle={[ui.page, { padding: 16, gap: 12 }]}
       ListEmptyComponent={
         <View style={styles.empty}>
           <Text style={ui.sectionTitle}>Your wishlist is empty</Text>
-          <Text style={ui.muted}>Tap ♡ on a product to save it here.</Text>
+          <Text style={[ui.muted, { textAlign: 'center' }]}>Tap ♡ on a product to save it here.</Text>
         </View>
       }
       renderItem={({ item }) => (
@@ -33,8 +33,13 @@ export default function WishlistScreen() {
               </View>
             </Pressable>
           </Link>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`} onPress={() => wishlist.remove(item.id)}>
-            <Text style={ui.link}>Remove</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${item.name}`}
+            onPress={() => wishlist.remove(item.id)}
+            style={styles.remove}
+          >
+            <Text style={[ui.link, { fontSize: 18 }]}>✕</Text>
           </Pressable>
         </View>
       )}
@@ -46,6 +51,7 @@ const styles = StyleSheet.create({
   empty: { padding: 32, gap: 8, alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   link: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  remove: { minWidth: TAP, minHeight: TAP, alignItems: 'center', justifyContent: 'center' },
   photo: { width: 64, height: 64, borderRadius: 10, overflow: 'hidden', backgroundColor: shop.soft },
   name: { fontWeight: '600', color: shop.text },
 })

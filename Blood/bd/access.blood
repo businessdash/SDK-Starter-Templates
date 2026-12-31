@@ -1,0 +1,91 @@
+/// Beta sign-up: a beta, early access list or waitlist the business runs from
+/// its dashboard (Support → Betas & waitlists).
+///
+///     let answer = bd.access.program(c, "my-beta", web.cookie(req, web.SESSION_COOKIE))
+///     bd.access.apply_for(c, "my-beta", session, js.obj().with_s("role", "tester").with_s("note", "Hello"))
+///
+/// An answer's body has `program` and `standing`: null when nobody is signed
+/// in, else its `status` is `none` until they apply, then `pending`,
+/// `approved` or `declined`. Once they're approved, `standing.links` has the
+/// TestFlight, Google Play, web and Discord links the program gives out, and
+/// `googleGroup` when Google Play lets testers in through a group: they join
+/// it first, then opt in. `/api/bd-auth/access/{program}` (`web.access`) is
+/// the same for pages and apps that ask as JSON.
+///
+/// These read Business Dash's answer as sent (`bd.once`), so its refusal
+/// reaches the page with its own code: `not_found`, `program_closed`,
+/// `session_required`.
+namespace bd.access
+
+pub const UNAVAILABLE: str = "This isn't available just now. Try again in a minute."
+priv const BUSY: str = "That's a lot of tries. Wait a few minutes, then try again."
+
+pub enum Answer {
+    /// `{ program, standing }`.
+    Answered { body: js.Val }
+    /// Business Dash's own refusal (no such program, closed, signed out), or
+    /// no answer.
+    Refused { status: u16, code: str, message: str }
+}
+
+/// The program, and where the customer stands. An expired session reads as
+/// signed out.
+pub fn program(c: bd.Client, key: str, session: Option<str>) -> Answer needs { http.Client, std.sys.Stdio } {
+    let first = send(c, .Get, key, session, .None)
+    if session.is_some() {
+        if first is .Refused { status, code: _, message: _ } {
+            if status == 401 { return send(c, .Get, key, .None, .None) }
+        }
+    }
+    first
+}
+
+/// Apply for the signed-in customer. Asking twice is harmless: it answers
+/// with the first request.
+pub fn apply_for(c: bd.Client, key: str, session: str, input: js.Val) -> Answer needs { http.Client, std.sys.Stdio } {
+    // What an application may carry; anything else is left out.
+    let body = js.obj()
+    for field in ["role", "note", "source", "device", "locale"] {
+        if input.k(field).text() is .Some(value) { body.set(field, js.str_of(value)) }
+    }
+    send(c, .Post, key, .Some(session.clone()), .Some(move body))
+}
+
+priv fn send(c: bd.Client, method: http.Method, key: str, session: Option<str>, body: Option<js.Val>) -> Answer needs { http.Client, std.sys.Stdio } {
+    let headers: Vec<bd.Pair> = []
+    if session is .Some(token) { headers.push(bd.pair("x-bd-session", token)) }
+    let sent: Option<std.json.Value> = if body is .Some(b) { .Some(b.to_std()) } else { .None }
+    match (try bd.once(c, method, "auth/access/${bd.esc(key)}", [], sent, headers)) {
+        .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); refused(502, js.none()) }
+        .Ok(a) => {
+            if a.status >= 200 && a.status < 300 && a.body.k("program").is_obj() { return .Answered { body: a.body.clone() } }
+            refused(a.status, a.body.r())
+        }
+    }
+}
+
+/// Business Dash's own refusal, passed on, or a plain one when it gave no
+/// reason.
+priv fn refused(status: u16, said: js.Ref) -> Answer {
+    let busy = status == 429
+    .Refused {
+        status: if status >= 400 && status < 600 { status } else { 502 },
+        code: said.k("error").text() ?? (if busy { "too_many_tries" } else { "unavailable" }),
+        message: txt.or(txt.trim(said.k("message").s()), if busy { BUSY } else { UNAVAILABLE }),
+    }
+}
+
+test "a refusal keeps Business Dash's words, or says it plainly" {
+    let said = js.parse("{\"error\":\"not_found\",\"message\":\"No program.\"}") ?? .Null
+    assert seen(refused(404, said.r())) == "404 not_found No program."
+    assert seen(refused(429, js.obj().with_s("message", " ").r())) == "429 too_many_tries $BUSY"
+    assert seen(refused(502, js.none())) == "502 unavailable $UNAVAILABLE"
+    assert seen(refused(200, js.obj().r())) == "502 unavailable $UNAVAILABLE"
+}
+
+priv fn seen(a: Answer) -> str {
+    match a {
+        .Refused { status, code, message } => "$status $code $message"
+        .Answered { body } => body.json()
+    }
+}

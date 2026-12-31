@@ -1,5 +1,5 @@
 import { bdRouter } from "@/server/api/routers/bd";
-import { postRouter } from "@/server/api/routers/post";
+import { postRouter } from "@/server/api/routers/post"; // [bd-line:drizzle]
 import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
 
 /**
@@ -9,7 +9,7 @@ import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
  */
 export const appRouter = createTRPCRouter({
 	bd: bdRouter,
-	post: postRouter,
+	post: postRouter, // [bd-line:drizzle]
 });
 
 // export type definition of API

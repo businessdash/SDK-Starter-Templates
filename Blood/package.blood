@@ -1,0 +1,12 @@
+Package {
+    name: "bdstarter"
+    version: "0.1.0"
+    entry: "app.main"
+    deps: [
+        Dep { name: "html", source: .Blood, caps: [] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "regex", source: .Blood, caps: [] }
+        Dep { name: "time", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+}

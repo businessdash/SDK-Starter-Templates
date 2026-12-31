@@ -38,8 +38,8 @@
 	<Header />
 	<main>
 		<Hero hero={data.hero} />
-		<About body={data.about} />
-		<Services services={data.services} />
+		<About body={data.about} heading={data.aboutHeading} />
+		<Services services={data.services} heading={data.servicesHeading} />
 		<Gallery items={data.gallery} />
 		<!-- [bd:booking] -->
 		<Booking eventTypes={data.eventTypes} />

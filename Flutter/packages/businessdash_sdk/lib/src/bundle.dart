@@ -6,7 +6,7 @@
 /// else in this library is a real class — reaching for this on a typed
 /// endpoint means the model is wrong, not that the endpoint is dynamic.
 extension BdBundle on Map<String, dynamic>? {
-  /// Walk a key path: `bundle.path(['sections', 'hero', 'headline'])`.
+  /// Walk a key path: `bundle.path(['sections', 'hero', 'data', 'headline'])`.
   ///
   /// Returns null for a missing key AND for an empty string, because those
   /// mean the same thing to a screen: show the local fallback. An author who
@@ -21,7 +21,7 @@ extension BdBundle on Map<String, dynamic>? {
     return current;
   }
 
-  /// `bundle.string(['sections', 'hero', 'headline']) ?? 'A business, in a box.'`
+  /// `bundle.string(['sections', 'hero', 'data', 'headline']) ?? 'A business, in a box.'`
   String? string(List<String> keys) {
     final value = path(keys);
     return value is String ? value : null;

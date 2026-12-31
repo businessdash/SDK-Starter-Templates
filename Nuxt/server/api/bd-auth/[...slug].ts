@@ -33,10 +33,15 @@ function getAuthHandler() {
 	handler = createAuthHandler({
 		baseUrl: cfg.baseUrl,
 		apiKey: cfg.apiKey,
+		// For the logo in the header (`branding`).
+		siteId: cfg.siteId,
 		...(callbackUrl ? { callbackUrl } : {}),
 		basePath: "/api/bd-auth",
 		defaultReturnTo: "/my-account",
 		signOutReturnTo: "/",
+		// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+		// Unset or empty: email and password only.
+		oauthProviders: getOAuthProviders(),
 		cookieName: "bd_session",
 	});
 	return handler;

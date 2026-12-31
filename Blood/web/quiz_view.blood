@@ -1,0 +1,214 @@
+/// The quiz engine's screen as HTML, with the SDK's `bd-quiz__*` classes.
+namespace web
+
+priv fn para(class: str, v: js.Ref) -> html.Html { if v.nil() { none() } else { html"<p class=\"${class}\">${v}</p>" } }
+
+priv fn quiz_header(h: js.Ref) -> html.Html {
+    if h.nil() { return none() }
+    let facts = h.k("facts").items()
+    html"""
+        <header class="bd-quiz__header"><p class="bd-quiz__eyebrow">${h.k("eyebrow")}</p><h2 class="bd-quiz__title">${h.k("title")}</h2>
+        ${para("bd-quiz__description", h.k("description"))}
+        ${if facts.len() > 0 { html"<ul class=\"bd-quiz__facts\">${html.each(facts, { f => html"<li>${f}</li>" })}</ul>" } else { none() }}
+        </header>
+        """
+}
+
+/// A quiz that can't be taken here and now, and what to do about it.
+pub fn quiz_gate(page: js.Ref) -> html.Html {
+    let g = page.k("gate")
+    let a = g.k("action")
+    html"""
+        <div class="bd-quiz">
+        ${quiz_header(page.k("header"))}
+        <div class="bd-quiz__gate" data-kind="${g.k("kind")}">
+        ${if g.k("title").nil() { none() } else { html"<h3>${g.k("title")}</h3>" }}
+        <p>${g.k("body")}</p>
+        ${if a.k("href").nil() { none() } else { html"<div class=\"bd-quiz__actions\"><a class=\"bd-quiz__button bd-quiz__button--primary\" href=\"${a.k("href").s()}\">${a.k("label")}</a></div>" }}
+        </div>
+        </div>
+        """
+}
+
+/// The quiz: a form that posts its answers and buttons back here. The form
+/// posts its buttons and the div inside posts each change, so a change never
+/// carries the last button pressed.
+pub fn draw_quiz(run: QuizRun) -> html.Html needs { std.sys.Clock } {
+    let screen = run.screen()
+    let s = screen.r()
+    let path = quiz_at(run.source)
+    let main = js.none()
+    for a in s.k("actions").items() { if main.nil() && a.k("primary").yes() && a.k("enabled").yes() && a.k("href").nil() { main = a } }
+    html"""
+        <form class="bd-quiz" id="bd-quiz-${run.id}" data-phase="${s.k("phase")}" ${html.attr_if("aria-busy", "true", s.k("busy").yes())} method="post" action="${path}" novalidate
+          hx-post="${path}" hx-trigger="submit" hx-target="this" hx-ext="morph" hx-swap="morph:{ignoreActiveValue:true}" hx-sync="this:replace">
+        <input type="hidden" name="_run" value="${run.id}">
+        ${if main.nil() { none() } else { html"<button class=\"bd-quiz__default\" type=\"submit\" name=\"_action\" value=\"primary\" tabindex=\"-1\" aria-hidden=\"true\">${main.k("label")}</button>" }}
+        ${quiz_header(run.header.r())}
+        <div class="bd-quiz__live" hx-post="${path}" hx-trigger="change" hx-target="closest form" hx-sync="closest form:replace">
+        ${quiz_body(run, s)}
+        </div>
+        </form>
+        """
+}
+
+priv fn quiz_body(run: QuizRun, s: js.Ref) -> html.Html {
+    let error = if s.k("error").nil() { none() } else { html"<p class=\"bd-quiz__error\" role=\"alert\">${s.k("error")}</p>" }
+    match s.k("phase").s() {
+        "empty" => html"<p class=\"bd-quiz__status\">${s.k("empty")}</p>"
+        "ready" => html"<div class=\"bd-quiz__ready\" data-icon=\"${s.k("ready").k("icon")}\"><h3>${s.k("ready").k("title")}</h3><p>${s.k("ready").k("body")}</p>${quiz_actions(s)}${error}</div>"
+        "done" => quiz_done(s)
+        _ => {
+            let p = s.k("progress")
+            let questions: Vec<html.Html> = []
+            for q in s.k("questions").items() { questions.push(quiz_question(run, q, s.k("phase").s() == "all")) }
+            html"""
+                ${quiz_clock(run, s)}
+                ${if p.nil() { none() } else { html"""
+                <div class="bd-quiz__progress"><div class="bd-quiz__progress-row"><span>${p.k("position")}</span>${if p.k("note").nil() { none() } else { html"<span>${p.k("note")}</span>" }}</div>
+                <div class="bd-quiz__progress-bar" aria-hidden="true"><span style="width:${html.Css.Value.percent(tenth(p.k("percent")))}"></span></div></div>
+                """ }}
+                ${para("bd-quiz__notice", s.k("notice"))}
+                ${questions}
+                ${if s.k("feedback").nil() { none() } else { quiz_feedback(s.k("feedback")) }}
+                ${error}
+                ${quiz_actions(s)}
+                """
+        }
+    }
+}
+
+priv fn tenth(v: js.Ref) -> f32 { (js.math_round((v.num() ?? 0.0) * 10.0) / 10.0).to_f32() }
+
+priv fn quiz_done(s: js.Ref) -> html.Html {
+    let d = s.k("done")
+    if d.k("kind").s() != "results" {
+        return html"<div class=\"bd-quiz__done\" data-kind=\"${d.k("kind")}\"><p class=\"bd-quiz__eyebrow\">${d.k("eyebrow")}</p><h3>${d.k("title")}</h3><p>${d.k("body")}</p>${quiz_actions(s)}</div>"
+    }
+    let items = d.k("items").items()
+    html"""
+        <section class="bd-quiz__results" ${html.flag("data-passed", d.k("passed").yes())}><p class="bd-quiz__eyebrow">${d.k("eyebrow")}</p>
+        <p class="bd-quiz__score">${d.k("score")}</p>
+        ${para("bd-quiz__tally", d.k("tally"))}
+        <p class="bd-quiz__summary">${d.k("summary")}</p>
+        ${para("bd-quiz__message", d.k("message"))}
+        ${para("bd-quiz__timing", d.k("timing"))}
+        </section>
+        <ol class="bd-quiz__review">${html.each(items, { i => quiz_review(i) })}</ol>
+        ${quiz_actions(s)}
+        """
+}
+
+priv fn quiz_review(i: js.Ref) -> html.Html {
+    let badge = i.k("feedback").k("badge")
+    html"""
+        <li data-tone="${i.k("tone")}"><details class="bd-quiz__review-item"><summary class="bd-quiz__review-label"><span class="bd-quiz__number">${i.k("number")}.</span>${i.k("label")}<span class="bd-quiz__badge" data-tone="${badge.k("tone")}">${badge.k("label")}</span></summary>
+        ${quiz_feedback(i.k("feedback"))}</details></li>
+        """
+}
+
+/// The clock. While it runs, htmx reads it again once a second.
+pub fn quiz_clock(run: QuizRun, s: js.Ref) -> html.Html {
+    let t = s.k("timer")
+    if t.nil() { return none() }
+    let poll = html.Attrs.new()
+    if !run.state.time_up || run.state.pending.is_some() {
+        poll = poll.set("hx-get", "/quiz-timer/${run.id}").set("hx-trigger", "every 1s").set("hx-target", "this").set("hx-swap", "outerHTML").set("hx-sync", "this:drop")
+    }
+    html"""
+        <div class="bd-quiz__timer" id="bd-quiz-timer-${run.id}" ${html.flag("data-warning", t.k("warning").yes())} ${html.flag("data-paused", t.k("paused").yes())} role="timer" ${poll}>
+        <span class="bd-quiz__timer-label">${t.k("label")}${if t.k("paused").yes() { html"<span class=\"bd-quiz__paused\">${t.k("pausedLabel")}</span>" } else { none() }}</span>
+        <span class="bd-quiz__timer-value">${t.k("value")}</span>
+        ${if t.k("progress").nil() { none() } else { html"<span class=\"bd-quiz__timer-bar\" style=\"width:${html.Css.Value.percent(tenth(t.k("progress")))}\"></span>" }}
+        </div>
+        """
+}
+
+priv fn quiz_actions(s: js.Ref) -> html.Html {
+    let actions = s.k("actions").items()
+    if actions.len() == 0 { return none() }
+    html"<div class=\"bd-quiz__actions\">${html.each(actions, { a => quiz_action(a) })}</div>"
+}
+
+priv fn quiz_action(a: js.Ref) -> html.Html {
+    let class = html.classes([("bd-quiz__button", true), ("bd-quiz__button--primary", a.k("primary").yes())])
+    if !a.k("href").nil() { return html"<a class=\"${class}\" href=\"${a.k("href").s()}\" data-quiz-action=\"${a.k("id")}\">${a.k("label")}</a>" }
+    html"<button class=\"${class}\" type=\"submit\" name=\"_action\" value=\"${a.k("id")}\" ${html.flag("disabled", !a.k("enabled").yes())} data-quiz-action=\"${a.k("id")}\">${a.k("label")}</button>"
+}
+
+struct Choice { id: str, type: str, name: str, value: str, letter: str, label: str, look: str, picked: bool, locked: bool, unsure: bool = false }
+
+priv fn quiz_choice(c: Choice) -> html.Html {
+    html"""
+        <label class="${html.classes([("bd-quiz__choice", true), ("bd-quiz__choice--dont-know", c.unsure)])}" data-state="${c.look}" ${html.flag("data-locked", c.locked)}><input class="bd-visually-hidden" type="${c.type}" id="${c.id}" name="${c.name}" value="${c.value}" ${html.flag("checked", c.picked)} ${html.flag("disabled", c.locked)}><span class="bd-quiz__letter" aria-hidden="true">${c.letter}</span><span class="bd-quiz__choice-label">${c.label}</span></label>
+        """
+}
+
+priv fn quiz_question(run: QuizRun, q: js.Ref, numbered: bool) -> html.Html {
+    let id = q.k("field").s()
+    let f = run.quiz.question(id)
+    let base = safe_id("bd-quiz-$id")
+    let name = "q.$id"
+    let locked = q.k("locked").yes()
+    let wrong = !q.k("error").nil()
+    let aria = html.Attrs.new().set("aria-labelledby", "$base-label")
+    if wrong { aria = aria.set("aria-invalid", "true").set("aria-describedby", "$base-error") }
+
+    let answer = none()
+    if !q.k("choices").nil() {
+        let many = q.k("multiple").yes()
+        let type = if many { "checkbox" } else { "radio" }
+        let drawn: Vec<html.Html> = []
+        for c in q.k("choices").items() {
+            drawn.push(quiz_choice(Choice { id: "$base-${drawn.len()}", type: type.clone(), name: name.clone(), value: c.k("label").s(), letter: c.k("letter").s(), label: c.k("label").s(), look: c.k("state").s(), picked: c.k("selected").yes(), locked }))
+        }
+        let dk = q.k("dontKnow")
+        if !dk.nil() {
+            drawn.push(quiz_choice(Choice { id: "$base-unsure", type: type.clone(), name: if many { "$name.dk" } else { name.clone() }, value: if many { "1" } else { DONT_KNOW }, letter: "?", label: dk.k("label").s(), look: dk.k("state").s(), picked: dk.k("selected").yes(), locked, unsure: true }))
+        }
+        answer = html"<div class=\"bd-quiz__choices\" role=\"${if many { "group" } else { "radiogroup" }}\" ${aria}>${drawn}</div>"
+    } else {
+        let value = js.string(q.k("value"))
+        let hint = f.k("placeholder").s()
+        answer = match forms.kind(f) {
+            "textarea" => long_answer(base, name, aria, locked, value)
+            "long_text" => long_answer(base, name, aria, locked, value)
+            "select" => with_options(html"<select class=\"bd-quiz__input\" id=\"${base}\" name=\"${name}\" ${aria} ${html.flag("disabled", locked)}><option value=\"\">${txt.or(hint, "Choose…")}</option></select>", options(f.k("options").strs(), value))
+            kind => {
+                let type = match kind { "email" => "email", "url" => "url", "phone" => "tel", "tel" => "tel", "number" => "number", "date" => "date", "time" => "time", _ => "text" }
+                html"<input class=\"bd-quiz__input\" id=\"${base}\" name=\"${name}\" type=\"${type}\" value=\"${value}\" ${html.attr_if("placeholder", hint, hint.len() > 0)} ${aria} ${html.flag("disabled", locked)}>"
+            }
+        }
+    }
+    html"""
+        <fieldset class="bd-quiz__question" data-field-id="${id}" data-bd-type="${forms.kind(f)}">
+        <legend class="bd-quiz__label" id="${base}-label">${if numbered { html"<span class=\"bd-quiz__number\">${q.k("number")}.</span>" } else { none() }}${q.k("label")}</legend>
+        <input type="hidden" name="${name}.~" value="1">
+        ${answer}
+        ${if wrong { html"<p class=\"bd-quiz__field-error\" id=\"${base}-error\" role=\"alert\">${q.k("error")}</p>" } else { none() }}
+        </fieldset>
+        """
+}
+
+priv fn long_answer(id: str, name: str, aria: html.Attrs, locked: bool, value: str) -> html.Html {
+    html"<textarea class=\"bd-quiz__input\" id=\"${id}\" name=\"${name}\" ${aria} ${html.flag("disabled", locked)}>${value}</textarea>"
+}
+
+priv fn explained(list: js.Ref) -> html.Html {
+    let items = list.items()
+    html"<ul class=\"bd-quiz__explained\">${html.each(items, { o => html"<li><strong>${o.k("option")}</strong><span>${o.k("explanation")}</span></li>" })}</ul>"
+}
+
+priv fn quiz_feedback(f: js.Ref) -> html.Html {
+    html"""
+        <div class="bd-quiz__feedback" data-field-id="${f.k("fieldId")}" role="status">
+        <div class="bd-quiz__feedback-row"><span class="bd-quiz__badge" data-tone="${f.k("badge").k("tone")}">${f.k("badge").k("label")}</span>${if f.k("accuracy").nil() { none() } else { html"<span class=\"bd-quiz__accuracy\">${f.k("accuracy")}</span>" }}</div>
+        <div class="bd-quiz__answers"><div class="bd-quiz__answer"><p class="bd-quiz__small">${f.k("answerLabel")}</p><p>${f.k("answer")}</p></div>
+        ${if f.k("accepted").nil() { none() } else { html"<div class=\"bd-quiz__answer bd-quiz__answer--accepted\"><p class=\"bd-quiz__small\">${f.k("acceptedLabel")}</p><p>${f.k("accepted")}</p></div>" }}
+        </div>
+        ${if f.k("why").nil() { none() } else { html"<div class=\"bd-quiz__why\"><p class=\"bd-quiz__small\">${f.k("whyLabel")}</p><p>${f.k("why")}</p></div>" }}
+        ${if f.k("selected").len() == 0 { none() } else { explained(f.k("selected")) }}
+        ${if f.k("others").nil() { none() } else { html"<details class=\"bd-quiz__others\"><summary>${f.k("others").k("label")}</summary>${explained(f.k("others").k("items"))}</details>" }}
+        </div>
+        """
+}

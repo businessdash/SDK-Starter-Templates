@@ -15,6 +15,7 @@ defmodule BdStarterWeb.BlogComponents do
 
   import BdStarterWeb.ShopComponents, only: [element_data: 1]
 
+  alias BdStarterWeb.PostForms
   alias BdStarterWeb.PostHtml
 
   @doc "All and a link per category, then the tags; choosing one resets the paging."
@@ -107,12 +108,28 @@ defmodule BdStarterWeb.BlogComponents do
     """
   end
 
-  @doc "The post. `html` must come from `PostHtml.safe/1`, which rebuilds it from an allowlist."
+  @doc """
+  The post, with its forms where the author put them. `html` must come from
+  `PostHtml.safe/1`, which rebuilds it from an allowlist. The source on each
+  submission is the post, so the lead says which one it came from.
+  """
+  attr :conn, Plug.Conn, required: true
   attr :html, :string, required: true
+  attr :slug, :string, required: true
 
   def post_body(assigns) do
+    assigns = assign(assigns, :parts, Enum.with_index(PostForms.split(assigns.html)))
+
     ~H"""
-    <div class="post__body">{Phoenix.HTML.raw(@html)}</div>
+    <%= for {part, index} <- @parts do %>
+      <div :if={part["kind"] == "form"} class="post__form">
+        {live_render(@conn, BdStarterWeb.FormLive,
+          session: %{"slug" => part["slug"], "source" => "blog:" <> @slug},
+          id: "post-form-#{index}"
+        )}
+      </div>
+      <div :if={part["kind"] == "html"} class="post__body">{Phoenix.HTML.raw(part["html"])}</div>
+    <% end %>
     """
   end
 

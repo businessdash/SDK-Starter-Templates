@@ -4,12 +4,23 @@
     "slug": "bd-starter",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "scheme": "bdstarter",
-    "ios": { "supportsTablet": true },
+    "ios": { "bundleIdentifier": "app.bdstarter", "supportsTablet": true },
     "android": { "package": "app.bdstarter" },
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/launch-logo.png",
+          "imageWidth": 120,
+          "backgroundColor": "#FFFFFF"
+        }
+      ]
+    ],
     "experiments": { "typedRoutes": true }
   }
 }

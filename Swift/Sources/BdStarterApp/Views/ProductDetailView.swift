@@ -26,7 +26,7 @@ public struct ProductDetailView: View {
     }
 
     public var body: some View {
-        LoadableView(state: model.state) { view in
+        LoadableView(state: model.state, retry: model.load) { view in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -50,6 +50,7 @@ public struct ProductDetailView: View {
                     ProductRail(title: "You may also like", products: model.related)
                     ProductRail(title: "Recently viewed", products: model.recent)
                 }
+                .readablePage()
                 .padding()
             }
             .navigationTitle(view.name)
@@ -104,10 +105,18 @@ public struct ProductDetailView: View {
         let price = view.price(variantID: model.variantID, chosen: model.chosen)
         VStack(alignment: .leading, spacing: 12) {
             StockNote(stock: price.stock)
-            HStack(spacing: 12) {
-                QuantityStepper(quantity: $model.quantity, stock: price.stock)
-                AddToCartButton(price: price, isAdding: model.isAdding, enabled: bd.cart != nil) {
-                    Task { await model.add(view) }
+            let quantity = QuantityStepper(quantity: $model.quantity, stock: price.stock)
+            let add = AddToCartButton(price: price, isAdding: model.isAdding, enabled: bd.cart != nil) {
+                Task { await model.add(view) }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    quantity
+                    add.frame(minWidth: 180)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    quantity
+                    add
                 }
             }
             if let message = model.message {

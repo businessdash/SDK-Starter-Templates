@@ -1,0 +1,86 @@
+/// The business's name and logos, as the dashboard has them:
+/// `{ orgName, siteName, logoUrl, faviconUrl, orgIcon, companyLogoUrl, … }`.
+///
+/// Read through the cache under `bd:marketing`, so a logo changed in the
+/// dashboard shows here within BD_CACHE_TTL seconds, with no deploy.
+/// `web.logo` draws one.
+namespace bd
+
+priv const BRANDING: str = "branding"
+
+/// The logos, or null when Business Dash can't say. Only an answer is kept,
+/// so the next page asks again after a failure.
+pub fn branding() -> js.Val needs { Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    read(BRANDING, ["bd:marketing"], { c =>
+        match (try bd.api.site_branding(c, bd.api.Customer {})) {
+            .Ok(v) => .Some(js.from_std(v))
+            .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); .None }
+        }
+    }) ?? .Null
+}
+
+/// The logos read last, for drawing a page: never waits on Business Dash.
+/// Each page's worker reads them through the cache first (`web.answer`).
+pub fn drawn_branding() -> js.Val needs { Site } { Site.last(BRANDING) ?? .Null }
+
+/// Which logos stand in for one that isn't set, nearest first.
+priv fn logo_order(kind: str) -> Vec<str> {
+    match kind {
+        "app" => ["orgIcon", "faviconUrl", "companyLogoUrl", "logoUrl"]
+        "website" => ["logoUrl", "companyLogoUrl", "orgIcon"]
+        _ => ["companyLogoUrl", "logoUrl", "orgIcon"]
+    }
+}
+
+/// Where a logo is, or the nearest thing to it when that one isn't set.
+///
+/// `app` is the square one (Settings → Organization), `company` the company
+/// profile's, `website` this site's. Only https: a logo shouldn't be
+/// changeable on the way.
+pub fn logo_url(branding: js.Ref, kind: str) -> Option<str> {
+    for field in logo_order(kind) {
+        let url = branding.k(field).s()
+        if is_https(url) { return .Some(url) }
+    }
+    .None
+}
+
+priv fn is_https(url: str) -> bool {
+    let rest = url.lower().strip_prefix("https://") ?? ""
+    if rest.len() == 0 || rest.starts_with("/") { return false }
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b <= 32 || b == 127 { return false }
+    }
+    true
+}
+
+/// The business's name, for screen readers.
+pub fn logo_name(branding: js.Ref) -> str {
+    for field in ["orgName", "siteName"] {
+        let name = txt.trim(branding.k(field).s())
+        if name.len() > 0 { return name }
+    }
+    "Logo"
+}
+
+test "a logo falls back to the nearest one, and only https counts" {
+    let b = js.parse("{\"orgIcon\":\"https://f.test/square.png\",\"companyLogoUrl\":\"https://f.test/wide.png\",\"logoUrl\":\"http://f.test/plain.png\"}") ?? .Null
+    assert logo_url(b.r(), "app") == .Some("https://f.test/square.png")
+    assert logo_url(b.r(), "company") == .Some("https://f.test/wide.png")
+    assert logo_url(b.r(), "website") == .Some("https://f.test/wide.png")
+    assert logo_url(b.r(), "anything") == .Some("https://f.test/wide.png")
+    let site_only = js.parse("{\"logoUrl\":\"https://f.test/site.png\",\"companyLogoUrl\":3}") ?? .Null
+    assert logo_url(site_only.r(), "company") == .Some("https://f.test/site.png")
+    assert logo_url(js.obj().r(), "app").is_none()
+    for bad in ["http://f.test/a.png", "javascript:alert(1)", "https://", "https:///a.png", "//f.test/a.png", "/a.png", "https://f.test/a b.png", " https://f.test/a.png"] {
+        assert logo_url(js.obj().with_s("orgIcon", bad).r(), "app").is_none()
+    }
+    assert logo_url(js.obj().with_s("orgIcon", "HTTPS://F.test/a.png").r(), "app") == .Some("HTTPS://F.test/a.png")
+}
+
+test "the name is the business's, then the site's" {
+    assert logo_name(js.obj().with_s("orgName", "Acme").with_s("siteName", "Shop").r()) == "Acme"
+    assert logo_name(js.obj().with_s("orgName", " ").with_s("siteName", "Shop").r()) == "Shop"
+    assert logo_name(js.none()) == "Logo"
+}

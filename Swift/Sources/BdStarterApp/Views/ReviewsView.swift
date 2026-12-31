@@ -16,7 +16,7 @@ public struct ReviewsView: View {
     public init() {}
 
     public var body: some View {
-        LoadableView(state: model.state) { page in
+        LoadableView(state: model.state, retry: model.load) { page in
             List {
                 Section {
                     if let summary = model.summary, summary.rating != nil {
@@ -55,6 +55,7 @@ public struct ReviewsView: View {
                     }
                 }
             }
+            .readableList()
         }
         .navigationTitle("Reviews")
         .sheet(isPresented: $writing) {
@@ -117,7 +118,7 @@ public struct ReviewSourceFilter: View {
     }
 
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
+        Button(action: action) { Text(title).touchSized() }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .tint(on ? .accentColor : .secondary)
@@ -127,6 +128,7 @@ public struct ReviewSourceFilter: View {
 
 /// The average, the count, and a bar for each star.
 public struct ReviewSummaryCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     public let summary: ReviewSummary
 
     public init(summary: ReviewSummary) {
@@ -134,7 +136,10 @@ public struct ReviewSummaryCard: View {
     }
 
     public var body: some View {
-        HStack(alignment: .center, spacing: 20) {
+        // Large text puts the bars under the score.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
+        layout {
             VStack(spacing: 4) {
                 Text(String(format: "%.1f", summary.rating ?? 0))
                     .font(.system(size: 44, weight: .bold, design: .rounded))
@@ -143,11 +148,12 @@ public struct ReviewSummaryCard: View {
                     Text("\(total) \(total == 1 ? "review" : "reviews")").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             if summary.counts?.isEmpty == false {
                 VStack(spacing: 4) {
                     ForEach(summary.histogram, id: \.stars) { row in
                         HStack(spacing: 6) {
-                            Text("\(row.stars)").font(.caption2.monospacedDigit()).frame(width: 10)
+                            Text("\(row.stars)").font(.caption2.monospacedDigit()).frame(minWidth: 10)
                             ProgressView(value: row.share)
                                 .tint(.orange)
                             Text("\(row.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
@@ -178,7 +184,8 @@ public struct ReviewRow: View {
                 avatar
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.semibold))
-                    HStack(spacing: 6) {
+                        .fixedSize(horizontal: false, vertical: true)
+                    FlowLayout(spacing: 6) {
                         StarRating(rating: review.rating, size: 10)
                         Text(PostHtml.date(review.timeCreated)).font(.caption).foregroundStyle(.secondary)
                     }
@@ -215,7 +222,7 @@ public struct ReviewRow: View {
                 }
                 Spacer()
                 if let link, let platform = ReviewSource.platform(review.source) {
-                    Link("Read on \(platform)", destination: link).font(.caption)
+                    Link(destination: link) { Text("Read on \(platform)").touchTall() }.font(.caption)
                 }
             }
         }
@@ -251,9 +258,12 @@ public struct ReviewRow: View {
 public struct ReviewWriter: View {
     @Environment(BdEnvironment.self) private var bd
     @Environment(\.dismiss) private var dismiss
-    @State private var model = ReviewWriterModel()
+    @State private var model: ReviewWriterModel
 
-    public init() {}
+    /// `jobId` ties the review to one of the customer's jobs.
+    public init(jobId: String? = nil) {
+        _model = State(initialValue: ReviewWriterModel(jobId: jobId))
+    }
 
     public var body: some View {
         @Bindable var model = model
@@ -261,12 +271,12 @@ public struct ReviewWriter: View {
             Form {
                 if model.sent {
                     Section {
-                        Label("Thanks! Your review shows once it's approved.", systemImage: "checkmark.circle.fill")
+                        Label(model.jobId == nil ? "Thanks! Your review shows once it's approved." : AccountText.reviewSent, systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
                 } else {
                     Section("Your rating") {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 0) {
                             ForEach(1...5, id: \.self) { star in
                                 Button {
                                     model.rating = star
@@ -274,6 +284,8 @@ public struct ReviewWriter: View {
                                     Image(systemName: star <= model.rating ? "star.fill" : "star")
                                         .font(.title2)
                                         .foregroundStyle(.orange)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(.rect)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("\(star) \(star == 1 ? "star" : "stars")")
@@ -295,7 +307,9 @@ public struct ReviewWriter: View {
                     }
                 }
             }
-            .navigationTitle("Write a review")
+            .formStyle(.grouped)
+            .sheetSize()
+            .navigationTitle(model.jobId == nil ? "Write a review" : "Leave a review")
             .toolbar {
                 if model.sent {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

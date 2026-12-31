@@ -48,4 +48,10 @@
 		font-weight: 600;
 		color: var(--title);
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.qty button {
+			width: 2.75rem;
+			height: 2.75rem;
+		}
+	}
 </style>

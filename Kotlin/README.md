@@ -1,10 +1,17 @@
 # BD SDK — Kotlin starter
 
-Three Gradle modules:
+The Gradle modules:
 
 - **`:bd`** — the client, plus the native forms engine (`app.bd.forms`: conditions, formulas, validation, the submission payload). **Pure Kotlin/JVM**: no Android dependency, so it builds and tests with `./gradlew :bd:test` and no Android SDK, and stays reusable in a server or a Kotlin Multiplatform target later.
 - **`:bd-forms`** — `BdForm`, the drop-in Compose renderer: any Live BusinessDash form, drawn with Material 3 controls. See [Native Forms (Jetpack Compose)](https://businessdash.us/docs/developer/byFeature/forms/native-compose).
-- **`:app`** — the Android app (Compose) built on them: a Shop tab and a Form tab.
+- **`:bd-sign-in`** — the customer sign-in screen, in the business's own brand.
+- **`:bd-brand`** — the business's logo and the loading screen, current with the dashboard.
+<!-- [app:phone] -->
+- **`:app`** — the Android app (Compose) built on them.
+<!-- [/app:phone] -->
+<!-- [app:wear] -->
+- **`:wear`** — the Wear OS app, built on `:bd` and `:bd-brand`. See [The watch app](#the-watch-app).
+<!-- [/app:wear] -->
 
 The split is not tidiness. It means the part most likely to be wrong — decoding, error mapping, the access gate — is testable without an emulator.
 
@@ -26,16 +33,49 @@ The client verifies on its own, with no Android SDK:
 ./gradlew :bd:test
 ```
 
+<!-- [app:project] -->
 The app:
 
 ```sh
 cp local.properties.example local.properties
 # Fill bd.siteId and bd.publishableKey (and sdk.dir, which Android Studio writes)
 
-./gradlew :app:installDebug
+<!-- [app:phone] -->
+./gradlew :app:installDebug    # a phone or tablet
+<!-- [/app:phone] -->
+<!-- [app:wear] -->
+./gradlew :wear:installDebug   # a watch
+<!-- [/app:wear] -->
 ```
 
-Configuration goes through `local.properties` → `BuildConfig`, which is gitignored by Android convention — the right home for a value that ends up in the binary. **With nothing filled in the app still launches**, showing a setup banner and empty states.
+Configuration goes through `local.properties` → `BuildConfig`, which is gitignored by Android convention — the right home for a value that ends up in the binary. **With nothing filled in the app still launches** and says what's missing.
+<!-- [/app:project] -->
+<!-- [app:package] -->
+To add the modules to an app you have, put this folder in or beside your project and include it in your app's `settings.gradle.kts`:
+
+```kotlin
+includeBuild("businessdash")   // the path to this folder
+```
+
+Then ask for the modules you want in the app module's `build.gradle.kts`:
+
+```kotlin
+dependencies {
+    implementation("us.businessdash:bd")          // the client
+    implementation("us.businessdash:bd-forms")    // BdForm
+    implementation("us.businessdash:bd-sign-in")  // BdSignIn
+    implementation("us.businessdash:bd-brand")    // BdLogo, BdLoading
+}
+```
+
+Gradle builds them with your app, so there's nothing to publish. Two things have to match: the Android Gradle plugin and Kotlin versions in this folder's `gradle/libs.versions.toml` must be the ones your app uses, and your app's `minSdk` must be 26 or higher.
+
+The modules aren't on Maven Central or any other repository; this folder is where they come from. A build with Groovy scripts says the same thing its own way: `includeBuild 'businessdash'` in `settings.gradle`, `implementation 'us.businessdash:bd'` in the app's `build.gradle`. A Maven build can use the client (`:bd`) once it is in your local Maven repository: see `bd/README.md`.
+
+```kotlin
+val client = BdClient(host = "https://businessdash.us", publishableKey = "pk_…", siteId = "…")
+```
+<!-- [/app:package] -->
 
 For the schema + custom-database flows:
 
@@ -61,7 +101,7 @@ every starter. Only the *schema* files are TypeScript.
 
 Retrofit is the Android-default answer and it would work. Ktor is here because it keeps `:bd` free of any Android dependency and leaves the **Kotlin Multiplatform** door open — a KMP client could serve Android *and* iOS from one codebase.
 
-Worth knowing that's a real fork in the road: BD also ships a native Swift starter with its own `BdKit`. If you go KMP later, one of those two becomes redundant. Decide that deliberately rather than ending up with both.
+Worth knowing that's a real fork in the road: BD also ships a native Swift starter with its own `BusinessDashKit`. If you go KMP later, one of those two becomes redundant. Decide that deliberately rather than ending up with both.
 
 ## What's in the client
 
@@ -78,6 +118,8 @@ bd/src/main/kotlin/app/bd/
   PostBlocks.kt   a post's HTML as blocks to draw natively
   ChatFeed.kt     the polling chat API as a cold Flow
   Bundle.kt       key-path reads for the two schema-driven surfaces
+  Plans.kt        PlanPage: what a plans screen shows, and the sample plans
+  Paywall.kt      paywall("pro", session), and the app's one memory of its answers
   Money.kt        cents vs decimal — read this before rendering money
   Donations.kt    giving page + checkout, and the cover-fees math
   Auth.kt         tenantSession(token): who a sign-in token belongs to
@@ -90,8 +132,17 @@ business's own screen, with its name, logo and brand colours from BD
 (Settings → Branding) — or your `brand_logo` drawable — never BD's.
 Customers make an account with an email and password, confirmed by a 6-digit
 emailed code, reset a forgotten password the same way, or continue with
-Google, Apple, GitHub or Discord. Every box is checked as the person leaves
-it and again on submit.
+Google, Apple, GitHub or Discord — whichever `bd.oauthProviders` in
+local.properties lists, e.g. `google,apple,discord` (empty: email and
+password only). Every box is checked as the person leaves it and again on
+submit.
+
+Signed in, the Account tab is the customer's own page, the same as the web
+starters': a greeting, **Your plan** (cancel at the end of the paid period, or
+keep it while a cancel is pending), **Current jobs** and **Past jobs** with
+"Leave a review" on each, links to the plans and the members' page, then sign
+out and delete the account. The
+parts are in `AccountParts.kt`, the rules in `:bd`'s `CustomerAccount.kt`.
 
 It's WorkOS underneath, through BD — the same accounts as BD's hosted
 sign-in, so a password and each provider reach one person. It runs on the
@@ -102,6 +153,15 @@ Provider sign-ins open in a Custom Tab and come back to
 schemes are. `SessionStore` keeps the session token encrypted with an
 Android Keystore key, and `tenantSession` checks it on launch. Signing out
 is forgetting the token: BD's tokens are signed, not stored.
+
+"Continue with Apple / Google / Discord" are drawn to each brand's own rules
+(`bd-sign-in/…/BdProviderButtons.kt`; the rules and artwork are BD's
+`sdk/brand-buttons`): all 48dp tall and full width, never themed with the
+business's colours. Google's "G" and Google Sans Medium ship in `:bd-sign-in`
+(the font's licence is `assets/licenses/GoogleSans-OFL.txt`). The Apple
+button has no logo yet: Apple allows only its own artwork, which goes in one
+place, `BdAppleLogo`, once its licence has been accepted. Other providers
+keep a neutral outlined button of the same height.
 
 ## The store, the blog and reviews
 
@@ -116,13 +176,36 @@ The same shop, blog and reviews as the web starters and the Swift, React Native 
 
 Screens open over the tabs on a small stack in `AppState` (no navigation library); Back closes the top one, and the one under it keeps its scroll position and what it loaded. Signing in on the Account tab is what the blog and reviews use: `AccountViewModel.token` feeds `AppState.sessionToken`, and liking, commenting and writing a review send it as `X-BD-Session-Token`. Photos load with [Coil](https://coil-kt.github.io/coil/).
 
+## Plans and the members' page
+
+**Plans** (`PlansScreen.kt`, laid out from `PlanParts.kt`) opens from the Shop and Account tabs. It shows what you publish in Business Dash under Store, then Plans: a Monthly / Yearly switch, each plan's price and features, other ways to pay, a table comparing them, and the customer's own plan. Until you publish one it shows three sample plans, marked as samples, that can't be bought.
+
+**Buying a plan is off to begin with.** App stores have their own rules about selling digital plans, so `bd.planCheckout` in `local.properties` decides:
+
+- `off` (the default): the screen says plans can't be bought in the app and shows no prices or buy buttons. Customers who have a plan can still use it.
+- `browser`: checkout opens in the browser, and the customer's plan is read again when they come back.
+
+Check Google Play's current payments policy before you turn it on for a copy you publish there.
+
+**Members** (`MembersScreen.kt`) is a screen only customers with a plan can open. Put the same check around anything:
+
+```kotlin
+val access = rememberPaywall("pro") // a plan's key, an unlock's name, or null for any plan
+Paywall(access, Route.Members) { Report() }
+```
+
+Every screen that asks shares one answer (`AppState.paywall`). A yes is kept for five minutes and a no isn't kept, so someone who has just paid gets in when they come back to the app, without signing out. Signing in or out clears it.
+
+The check decides what the app draws. Anything built into the app can be read by whoever has the phone, so load private content from a server that checks the plan too.
+
 ### Laying out the screens your way
 
 Every screen is laid out from public composables, each taking plain values and callbacks rather than the screen's state, so you can rearrange, restyle, drop or replace any of them, or lay out a screen of your own (`PartsTest.kt` builds a product page that way, with the button under the name):
 
 - **Product page** (`ProductParts.kt`): `ProductGallery`, `ProductTitle`, `ProductPriceText`, `StockNote`, `VariantPicker`, `OptionPicker` / `OptionRow`, `QuantityStepper`, `AddToCartButton`, `ProductNotice`, `ProductAddons` / `AddonRow`, `ProductDetails`, `ProductReviews` / `ProductReviewRow`.
 - **Store and cart** (`StoreParts.kt`, `ShopParts.kt`): `StoreSearchField`, `CategoryChips`, `StoreResultsBar`, `StoreEmpty`, `StoreFilterSheet`, `ProductCard`, `ProductBadge`, `SaveButtons`, `CompareBar`, `ProductRail`, `ReviewStrip`, `CartLine`, `CouponField`, `CartSummaryBar`; and the small pieces `StarRating`, `Photo`, `Notice` and `EmptyNote`.
-- **Blog** (`BlogParts.kt`): `BlogFilters` / `ChipRow`, `PostCard`, `PostMeta`, `PostCover`, `PostBody` (`BlogScreens.kt`), `MembersOnly`, `PostCta`, `PostTags`, `LikeButton`, `CommentForm`, `CommentRow`, `InfoPanel`.
+- **Blog** (`BlogParts.kt`): `BlogFilters` / `ChipRow`, `PostCard`, `PostMeta`, `PostCover`, `PostBody` (`BlogScreens.kt`), `PostForm`, `MembersOnly`, `PostCta`, `PostTags`, `LikeButton`, `CommentForm`, `CommentRow`, `InfoPanel`.
+- **Plans** (`PlanParts.kt`): `PlansHeader`, `SamplePlansNotice`, `PlansNotSoldHere`, `HeldPlanBanner`, `PlanPeriodPicker`, `PlanCards` / `PlanCard`, `PlanComparison`; and `Paywall` / `PaywallNotice` (`Paywall.kt`).
 - **Reviews** (`ReviewParts.kt`): `ReviewSummaryCard`, `ReviewSourceFilter`, `ReviewCard`, `ReviewWriter`.
 
 The rules the parts follow are `ProductView`'s, in `:bd`:
@@ -163,6 +246,81 @@ val signIn = BdServerSignInBackend.businessDash(publishableKey, origin = "https:
 
 A failed call's `BdHttpException.code` is BD's `error` (`session_token_invalid`, `storage_limit_reached`, …), for
 telling apart failures that share a status.
+
+<!-- [app:wear] -->
+## The watch app
+
+`:wear` shows the signed-in customer's alerts on a Wear OS 3 or later watch, with one-tap answers under each. It reads BusinessDash itself, so it works without a phone nearby.
+
+**Make it yours in `Answers.kt`.** It lists the answers for each of your tables. Two are there to start from: `todo` (Done, Later, Can't do it) and `visit`, for door-to-door work (Not home, Interested, Come back, Meeting, Not interested). An alert from any other table gets "Got it".
+
+To see it work:
+
+1. Run `npm run sync-data-model`, then promote the draft in the dashboard at **Site Builder > Site Data > Database**. The `quickAnswers` table comes with a form, `quick-answer-form`. Set it and `todo-form` **Live**.
+2. Open a table such as `todos` in **Schema** and turn on its alerts. Set the message to `{title}`, which is what the watch shows. Under **In your app**, choose **The person a row belongs to**: each customer then hears about their own rows only. You can also pick people by name, who hear about every row.
+   A to-do someone adds in the app themselves doesn't alert them, so add one from your server with the secret key, with `owner` set to the customer's id (`user.id` in their session).
+3. Open the watch app. It shows a code. On the phone, open **Account > Connect a device** and enter it. Your website must be a verified domain, in `bd.siteUrl`.
+4. Answer an alert. It's a new row in `quickAnswers` with the answer, the row it's about and the time that was picked. Start a workflow from there to act on it.
+
+An answer is saved on the watch first, can be undone for five seconds, and is sent once. With no network it waits and goes out later, even after a restart.
+
+**Notifications.** The watch looks for new alerts about every 15 minutes in the background and shows them as notifications with up to three answers on them. For alerts that arrive at once, send your own push with Firebase and start `CheckAlerts` when it arrives.
+
+- `Answers.kt` is the file to edit, and `WearApp.kt` has the screens.
+- `AlertsModel.kt` and `Background.kt` do the reading, the sending and the notifications.
+<!-- [app:tile] -->
+- `AlertsTile.kt` is the tile: how many alerts are open and the newest one, a swipe from the watch face. Its picture in the watch's list of tiles is `tile_preview.xml`.
+<!-- [/app:tile] -->
+<!-- [app:complication] -->
+- `AlertsComplication.kt` is the complication: the number of open alerts, on the watch face.
+<!-- [/app:complication] -->
+
+The watch app has the phone app's `applicationId`, which is how Google Play offers it to someone with the phone app. If you change one, change both and sign them with the same key.
+
+`./gradlew :wear:testDebugUnitTest` runs its tests on the JVM, with no emulator.
+<!-- [/app:wear] -->
+
+<!-- [app:project] -->
+## Google Play
+
+`node scripts/play.mjs upload` builds, signs and uploads your apps to Google Play as a draft for your testers. Nothing reaches the public until you say so in Play Console.
+
+Once, by hand, because Google has no API for it:
+
+1. Create the app in [Play Console](https://play.google.com/console) with your `applicationId`. A Play Console account has a one-time registration fee.
+2. Run `node scripts/play.mjs key`. It makes your upload key and `keystore.properties`. Keep a copy of both somewhere safe; git ignores them.
+3. Run `./gradlew bundleRelease` and upload that first bundle in Play Console yourself. It is in `build/outputs/bundle/release` inside the app's folder.
+4. In Google Cloud, turn on the Google Play Android Developer API, create a service account and download its JSON key as `play-service-account.json`. Invite its email address in Play Console > Users and permissions, with permission to release to testing.
+<!-- [app:wear] -->
+5. For the watch: turn on Wear OS in Test and release > Advanced settings > Form factors, add a watch screenshot, and mention Wear OS in the description.
+<!-- [/app:wear] -->
+
+Then, for each release:
+
+```bash
+node scripts/play.mjs check                   # is everything in place?
+node scripts/play.mjs upload --dry-run        # says what it would do
+node scripts/play.mjs upload --notes "Faster start"
+```
+
+Raise `versionCode` first: Google takes each number once, across the phone and the watch. `--track` picks the track (internal testing unless you say otherwise), `--only phone` or `--only wear` sends one app, and `--release` sends it to that track's testers instead of leaving a draft. In CI, put the key in `GOOGLE_PLAY_SERVICE_ACCOUNT` and the signing details in `PLAY_KEYSTORE_FILE`, `PLAY_KEYSTORE_PASSWORD`, `PLAY_KEY_ALIAS` and `PLAY_KEY_PASSWORD`.
+<!-- [/app:project] -->
+
+## Your logo, the launch screen and beta sign-up
+
+`BdLogo(BdLogoKind.App, client)` (in `:bd-brand`) draws the business's logo and keeps it on the device; a new one from the dashboard replaces it with no app update. `BdLoading` covers a screen with that logo until it's ready, for four seconds at most.
+
+`client.accessProgram(…)` reads a beta or waitlist, and `client.applyForAccess(…)` asks to join it.
+
+The icon and the launch screen's picture are part of the app, so they can't follow the dashboard. Replace the placeholders before you ship: `launch_logo.xml` and `ic_launcher.xml` in each app's `src/main/res`.
+
+More in the docs: [Logo & beta sign-up](https://businessdash.us/docs/developer/byFeature/logo-and-beta).
+
+## A picture with wrapped text
+
+`BdWrappedImage(painter, contentDescription, text)` (in `:bd-brand`) wraps text around a picture. With less than 544 points of room, such as on a phone, the picture is full width and the text goes under it. It comes in a third, half or full width, on either side.
+
+More in the docs: [Picture with wrapped text](https://businessdash.us/docs/developer/byFeature/wrapped-image).
 
 ## Quizzes
 
@@ -262,53 +420,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+The commands below run on your computer, not in the app. They need two values:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
 | `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
+Copy `.env.example` to `.env` and fill them in.
 
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key stays on your computer. The app itself only ever holds a
+> publishable token (`pk_…`), because anyone can read what's inside an app.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -318,18 +484,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

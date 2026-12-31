@@ -6,12 +6,15 @@ import SwiftUI
 public struct CompareView: View {
     @Environment(BdEnvironment.self) private var bd
     @State private var model = CompareViewModel()
+    // Larger text gets wider columns.
+    @ScaledMetric private var labelWidth: CGFloat = 90
+    @ScaledMetric private var columnWidth: CGFloat = 140
 
     public init() {}
 
     public var body: some View {
         let ids = bd.saved.compare.items.map(\.id)
-        LoadableView(state: model.state) { columns in
+        LoadableView(state: model.state, retry: { await model.load(ids: ids) }) { columns in
             if columns.isEmpty {
                 ContentUnavailableView(
                     "Nothing to compare",
@@ -22,7 +25,7 @@ public struct CompareView: View {
                 ScrollView([.horizontal, .vertical]) {
                     Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 12) {
                         GridRow {
-                            Color.clear.frame(width: 90, height: 1)
+                            Color.clear.frame(width: labelWidth, height: 1)
                             ForEach(columns) { column in
                                 VStack(alignment: .leading, spacing: 6) {
                                     NavigationLink {
@@ -30,17 +33,18 @@ public struct CompareView: View {
                                     } label: {
                                         VStack(alignment: .leading, spacing: 6) {
                                             RemoteImage(url: column.view.images.first)
-                                                .frame(width: 140, height: 110)
+                                                .frame(width: columnWidth, height: 110)
                                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                                             Text(column.view.name).font(.subheadline.weight(.semibold)).lineLimit(2)
                                         }
                                     }
                                     .buttonStyle(.plain)
-                                    Button("Remove") { bd.saved.compare.remove(column.view.id) }
-                                        .font(.caption)
+                                    Button { bd.saved.compare.remove(column.view.id) } label: {
+                                        Text("Remove").font(.caption).touchTall()
+                                    }
                                         .buttonStyle(.borderless)
                                 }
-                                .frame(width: 140, alignment: .leading)
+                                .frame(width: columnWidth, alignment: .leading)
                             }
                         }
                         Divider()
@@ -63,6 +67,8 @@ public struct CompareView: View {
                     }
                     .padding()
                 }
+                // A short table starts at the top, not the middle.
+                .defaultScrollAnchor(.topLeading, for: .alignment)
             }
         }
         .navigationTitle("Compare")
@@ -79,9 +85,9 @@ public struct CompareView: View {
         value: @escaping (CompareViewModel.Column) -> String
     ) -> some View {
         GridRow {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: labelWidth, alignment: .leading)
             ForEach(columns) { column in
-                Text(value(column)).font(.subheadline).frame(width: 140, alignment: .leading)
+                Text(value(column)).font(.subheadline).frame(width: columnWidth, alignment: .leading)
             }
         }
     }

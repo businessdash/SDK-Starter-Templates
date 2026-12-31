@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BusinessDash.Sdk/BusinessDash.Sdk.csproj" />
+    <Project Path="src/BusinessDash.Wpf/BusinessDash.Wpf.csproj" />
+    <Project Path="src/BdStarter.Core/BdStarter.Core.csproj" />
+    <Project Path="src/BdStarter/BdStarter.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BusinessDash.Sdk.Tests/BusinessDash.Sdk.Tests.csproj" />
+    <Project Path="tests/BdStarter.Tests/BdStarter.Tests.csproj" />
+    <Project Path="tests/BdStarter.Ui.Tests/BdStarter.Ui.Tests.csproj" />
+  </Folder>
+</Solution>

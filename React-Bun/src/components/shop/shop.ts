@@ -26,7 +26,7 @@ export type ProductVariant = {
 export type OptionValue = {
 	id: string;
 	value: string;
-	/** Dollars, added to the option total. */
+	/** Dollars added to the variant's price. 0 for a choice that's only noted. */
 	price: number;
 	available: boolean;
 };
@@ -192,7 +192,7 @@ export function toProductView(detail: Record<string, unknown>): ProductView {
 			id: text(option.id),
 			titleId: text(option.crossVariantTitleId),
 			value: text(option.value),
-			price: num(option.price) ?? 0,
+			price: option.pricingBehavior === "note" ? 0 : (num(option.price) ?? 0),
 			stock: num(option.stock),
 			available: option.isLive !== false && num(option.stock) !== 0,
 		})),
@@ -286,7 +286,7 @@ export function priceFor(
 	return { ...usual, amount: view.priceRelease.priceCents / 100, from: false };
 }
 
-/** The price without a price release: the variant's own, or its options'. */
+/** The usual price, as checkout charges it: the variant's plus its options'. */
 function usualPrice(
 	view: ProductView,
 	variantId: string,
@@ -314,7 +314,7 @@ function usualPrice(
 			return open.length ? Math.min(...open.map((value) => value.price)) : 0;
 		});
 		return {
-			amount: lowest.reduce((a, b) => a + b, 0),
+			amount: lowest.reduce((a, b) => a + b, variant.price ?? 0),
 			from: true,
 			stock: null,
 			ready: false,
@@ -329,7 +329,7 @@ function usualPrice(
 		)
 		.filter((stock): stock is number => stock !== null);
 	return {
-		amount: picks.reduce((sum, pick) => sum + (pick?.price ?? 0), 0),
+		amount: picks.reduce((sum, pick) => sum + (pick?.price ?? 0), variant.price ?? 0),
 		from: false,
 		stock: stocks.length ? Math.min(...stocks) : null,
 		ready: true,

@@ -26,6 +26,8 @@ export const revalidate = 300;
 const STATIC_PATHS = [
 	"/",
 	"/services",
+	"/reviews",
+	"/updates",
 	// [bd:store]
 	"/store",
 	"/store/wishlist",

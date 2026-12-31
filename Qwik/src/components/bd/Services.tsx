@@ -14,12 +14,12 @@ function formatPrice(s: Service): string {
 	return `${prefix}$${s.basePrice}`;
 }
 
-export const Services = component$<{ services: Service[] }>(({ services }) => {
+export const Services = component$<{ heading?: string; services: Service[] }>(({ heading, services }) => {
 	return (
 		<section class="bd-section" id="services">
 			<div class="bd-section__lead">
 				<span class="bd-section__eyebrow">What we do</span>
-				<h2 class="bd-section__title">Services</h2>
+				<h2 class="bd-section__title">{heading ?? "Services"}</h2>
 				<p class="bd-section__sub">
 					Clear scope, clear price. Add-ons quoted before any work starts.
 				</p>

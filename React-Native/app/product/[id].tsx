@@ -23,7 +23,8 @@ import {
   StockNote,
   VariantPicker,
 } from '@/components/product-parts'
-import { ProductRail, SaveButtons, shop } from '@/components/shop'
+import { ProductRail, SaveButtons, shop, styles as ui } from '@/components/shop'
+import { problemText } from '@/shop/problem'
 import { recentlyViewed, type SavedProduct } from '@/shop/saved'
 import {
   chosenOptions,
@@ -110,11 +111,11 @@ export default function ProductScreen() {
         loaded ? (
           <>
             <Stack.Screen options={{ title: loaded.view.name }} />
-            <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+            <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[ui.page, styles.content]}>
               <ProductBody
                 view={loaded.view}
                 addons={loaded.addons}
-                width={Math.min(width, 700) - 32}
+                width={Math.min(width, 720) - 32}
                 visitorToken={visitorToken}
               />
               {reviews ? (
@@ -173,7 +174,7 @@ function ProductBody({
       noteCart(cart)
       setMessage({ text: `Added ${quantity} to your cart.`, ok: true })
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : "Couldn't add that to your cart. Try again.", ok: false })
+      setMessage({ text: problemText(error, "Couldn't add that to your cart. Try again."), ok: false })
     } finally {
       setAdding(false)
     }
@@ -196,7 +197,7 @@ function ProductBody({
       noteCart(cart)
       setAddedAddons((ids) => [...ids, addon.id])
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : "Couldn't add that to your cart. Try again.", ok: false })
+      setMessage({ text: problemText(error, "Couldn't add that to your cart. Try again."), ok: false })
     }
   }
 
@@ -285,5 +286,5 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 24, paddingBottom: 48 },
   note: { color: shop.muted, padding: 16 },
   buyRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
 })

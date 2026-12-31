@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Button, FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { getBd, getBdDev, SITE_ID } from '@/bd/client'
 import { useCustomer, type Customer } from '@/bd/customer'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
+import { shop, styles as ui } from '@/components/shop'
 // [bd:devicestore]
 import { getDeviceStore, isUnreachable, outcomeOf, useWhenBack } from '@/devicestore'
 // [/bd:devicestore]
@@ -186,60 +188,77 @@ export default function TodosScreen() {
   }
 
   return (
-    <FlatList
-      data={todos ?? []}
-      keyExtractor={(todo) => todo.id}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />}
-      ListHeaderComponent={
-        <View style={styles.header}>
-          {/* [bd:devicestore] */}
-          {showingSavedCopy ? (
-            <Text style={styles.notice}>
-              You're offline. These are the todos saved on this device; new ones are sent when you're back online.
-            </Text>
-          ) : null}
-          {/* [/bd:devicestore] */}
-          <View style={styles.addRow}>
-            <TextInput
-              style={styles.input}
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Add a todo"
-              returnKeyType="done"
-              onSubmitEditing={() => void add()}
-            />
-            <Button title="Add" disabled={!draft.trim() || adding} onPress={() => void add()} />
-          </View>
-          {problem ? <Text style={styles.error}>{problem}</Text> : null}
-          <Text style={styles.muted}>Only you see your todos. Your team sees them all in the dashboard.</Text>
-        </View>
-      }
-      ListEmptyComponent={
-        todos ? <Text style={[styles.muted, styles.empty]}>Nothing yet. Add your first todo above.</Text> : undefined
-      }
-      renderItem={({ item: todo }) => (
-        <View style={styles.row}>
-          <View style={styles.rowText}>
-            <Text style={todo.done ? styles.done : undefined}>{todo.title}</Text>
+    <KeyboardScreen>
+      <FlatList
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={ui.page}
+        data={todos ?? []}
+        keyExtractor={(todo) => todo.id}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />}
+        ListHeaderComponent={
+          <View style={styles.header}>
             {/* [bd:devicestore] */}
-            {todo.refusal ? (
-              <Text style={styles.error}>{todo.refusal}</Text>
-            ) : todo.queued ? (
-              <Text style={styles.muted}>Waiting to send</Text>
+            {showingSavedCopy ? (
+              <Text style={styles.notice}>
+                You're offline. These are the todos saved on this device; new ones are sent when you're back online.
+              </Text>
             ) : null}
             {/* [/bd:devicestore] */}
-          </View>
-          {/* [bd:devicestore] */}
-          {todo.queued ? (
-            <View style={styles.actions}>
-              {todo.refusal ? <Button title="Try again" onPress={() => void retry(todo)} /> : null}
-              <Button title="Remove" onPress={() => void discard(todo)} />
+            <View style={styles.addRow}>
+              <TextInput
+                style={[ui.field, { flex: 1 }]}
+                placeholderTextColor={shop.muted}
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Add a todo"
+                returnKeyType="done"
+                onSubmitEditing={() => void add()}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={!draft.trim() || adding}
+                onPress={() => void add()}
+                style={[ui.button, (!draft.trim() || adding) && { opacity: 0.5 }]}
+              >
+                <Text style={ui.buttonText}>Add</Text>
+              </Pressable>
             </View>
-          ) : null}
-          {/* [/bd:devicestore] */}
-        </View>
-      )}
-    />
+            {problem ? <Text style={styles.error}>{problem}</Text> : null}
+            <Text style={styles.muted}>Only you see your todos. Your team sees them all in the dashboard.</Text>
+          </View>
+        }
+        ListEmptyComponent={
+          todos ? <Text style={[styles.muted, styles.empty]}>Nothing yet. Add your first todo above.</Text> : undefined
+        }
+        renderItem={({ item: todo }) => (
+          <View style={styles.row}>
+            <View style={styles.rowText}>
+              <Text style={todo.done ? styles.done : { color: shop.text }}>{todo.title}</Text>
+              {/* [bd:devicestore] */}
+              {todo.refusal ? (
+                <Text style={styles.error}>{todo.refusal}</Text>
+              ) : todo.queued ? (
+                <Text style={styles.muted}>Waiting to send</Text>
+              ) : null}
+              {todo.queued ? (
+                <View style={styles.actions}>
+                  {todo.refusal ? (
+                    <Pressable accessibilityRole="button" onPress={() => void retry(todo)} style={ui.textButton}>
+                      <Text style={ui.link}>Try again</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable accessibilityRole="button" onPress={() => void discard(todo)} style={ui.textButton}>
+                    <Text style={ui.link}>Remove</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {/* [/bd:devicestore] */}
+            </View>
+          </View>
+        )}
+      />
+    </KeyboardScreen>
   )
 }
 
@@ -247,7 +266,6 @@ const styles = StyleSheet.create({
   center: { flex: 1, padding: 24, justifyContent: 'center' },
   header: { padding: 16, gap: 8 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -257,10 +275,10 @@ const styles = StyleSheet.create({
     borderColor: '#e5e7eb',
   },
   rowText: { flex: 1, gap: 2 },
-  actions: { flexDirection: 'row' },
-  done: { textDecorationLine: 'line-through', color: '#6b7280' },
+  actions: { flexDirection: 'row', gap: 20 },
+  done: { textDecorationLine: 'line-through', color: shop.muted },
   notice: { padding: 12, borderRadius: 8, backgroundColor: '#fef3c7', color: '#92400e' },
   error: { color: '#b42318', fontSize: 13 },
-  muted: { color: '#6b7280', fontSize: 13 },
+  muted: { color: shop.muted, fontSize: 13 },
   empty: { padding: 24, textAlign: 'center' },
 })

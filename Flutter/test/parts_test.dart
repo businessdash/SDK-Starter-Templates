@@ -87,13 +87,13 @@ void main() {
       {'id': 't1', 'title': 'Size', 'variantId': 'v2'},
     ],
     'crossVariants': [
-      // With options, the option chosen sets the price.
-      {'id': 'l', 'crossVariantTitleId': 't1', 'value': 'L', 'price': 135},
+      // What an option adds to the style's price.
+      {'id': 'l', 'crossVariantTitleId': 't1', 'value': 'L', 'price': 5},
       {
         'id': 's',
         'crossVariantTitleId': 't1',
         'value': 'S',
-        'price': 130,
+        'price': 0,
         'stock': 3
       },
     ],

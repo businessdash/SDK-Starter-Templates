@@ -55,7 +55,7 @@ class HomeController extends Controller
         );
 
         return view('pages.updates', [
-            'updates' => $bundle['updates'] ?? [],
+            'updates' => $bundle['updates']['items'] ?? [],
         ]);
     }
 

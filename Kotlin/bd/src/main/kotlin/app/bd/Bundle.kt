@@ -36,7 +36,7 @@ public fun JsonElement?.path(vararg keys: String): JsonElement? {
     return current
 }
 
-/** `bundle.string("sections", "hero", "headline") ?: "A business, in a box."` */
+/** `bundle.string("sections", "hero", "data", "headline") ?: "A business, in a box."` */
 public fun JsonElement?.string(vararg keys: String): String? =
     (path(*keys) as? JsonPrimitive)?.takeIf { it.isString }?.jsonPrimitive?.content
 

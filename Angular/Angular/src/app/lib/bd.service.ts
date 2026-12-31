@@ -13,7 +13,7 @@ import type { BlogPost } from "./bd-api.client";
 import type { CartSnapshot, Product } from "./bd-api.client";
 // [/bd:store]
 // [bd:subscriptions]
-import type { Subscription } from "./bd-api.client";
+import type { PlansPayload } from "./bd-api.client";
 // [/bd:subscriptions]
 
 /**
@@ -135,8 +135,8 @@ export class BdService {
 	}
 	// [/bd:store]
 	// [bd:subscriptions]
-	subscriptions(): Promise<{ items: Subscription[] } | null> {
-		return bdApi.subscriptions();
+	plans(yearly = false): Promise<PlansPayload | null> {
+		return bdApi.plans(yearly);
 	}
 	// [/bd:subscriptions]
 	// [bd:store]

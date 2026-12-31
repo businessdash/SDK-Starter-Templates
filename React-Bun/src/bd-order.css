@@ -126,7 +126,7 @@
 }
 .order-cat__count {
 	font-size: 0.75rem;
-	color: var(--text-muted);
+	color: var(--text);
 }
 
 .order-seg {
@@ -220,7 +220,7 @@
 	padding: 0.15rem 0.5rem;
 	border-radius: 999px;
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 	font-size: 0.72rem;
 	font-weight: 600;
 }
@@ -280,7 +280,7 @@
 	border: 1px solid var(--accent);
 	border-radius: 999px;
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 	font: inherit;
 	font-size: 0.82rem;
 	font-weight: 600;
@@ -571,7 +571,7 @@
 	padding: 0.85rem 1.1rem;
 	border-radius: 0.9rem;
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 	text-decoration: none;
 	font-weight: 600;
 	box-shadow: 0 10px 30px var(--card-neu-shadow);
@@ -736,4 +736,31 @@
 	flex: 1;
 	padding-block: 0.75rem;
 	border-radius: 0.75rem;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+	.order-seg__opt,
+	.order-item__add,
+	.order-sheet__close,
+	.order-qty__btn,
+	.order-tray__clear,
+	.order-item__name button {
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	/* 16px, or an iPhone zooms in when the field is tapped. */
+	.order-tray__name > input {
+		min-height: 2.75rem;
+		font-size: 1rem;
+	}
+}
+
+/* Phones and tablets, touch or mouse: a field you type in is never under 16px,
+   or Safari on an iPhone or iPad zooms the page when it's tapped. 1em keeps a
+   field that sits in bigger text at that size. */
+@media (max-width: 1024px), (any-pointer: coarse) {
+	input.order-search,
+	.order-tray__name input {
+		font-size: max(1rem, 1em);
+	}
 }

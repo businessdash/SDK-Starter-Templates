@@ -4,21 +4,18 @@ import type { PageServerLoad } from './$types';
 // [bd:store]
 import { getCartSnapshot } from '#lib/server/bd-store.ts';
 // [/bd:store]
-import { isStoreConfigured, listStoreSubscriptions } from '#lib/server/bd-store.ts';
+import { loadPlans } from '#lib/server/bd-store.ts';
 import { getCustomerSession, SESSION_COOKIE } from '#lib/server/bd-portal.ts';
 
 /**
- * Subscriptions list. Recurring offerings from `subscriptions.list`.
- * Starting a subscription checkout goes through the
- * `/api/bd/subscriptions/[id]/checkout` endpoint, for a signed-in customer;
- * anyone else is offered sign-in first.
+ * The plans page. `?billing=year` shows yearly prices, so the switch is two
+ * links and works without JavaScript. Choosing a plan goes through
+ * `/api/bd/subscriptions/[id]/checkout`, for a signed-in customer; anyone else
+ * signs in first and comes back here.
  */
-export const load: PageServerLoad = async ({ cookies }) => {
-	if (!isStoreConfigured()) {
-		return { configured: false as const, subscriptions: [], cartCount: 0, signedIn: false };
-	}
-	const [list, session] = await Promise.all([
-		listStoreSubscriptions(),
+export const load: PageServerLoad = async ({ cookies, url }) => {
+	const [plans, session] = await Promise.all([
+		loadPlans(url.searchParams.get('billing')),
 		getCustomerSession(cookies.get(SESSION_COOKIE))
 	]);
 	// The cart badge in the store's sub-nav; a project without a store has none.
@@ -26,10 +23,5 @@ export const load: PageServerLoad = async ({ cookies }) => {
 	// [bd:store]
 	cartCount = (await getCartSnapshot(cookies))?.itemCount ?? 0;
 	// [/bd:store]
-	return {
-		configured: true as const,
-		subscriptions: list?.items ?? [],
-		cartCount,
-		signedIn: session !== null
-	};
+	return { plans, cartCount, signedIn: session !== null };
 };

@@ -1,0 +1,49 @@
+/// Measurements: the same table and arithmetic as forms-core's `units.ts`. The
+/// table itself is generated, in `data_generated.blood`.
+namespace forms
+
+pub fn category(key: str) -> Option<UnitCategory> {
+    for c in unit_categories() { if c.key == key { return .Some(c.clone()) } }
+    .None
+}
+
+/// The field's category, or length when it names none this code knows.
+pub fn category_of(f: js.Ref) -> UnitCategory {
+    for c in unit_categories() { if c.key == f.k("unitConfig").k("category").s() { return c.clone() } }
+    category("length") ?? UnitCategory { key: "length", label: "Length", base_unit: "m", affine: false, units: [] }
+}
+
+pub fn UnitCategory.factor(c: UnitCategory, unit: str) -> Option<f64> {
+    for u in c.units { if u.key == unit { return .Some(u.factor) } }
+    .None
+}
+
+pub fn to_base(v: f64, unit: str, c: UnitCategory) -> Option<f64> {
+    let factor = c.factor(unit)?
+    if !c.affine { return .Some(v * factor) }
+    match unit { "°C" => .Some(v), "°F" => .Some((v - 32.0) * (5.0f64 / 9.0f64)), "K" => .Some(v - 273.15), _ => .None }
+}
+
+pub fn from_base(v: f64, unit: str, c: UnitCategory) -> Option<f64> {
+    let factor = c.factor(unit)?
+    if !c.affine { return .Some(v / factor) }
+    match unit { "°C" => .Some(v), "°F" => .Some(v * (9.0f64 / 5.0f64) + 32.0), "K" => .Some(v + 273.15), _ => .None }
+}
+
+priv fn tidy(n: f64) -> str { js.num_str(js.parse_number(js.to_fixed(n, 4))) }
+
+/// 1500 m as "1.5 km": the largest unit the value reaches, to 4 places.
+pub fn format_unit(v: f64, unit: str, c: UnitCategory) -> str {
+    if v.is_nan() { return "" }
+    let plain = "${tidy(v)} $unit"
+    if c.affine { return plain }
+    let .Some(base) = to_base(v, unit, c) else { return plain }
+    let best: Option<Unit> = .None
+    let least: Option<Unit> = .None
+    for u in c.units {
+        if base.abs() >= u.factor && (if best is .Some(b) { u.factor > b.factor } else { true }) { best = .Some(u.clone()) }
+        if if least is .Some(l) { u.factor < l.factor } else { true } { least = .Some(u.clone()) }
+    }
+    if best.is_none() { best = least.clone() }
+    if best is .Some(b) { "${tidy(base / b.factor)} ${b.key}" } else { plain }
+}

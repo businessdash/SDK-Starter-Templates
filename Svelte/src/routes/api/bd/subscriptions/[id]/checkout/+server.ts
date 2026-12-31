@@ -1,43 +1,43 @@
 // [bd-file:subscriptions]
-import { error } from '@sveltejs/kit';
-
-import { SESSION_COOKIE, startPlanCheckout } from '#lib/server/bd-portal.ts';
-import { isStoreConfigured, sdkErrorMessage } from '#lib/server/bd-store.ts';
+import { planCheckoutProblem, SESSION_COOKIE, startPlanCheckout } from '#lib/server/bd-portal.ts';
 
 import type { RequestHandler } from './$types';
 
 /**
- * POST /api/bd/subscriptions/[id]/checkout — hand the customer off to
- * Stripe-hosted Checkout in subscription mode. Returns the Stripe URL to
- * navigate to. Requires the offering to be Stripe-synced in the dashboard
- * (otherwise the SDK returns 409 `subscription_not_synced`).
+ * POST /api/bd/subscriptions/[id]/checkout  { priceId?, period? }
+ *
+ * Hand the customer to Stripe-hosted Checkout for one of the plan's prices, and
+ * return the URL to send the browser to. BD checks the plan and the price; no
+ * amount is taken from the browser.
  *
  * The plan is the signed-in customer's, so a visitor who isn't signed in
  * gets a 401 and the sign-in link to send them to.
  */
-export const POST: RequestHandler = async ({ params, url, cookies }) => {
-	if (!isStoreConfigured()) {
-		return Response.json({ ok: false, error: "Store isn't connected (missing BD env)." });
-	}
-	const id = params.id;
-	if (!id) throw error(400, 'id required');
+export const POST: RequestHandler = async ({ params, request, url, cookies }) => {
+	const body = (await request.json().catch(() => null)) as {
+		priceId?: unknown;
+		period?: unknown;
+	} | null;
+	const plans =
+		body?.period === 'year' ? '/store/subscriptions?billing=year' : '/store/subscriptions';
 	try {
-		const res = await startPlanCheckout(cookies.get(SESSION_COOKIE), id, {
+		const res = await startPlanCheckout(cookies.get(SESSION_COOKIE), params.id, {
+			priceId: typeof body?.priceId === 'string' ? body.priceId : undefined,
 			successUrl: `${url.origin}/store/order?session_id={CHECKOUT_SESSION_ID}`,
-			cancelUrl: `${url.origin}/store/subscriptions`
+			cancelUrl: `${url.origin}${plans}`
 		});
 		if (!res) {
 			return Response.json(
 				{
 					ok: false,
-					error: 'Sign in to subscribe.',
-					signIn: '/my-account?next=/store/subscriptions'
+					error: 'Please sign in first.',
+					signIn: `/my-account?next=${encodeURIComponent(plans)}`
 				},
 				{ status: 401 }
 			);
 		}
 		return Response.json({ ok: true, url: res.url });
 	} catch (err) {
-		return Response.json({ ok: false, error: sdkErrorMessage(err) });
+		return Response.json({ ok: false, error: planCheckoutProblem(err) });
 	}
 };

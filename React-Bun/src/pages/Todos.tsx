@@ -70,7 +70,7 @@ export function Todos() {
 						}}
 					>
 						{data.todos.map((todo) => (
-							<li className="bd-card" key={todo.id}>
+							<li className="bd-card" key={todo.id} style={{ padding: "1.25rem" }}>
 								<div
 									style={{
 										alignItems: "center",

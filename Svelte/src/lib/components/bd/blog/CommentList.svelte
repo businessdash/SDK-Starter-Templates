@@ -39,6 +39,7 @@
 	}
 	.comment__head {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.5rem;
 		align-items: baseline;
 		margin: 0 0 0.35rem;
@@ -51,5 +52,9 @@
 	.comment__body {
 		margin: 0;
 		white-space: pre-line;
+	}
+	.comment {
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 </style>

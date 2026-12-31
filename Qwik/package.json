@@ -2,7 +2,7 @@
 	"name": "bd-qwik",
 	"description": "BD SDK starter on Qwik City",
 	"engines": {
-		"node": "^20.9.0 || >=21.0.0"
+		"node": ">=22.24.0"
 	},
 	"engines-annotation": "Mostly required by sharp which needs a Node-API v9 compatible runtime",
 	"private": true,
@@ -21,14 +21,20 @@
 		"preview": "qwik build preview && vite preview --open",
 		"start": "vite --open --mode ssr",
 		"qwik": "qwik",
+		"bd:audit": "tsx node_modules/@businessdash/sdk/dist/cli.js audit",
+		"bd:doctor": "tsx node_modules/@businessdash/sdk/dist/cli.js doctor",
+		"bd:restore": "tsx node_modules/@businessdash/sdk/dist/cli.js restore",
+		"bd:update": "tsx node_modules/@businessdash/sdk/dist/cli.js update",
 		"sync-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-schema --config bd.config.ts",
 		"sync-content": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-content --config bd.config.ts",
 		"print-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js print-schema --config bd.config.ts",
 		"sync-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --config bd.data-model.config.ts",
-		"print-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts"
+		"print-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts",
+		"view-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js view-data-model",
+		"seed": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-records --records-dir ./bd-records"
 	},
 	"dependencies": {
-		"@businessdash/sdk": "^1.0.1",
+		"@businessdash/sdk": "^1.2.0",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
@@ -47,7 +53,7 @@
 		"typescript-eslint": "8.73.0",
 		"typescript-plugin-css-modules": "latest",
 		"undici": "^6.29.1",
-		"vite": "^7.3.7",
+		"vite": "^7.3.8",
 		"vite-tsconfig-paths": "^4.2.1"
 	},
 	"pnpm": {
@@ -57,7 +63,9 @@
 			"undici": "^6.29.1",
 			"cross-spawn@>=7.0.0 <7.1.2": ">=7.1.2 <8",
 			"minimatch@>=11.0.0 <11.0.10": ">=11.0.10 <12",
-			"stylus>glob": "^14.0.6"
+			"stylus>glob": "^14.0.6",
+			"svgo>css-select": "^7.0.0",
+			"svgo>css-what": "^8.1.0"
 		}
 	}
 }

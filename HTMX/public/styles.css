@@ -30,6 +30,12 @@
 		color: var(--text);
 		background: var(--bg);
 		line-height: 1.55;
+		overflow-wrap: break-word;
+	}
+
+	/* A long word or address wraps rather than widening the page. */
+	:where(h1, h2, h3, h4, p, strong) {
+		overflow-wrap: anywhere;
 	}
 }
 
@@ -47,6 +53,15 @@
 	font-size: 1.1rem;
 	color: var(--text);
 	text-decoration: none;
+}
+
+/* The logo from your Business Dash dashboard (<BdLogo>). */
+.header .brand img {
+	display: block;
+	width: auto;
+	max-width: 200px;
+	height: 32px;
+	object-fit: contain;
 }
 
 .header nav {
@@ -127,7 +142,7 @@
 
 .grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 	gap: 1rem;
 }
 
@@ -182,7 +197,8 @@
 .post-list li a {
 	display: flex;
 	justify-content: space-between;
-	gap: 0.5rem;
+	gap: 0.25rem 0.5rem;
+	flex-wrap: wrap;
 	color: var(--text);
 	text-decoration: none;
 }
@@ -217,7 +233,8 @@
 	}
 }
 
-.footer {
+.footer,
+.app-footer {
 	padding: 2rem 1.5rem;
 	border-top: 1px solid var(--border);
 	background: var(--surface);
@@ -266,6 +283,15 @@
 	font-weight: 700;
 	color: var(--title);
 	text-decoration: none;
+}
+
+/* The logo from your Business Dash dashboard (<BdLogo>). */
+.docnav__brand img {
+	display: block;
+	width: auto;
+	max-width: 200px;
+	height: 32px;
+	object-fit: contain;
 }
 .docnav__links {
 	display: flex;
@@ -367,16 +393,10 @@
 	font-size: 0.85rem;
 }
 
-.plan-grid,
 .update-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
 	gap: 1.25rem;
-}
-.plan-card__price {
-	color: var(--accent);
-	font-weight: 600;
-	margin-top: 0.25rem;
 }
 
 .cart-list {
@@ -389,13 +409,17 @@
 }
 .cart-item {
 	display: grid;
-	grid-template-columns: auto 1fr auto auto auto;
+	grid-template-columns: auto minmax(0, 1fr) auto auto auto;
 	gap: 1rem;
 	align-items: center;
 	padding: 0.85rem;
 	border: 1px solid var(--border);
 	border-radius: 0.75rem;
 	background: var(--card);
+}
+/* No picture: the name takes its column too, so the rows still line up. */
+.cart-item > :first-child:not(img) {
+	grid-column: 1 / 3;
 }
 .cart-item__img {
 	width: 3.5rem;
@@ -406,6 +430,7 @@
 .cart-item__name {
 	font-weight: 600;
 	color: var(--title);
+	overflow-wrap: anywhere;
 }
 .cart-item__variant,
 .cart-item__price {
@@ -468,22 +493,6 @@
 	justify-content: flex-end;
 	flex-wrap: wrap;
 	align-items: center;
-}
-
-.plan-card {
-	border: 1px solid var(--border);
-	border-radius: 0.9rem;
-	padding: 1.25rem;
-	background: var(--card);
-}
-.plan-card__name {
-	margin: 0 0 0.4rem;
-	color: var(--title);
-}
-.plan-card__interval {
-	color: var(--text-muted);
-	font-weight: 400;
-	font-size: 0.9rem;
 }
 
 .update-card {
@@ -886,7 +895,7 @@ a.store-facet__rating {
 
 /* Narrow screens: the home header's links get their own row and scroll
    sideways, so the header never runs wider than the screen. */
-@media (max-width: 760px) {
+@media (max-width: 860px) {
 	.header {
 		flex-wrap: wrap;
 		row-gap: 0.6rem;
@@ -898,5 +907,153 @@ a.store-facet__rating {
 		overflow-x: auto;
 		white-space: nowrap;
 		scrollbar-width: none;
+	}
+}
+
+/* My account: the customer's jobs, each with its review form */
+.account__section {
+	margin-top: 2rem;
+}
+.account__sectionTitle {
+	color: var(--title);
+	font-weight: 600;
+	font-size: 1.25rem;
+	margin-bottom: 1rem;
+}
+.account__list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+}
+.account-job {
+	padding: 1.5rem;
+}
+.account-job__head {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 0.75rem;
+	flex-wrap: wrap;
+}
+.account-job__head h3 {
+	color: var(--title);
+	font-weight: 600;
+	font-size: 1.1rem;
+	margin: 0;
+}
+.account-job__meta {
+	color: var(--text-muted);
+	font-size: 0.88rem;
+	margin-top: 0.25rem;
+}
+.bd-badge--active {
+	background: var(--success-bg);
+	color: var(--success);
+	border-color: transparent;
+}
+.account-job__review {
+	margin-top: 1rem;
+}
+.account-job__review summary {
+	cursor: pointer;
+	color: var(--accent);
+	font-weight: 600;
+	font-size: 0.9rem;
+}
+.account-job__form {
+	margin-top: 1rem;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 1rem;
+}
+.account-job form .bd-btn {
+	align-self: flex-start;
+	justify-self: start;
+}
+.account-job__sent {
+	color: var(--success);
+}
+.account-job__error {
+	color: var(--danger);
+	font-size: 0.9rem;
+}
+
+/* Phones and tablets: every link and button is big enough for a thumb, and
+   inputs are 16px, or an iPhone zooms the page when one is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+	.account-job__review summary {
+		padding: 0.7rem 0;
+	}
+	.bd-sign-in__link,
+	.header :is(.brand, nav a),
+	.docnav a,
+	.store-nav a,
+	.variant-list a,
+	.backlink,
+	.update-card__link,
+	a[href="/api/bd-auth/delete-account"] {
+		display: inline-flex;
+		align-items: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.btn,
+	.bd-btn,
+	.newsbanner__close,
+	.cart-qty__btn,
+	.cart-item__remove {
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.bd-select,
+	.subscribe__input,
+	.coupon__input {
+		min-height: 2.75rem;
+		font-size: 1rem;
+	}
+	:is(.header, .docnav, .store-nav) a {
+		flex-shrink: 0;
+	}
+	.docnav__links {
+		gap: 0 1rem;
+	}
+	.post-list li a {
+		align-items: center;
+		min-height: 2.75rem;
+	}
+}
+/* Phones: a cart line's name gets the full width, its controls go below. */
+@media (max-width: 640px) {
+	.cart-item {
+		display: flex;
+		flex-wrap: wrap;
+	}
+	.cart-item__main {
+		flex: 1 1 calc(100% - 4.5rem);
+		min-width: 0;
+	}
+	.cart-item__subtotal {
+		margin-left: auto;
+	}
+}
+
+/* Phones and tablets, touch or mouse: a field you type in is never under 16px,
+   or Safari on an iPhone or iPad zooms the page when it's tapped. 1em keeps a
+   field that sits in bigger text at that size. */
+@media (max-width: 1024px), (any-pointer: coarse) {
+	input:where(:not([type]), [type="text"], [type="search"], [type="email"]),
+	input:where([type="tel"], [type="url"], [type="password"]),
+	input:where([type="number"], [type="date"], [type="time"]),
+	input:where([type="datetime-local"], [type="month"], [type="week"]),
+	select,
+	textarea,
+	:is(select, textarea):is(.bd-select, .bd-textarea, .bd-input),
+	input.bd-input:where(:not([type="file"])),
+	input.coupon__input {
+		font-size: max(1rem, 1em);
 	}
 }

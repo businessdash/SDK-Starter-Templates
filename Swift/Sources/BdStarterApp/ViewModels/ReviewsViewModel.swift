@@ -65,13 +65,22 @@ final class ReviewsViewModel: ScreenViewModel {
 @Observable
 final class ReviewWriterModel {
     static let maxLength = 5000
+    static let maxTitleLength = 200
 
-    var rating = 0
+    /// The job it's about, when it's written from the customer's account.
+    let jobId: String?
+    var rating: Int
     var title = ""
     var text = ""
     private(set) var sending = false
     private(set) var error: String?
     private(set) var sent = false
+
+    /// A job's review starts at 5 stars; the business's waits for a choice.
+    init(jobId: String? = nil) {
+        self.jobId = jobId
+        rating = jobId == nil ? 0 : 5
+    }
 
     var canSend: Bool {
         rating > 0 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= Self.maxLength && !sending
@@ -88,8 +97,9 @@ final class ReviewWriterModel {
         do {
             try await portal.submitReview(ReviewInput(
                 rating: rating,
-                title: title.isEmpty ? nil : title,
-                body: text.trimmingCharacters(in: .whitespacesAndNewlines)
+                title: title.isEmpty ? nil : String(title.prefix(Self.maxTitleLength)),
+                body: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                jobId: jobId
             ))
             sent = true
             error = nil

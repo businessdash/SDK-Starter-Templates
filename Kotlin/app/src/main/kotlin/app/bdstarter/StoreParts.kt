@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bd.CartItem
@@ -119,6 +119,7 @@ fun CategoryChips(
 }
 
 /** "12 products", a spinner while it loads, and Filters (with how many are on) · the sort. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StoreResultsBar(
     count: Int,
@@ -129,21 +130,25 @@ fun StoreResultsBar(
     modifier: Modifier = Modifier,
     onFilters: () -> Unit,
 ) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$count ${if (count == 1) "product" else "products"}", style = MaterialTheme.typography.bodyMedium)
-        if (loading) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-        } else if (failed) {
-            Text("Couldn't update. Try again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.align(Alignment.CenterVertically),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("$count ${if (count == 1) "product" else "products"}", style = MaterialTheme.typography.bodyMedium)
+            if (loading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
         }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onFilters) {
-                Text(
-                    (if (filterCount > 0) "Filters ($filterCount)" else "Filters") + " · ${storeSorts[sort] ?: sort}",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        if (failed && !loading) {
+            Text(
+                "Couldn't update. Try again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+        }
+        TextButton(onClick = onFilters) {
+            Text((if (filterCount > 0) "Filters ($filterCount)" else "Filters") + " · ${storeSorts[sort] ?: sort}")
         }
     }
 }
@@ -163,9 +168,10 @@ fun StoreEmpty(narrowed: Boolean, modifier: Modifier = Modifier, onClear: () -> 
 
 /**
  * A line in the cart: photo, name, style, price each, − quantity + and
- * Remove, and the line's total. [onQuantity] gets the new quantity; 0 means
+ * Remove, and the line's total beside it. [onQuantity] gets the new quantity; 0 means
  * take it out.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CartLine(
     item: CartItem,
@@ -185,31 +191,39 @@ fun CartLine(
             item.variantTitle?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall)
             }
-            Text(Money.amount(item.unitPrice, currency), style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(enabled = enabled, onClick = { onQuantity(item.quantity - 1) }) {
-                    Text(
-                        "−",
-                        fontSize = 22.sp,
-                        modifier = Modifier.semantics {
-                            contentDescription = if (item.quantity <= 1) "Remove" else "One fewer"
-                        },
-                    )
-                }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    "${item.quantity}",
-                    modifier = Modifier.semantics { contentDescription = "Quantity ${item.quantity}" },
+                    Money.amount(item.unitPrice, currency),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp),
                 )
-                IconButton(enabled = enabled, onClick = { onQuantity(item.quantity + 1) }) {
-                    Icon(Icons.Filled.Add, contentDescription = "One more")
+                Text(
+                    Money.amount(item.subtotal ?: (item.unitPrice ?: 0.0) * item.quantity, currency),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(enabled = enabled, onClick = { onQuantity(item.quantity - 1) }) {
+                        Text(
+                            "−",
+                            fontSize = 22.sp,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (item.quantity <= 1) "Remove" else "One fewer"
+                            },
+                        )
+                    }
+                    Text(
+                        "${item.quantity}",
+                        modifier = Modifier.semantics { contentDescription = "Quantity ${item.quantity}" },
+                    )
+                    IconButton(enabled = enabled, onClick = { onQuantity(item.quantity + 1) }) {
+                        Icon(Icons.Filled.Add, contentDescription = "One more")
+                    }
                 }
                 TextButton(enabled = enabled, onClick = onRemove) { Text("Remove") }
             }
         }
-        Text(
-            Money.amount(item.subtotal ?: (item.unitPrice ?: 0.0) * item.quantity, currency),
-            style = MaterialTheme.typography.titleSmall,
-        )
     }
 }
 
@@ -251,6 +265,7 @@ fun CouponField(
 }
 
 /** The bar under the cart: what went wrong, if anything, the subtotal, Clear and Checkout. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CartSummaryBar(
     subtotal: Double?,
@@ -262,15 +277,17 @@ fun CartSummaryBar(
     onCheckout: () -> Unit,
 ) {
     Surface(modifier, tonalElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+        Column(Modifier.pageWidth().navigationBarsPadding().padding(16.dp)) {
             note?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp)) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.padding(end = 12.dp)) {
                     Text("Subtotal", style = MaterialTheme.typography.bodySmall)
                     Text(Money.amount(subtotal, currency), style = MaterialTheme.typography.titleMedium)
                 }
-                TextButton(enabled = enabled, onClick = onClear) { Text("Clear") }
-                Button(enabled = enabled, onClick = onCheckout) { Text("Checkout") }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(enabled = enabled, onClick = onClear) { Text("Clear") }
+                    Button(enabled = enabled, onClick = onCheckout) { Text("Checkout") }
+                }
             }
         }
     }
@@ -290,7 +307,7 @@ fun StoreFilterSheet(start: StoreFilters, listing: ProductListing?, onCancel: ()
     val low = listing?.priceRange?.minDollars
     val high = listing?.priceRange?.maxDollars
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        Modifier.imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -334,7 +351,7 @@ fun StoreFilterSheet(start: StoreFilters, listing: ProductListing?, onCancel: ()
             )
         }
         Text("Rating", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (stars in listOf(4, 3, 2)) {
                 FilterChip(
                     selected = minRating == stars,

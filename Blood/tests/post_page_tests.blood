@@ -1,0 +1,85 @@
+/// A form in a blog post: drawn where the author put it, filled in like any
+/// other, and sent with the post as its source.
+namespace web
+
+const CALL_ME: str = "{\"id\":\"f1\",\"slug\":\"call-me\",\"name\":\"Call me back\",\"fields\":[{\"id\":\"phone\",\"type\":\"phone\",\"label\":\"Your phone\",\"required\":true}]}"
+
+fn form_marker(slug: str) -> str {
+    "<div class=\"bd-form-embed bd-form-id--3f0c bd-form--$slug\"><a href=\"https://acme.example/f/$slug\">Call me back</a></div>"
+}
+
+/// The post BD sends, with this content.
+fn spring_tips(content: str, access: str) -> str {
+    js.obj().with("post", js.obj().with_s("slug", "spring-tips").with_s("title", "Spring tips").with_s("content", content)).with_s("access", access).json()
+}
+
+/// Where `part` starts in `text`, or the end of all numbers.
+fn place_of(text: str, part: str) -> u64 { (try text.find(part)).ok() ?? std.u64.MAX }
+
+/// How many calls BD got for this form.
+fn form_calls(form: str) -> u64 needs { http.ClientStubCtrl } {
+    let n: u64 = 0
+    for r in http.ClientStubCtrl.requests() { if r.url.contains("/forms/$form") { n += 1 } }
+    n
+}
+
+test "a form in a post is drawn where it sits, and sends the post as its source" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}blog/posts/spring-tips", 200, spring_tips("<p>Before</p>${form_marker("call-me")}<p>After</p>", "full"))
+        http.ClientStubCtrl.on_get("${AT}forms/call-me", 200, CALL_ME)
+        http.ClientStubCtrl.on_post("${AT}forms/call-me", 201, "{\"submissionId\":\"s\"}")
+        provide { Direct } {
+            let r = http.call_exchange(http.TestReq.get("/blog/spring-tips"))
+            let page = text_of(r)
+            assert r.status == 200
+            let before = place_of(page, "<p>Before</p>")
+            let form = place_of(page, "<div class=\"post__form\">")
+            let after = place_of(page, "<p>After</p>")
+            assert before < form && form < after && after < std.u64.MAX
+            assert lacks(page, ["<form class=\"bd-form\" id=\"bd-form-call-me\"", "Your phone", "name=\"_source\" value=\"blog:spring-tips\"", "/shop/form-elements.js", "/shop/blog-elements.js"]) == ""
+            assert !page.contains("bd-form-embed") && !page.contains("https://acme.example/f/call-me")
+        }
+        // Checked here first, as on the form's own page; the source stays.
+        let refused = run_form("call-me", post_of([("_action", "submit"), ("_source", "blog:spring-tips"), ("f.phone.~", "1"), ("f.phone", "")]), FormOptions {}).into_str()
+        assert refused.contains("name=\"_source\" value=\"blog:spring-tips\"") && !refused.contains("Thanks, we got it.")
+        let sent = run_form("call-me", post_of([("_action", "submit"), ("_source", "blog:spring-tips"), ("f.phone.~", "1"), ("f.phone", "(555) 123-4567")]), FormOptions {}).into_str()
+        assert sent.contains("Thanks, we got it.")
+        let body = js.obj()
+        let posts: u64 = 0
+        for r in http.ClientStubCtrl.requests() {
+            if r.url.ends_with("/forms/call-me") && r.method is .Post { posts += 1; if r.body is .Json { data } { body = js.parse(data) ?? js.obj() } }
+        }
+        assert posts == 1
+        assert body.k("source").s() == "blog:spring-tips"
+        assert body.k("data").k("phone").s() == "(555) 123-4567"
+    }
+}
+
+test "a form BD no longer shows leaves the post's text whole" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}blog/posts/spring-tips", 200, spring_tips("<p>Before</p>${form_marker("gone")}<p>After</p>", "full"))
+        http.ClientStubCtrl.on_get("${AT}forms/gone", 404, "{\"code\":\"form_not_found\",\"message\":\"Form not found\"}")
+        provide { Direct } {
+            let r = http.call_exchange(http.TestReq.get("/blog/spring-tips"))
+            let page = text_of(r)
+            assert r.status == 200
+            assert page.contains("<div class=\"post__body\"><p>Before</p><p>After</p></div>")
+            assert !page.contains("post__form") && !page.contains("bd-form-embed") && !page.contains("form-elements.js")
+        }
+    }
+}
+
+test "a members' post draws no form, and a form in a quote stays a link" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}blog/posts/spring-tips", 200, spring_tips(form_marker("call-me"), "paywall"))
+        http.ClientStubCtrl.on_get("${AT}blog/posts/quoted", 200, spring_tips("<blockquote>${form_marker("call-me")}</blockquote>", "full"))
+        http.ClientStubCtrl.on_get("${AT}forms/call-me", 200, CALL_ME)
+        provide { Direct } {
+            let paid = text_of(http.call_exchange(http.TestReq.get("/blog/spring-tips")))
+            assert paid.contains("This post is for members.") && !paid.contains("post__form") && !paid.contains("bd-form-embed")
+            assert form_calls("call-me") == 0
+            let quoted = text_of(http.call_exchange(http.TestReq.get("/blog/quoted")))
+            assert quoted.contains("href=\"https://acme.example/f/call-me\"") && !quoted.contains("post__form")
+        }
+    }
+}

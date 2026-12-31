@@ -1,0 +1,52 @@
+<!-- The business's updates (UpdatesController): its Google Business Profile
+     posts and any written in the dashboard, from the home page's bundle. A
+     card each, worked out in `Updates` (Sources/App/Bd/Updates.swift):
+     picture, kind, date posted, title, the days an offer or event runs, the
+     words and a link. -->
+#extend("base"):
+  #export("title"):Updates#endexport
+  #export("head"):
+    <link rel="stylesheet" href="/bd-pages.css">
+    <link rel="stylesheet" href="/bd-updates.css">
+  #endexport
+  #export("mainClass"):bd-page#endexport
+  #export("content"):
+    <div class="bd-section__lead">
+      <span class="bd-section__eyebrow">Updates</span>
+      <h1 class="bd-section__title">News, offers and events</h1>
+    </div>
+    #if(!configured):
+      <div class="bd-empty">Updates aren't connected yet. Set BD_API_KEY and BD_SITE_ID, and your posts appear here.</div>
+    #elseif(count(cards) == 0):
+      <div class="bd-empty">No updates posted yet. Post one in Business Dash, or connect your Google Business Profile, and it appears here.</div>
+    #else:
+      <ul class="update-list">
+        #for(card in cards):
+          <li class="bd-card update-card">
+            #if(card.hasImage):
+              <img alt="" class="update-card__img" loading="lazy" referrerpolicy="no-referrer" src="#(card.image)">
+            #endif
+            <div class="update-card__body">
+              #if(card.hasMeta):
+                <p class="update-card__meta">
+                  #if(card.hasKind):<span class="bd-badge">#(card.kind)</span>#endif
+                  #if(card.hasPosted):<span>#(card.posted)</span>#endif
+                </p>
+              #endif
+              #if(card.hasTitle):<h2 class="update-card__title">#(card.title)</h2>#endif
+              #if(card.hasRuns):<p class="update-card__runs">#(card.runs)</p>#endif
+              <p class="update-card__text">#(card.body)</p>
+              #if(card.hasLink):
+                #if(card.external):
+                  <a class="update-card__link" href="#(card.link)" target="_blank" rel="noopener noreferrer">Read more</a>
+                #else:
+                  <a class="update-card__link" href="#(card.link)">Read more</a>
+                #endif
+              #endif
+            </div>
+          </li>
+        #endfor
+      </ul>
+    #endif
+  #endexport
+#endextend

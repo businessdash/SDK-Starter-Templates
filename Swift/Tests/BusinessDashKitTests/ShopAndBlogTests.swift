@@ -46,6 +46,15 @@ struct PostHtmlTests {
         #expect(PostHtml.safe(testCase.input) == testCase.output)
     }
 
+    @Test("A form in a post is a block of its own; in a quote it stays a link")
+    func forms() {
+        let blocks = PostBlocks.from("<p>Before</p><div class=\"bd-form-embed bd-form-id--1 bd-form--bake%20sale\"><a href=\"https://acme.example/f/bake%20sale\">Bake &amp; sale</a></div><blockquote><div class=\"bd-form-embed bd-form--x\"><a href=\"https://acme.example/f/x\">X</a></div></blockquote><div class=\"bd-form-embed bd-form-id--2\">Not ready</div>")
+        #expect(blocks.count == 4)
+        #expect(blocks[1] == .form(slug: "bake sale", name: "Bake & sale", url: URL(string: "https://acme.example/f/bake%20sale")))
+        guard case .quote = blocks[2], case .paragraph(let text) = blocks[3] else { Issue.record("wrong blocks"); return }
+        #expect(String(text.characters) == "Not ready")
+    }
+
     @Test("A post reads as blocks, with scripts and unsafe links gone")
     func blocks() {
         let blocks = PostBlocks.from("""
@@ -97,9 +106,9 @@ struct ProductViewTests {
      "variantImages":[{"variantId":"v2","url":"black.jpg","order":1}],
      "crossVariantTitles":[{"id":"t1","title":"Size","variantId":null}],
      "crossVariants":[
-       {"id":"o3","crossVariantTitleId":"t1","value":"L","price":125,"stock":3},
-       {"id":"o1","crossVariantTitleId":"t1","value":"S","price":120},
-       {"id":"o2","crossVariantTitleId":"t1","value":"M","price":120,"isLive":false}],
+       {"id":"o3","crossVariantTitleId":"t1","value":"L","price":5,"stock":3},
+       {"id":"o1","crossVariantTitleId":"t1","value":"S","price":9,"pricingBehavior":"note"},
+       {"id":"o2","crossVariantTitleId":"t1","value":"M","price":0,"isLive":false}],
      "specifications":{"features":["Light"],"groups":[{"name":"Fit","rows":[{"label":"Drop","value":"8 mm"},{"label":"","value":"x"}]}]}}
     """
 

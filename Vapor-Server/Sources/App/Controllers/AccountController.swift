@@ -27,7 +27,7 @@ enum AccountController {
     private static let pkceCookie = "bd_oauth_pkce"
     private static let oauthPath = "/api/bd-auth/customer/oauth"
     static let unavailable = "Sign-in isn't available just now. Try again in a minute."
-    private static let providers: Set<String> = ["apple", "google", "github", "discord"]
+    private static let providers = Set(SignInProvider.allCases.map(\.rawValue))
 
     /// path → the method it takes, and whether it signs someone in.
     private static let routes: [String: (method: HTTPMethod, signsIn: Bool)] = [
@@ -50,27 +50,94 @@ enum AccountController {
             let me = try? await bd.get("auth/me", as: JSONValue.self, headers: [("x-bd-session", token)]),
             me["user"] != nil
         else {
-            return try await req.view.render("account", AccountContext(
-                configured: configured, signedIn: false, signIn: await SignInController.section(req: req), email: "", jobs: []
-            )).encodeResponse(for: req)
+            return try await accountPage(req, AccountContext(
+                configured: configured, signIn: await SignInController.section(req: req)
+            ))
         }
 
         // Signed in already, with somewhere to go back to (a quiz invitation's sign-in link).
         if let next = SignInController.safeNext(req.query[String.self, at: "next"]) { return land(next, [:]) }
+        return try await dashboard(req, portal(bd, token, me), me: me)
+    }
 
-        let portal = PortalResource(client: bd, sessionToken: token, organizationId: me.string("organizationId"))
-        var jobs: [AccountJob] = []
-        if let work = try? await portal.work(), case .array(let items)? = work["jobs"] {
-            jobs = items.map { AccountJob(name: $0.string("name") ?? "Job", status: $0.string("status") ?? "") }
+    /// The signed-in page: the plan, the jobs and the account. One part that
+    /// can't be read leaves the rest.
+    private static func dashboard(
+        _ req: Request,
+        _ portal: PortalResource,
+        me: JSONValue,
+        refused: CustomerAccount.Refused? = nil
+    ) async throws -> Response {
+        async let subscription = try? portal.subscription()
+        async let work = try? portal.work()
+        return try await accountPage(req, AccountContext(
+            configured: req.application.bdConfigured,
+            me: me,
+            planSection: CustomerAccount.planSection(await subscription, result: req.query[String.self, at: "plan"]),
+            work: CustomerAccount.work(await work, refused: refused),
+            reviewSent: req.query[String.self, at: "review"] == "sent",
+            refused: refused
+        ), status: refused == nil ? .ok : .unprocessableEntity)
+    }
+
+    private static func accountPage(
+        _ req: Request,
+        _ context: AccountContext,
+        status: HTTPResponseStatus = .ok
+    ) async throws -> Response {
+        let response = try await req.view.render("account", context).encodeResponse(for: req)
+        response.status = status
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        return response
+    }
+
+    private static func portal(_ bd: BdClient, _ token: String, _ me: JSONValue) -> PortalResource {
+        PortalResource(client: bd, sessionToken: token, organizationId: me.string("organizationId"))
+    }
+
+    /// The customer behind a POST from the account page, or nil when nobody
+    /// is signed in.
+    private static func customerPosting(_ req: Request) async -> (portal: PortalResource, me: JSONValue)? {
+        guard
+            let bd = req.bd,
+            let token = req.cookies[sessionCookie]?.string.nilIfEmpty,
+            let me = try? await bd.get("auth/me", as: JSONValue.self, headers: [("x-bd-session", token)]),
+            me["user"] != nil
+        else { return nil }
+        return (portal(bd, token, me), me)
+    }
+
+    /// `POST /my-account/plan`: cancel at the end of the paid period, or take
+    /// the cancel back. `?plan=` says what happened, because the stored status
+    /// lags until the payment provider confirms.
+    static func changePlan(req: Request) async throws -> Response {
+        guard fromThisSite(req) else { return problem(.forbidden, "forbidden", "Forbidden.") }
+        guard let (portal, _) = await customerPosting(req) else { return land("/my-account", [:]) }
+        var result = "error"
+        switch try? req.content.get(String.self, at: "intent") {
+        case "cancel": if (try? await portal.cancelSubscription()) != nil { result = "cancelled" }
+        case "resume": if (try? await portal.resumeSubscription()) != nil { result = "resumed" }
+        default: break
         }
+        return land("/my-account", ["plan": result])
+    }
 
-        return try await req.view.render("account", AccountContext(
-            configured: configured,
-            signedIn: true,
-            signIn: "",
-            email: me.string("user", "email") ?? "a customer",
-            jobs: jobs
-        )).encodeResponse(for: req)
+    /// `POST /my-account/review`: a review of the business, or of one of the
+    /// customer's jobs (`jobId`). One that's refused shows the page again with
+    /// what they wrote.
+    static func review(req: Request) async throws -> Response {
+        guard fromThisSite(req) else { return problem(.forbidden, "forbidden", "Forbidden.") }
+        guard let (portal, me) = await customerPosting(req) else { return land("/my-account", [:]) }
+        let sent = (try? req.content.decode(CustomerAccount.SentReview.self)) ?? .init()
+        let error: String
+        switch CustomerAccount.review(sent) {
+        case .refused(let message):
+            error = message
+        case .ok(let review):
+            if (try? await portal.submitReview(review)) != nil { return land("/my-account", ["review": "sent"]) }
+            error = CustomerAccount.reviewFailed
+        }
+        return try await dashboard(req, portal, me: me, refused: .init(sent: sent, error: error))
     }
 
     static func signOut(req: Request) async throws -> Response {
@@ -139,7 +206,7 @@ enum AccountController {
     }
 
     /// No Origin (an older browser), or one naming this host.
-    private static func fromThisSite(_ req: Request) -> Bool {
+    static func fromThisSite(_ req: Request) -> Bool {
         guard let origin = req.headers.first(name: .origin) else { return true }
         guard let host = req.headers.first(name: .host), let url = URL(string: origin), let name = url.host else {
             return false
@@ -177,9 +244,14 @@ enum AccountController {
                 return problem(.badRequest, "invalid_json", "Check the form and try again.")
             }
             body = parsed
+            if path[0] == "id-token", !SignInProvider.chosen.contains(where: { $0.rawValue == parsed.string("provider") }) {
+                return problem(.badRequest, "provider_off", "That sign-in isn't offered here. Use your email instead.")
+            }
         }
 
         switch await forward(bd, path[0], body: body) {
+        case .answered(let body) where path[0] == "options":
+            return json(.ok, chosenOptions(body))
         case .answered(let body):
             return json(.ok, body)
         case .refused(let status, let code, let message):
@@ -195,6 +267,16 @@ enum AccountController {
             response.cookies[sessionCookie] = session(req, token, expires)
             return response
         }
+    }
+
+    /// BD's options with only the providers BD_OAUTH_PROVIDERS chose.
+    static func chosenOptions(_ body: JSONValue, chosen: [SignInProvider] = SignInProvider.chosen) -> JSONValue {
+        guard case .object(var options) = body else { return body }
+        let names = Set(chosen.map(\.rawValue))
+        options["oauth"] = .array((body["oauth"]?.arrayValue ?? []).filter { $0.stringValue.map(names.contains) ?? false })
+        options["apple"] = .bool(body["apple"]?.boolValue == true && names.contains("apple"))
+        options["google"] = .bool(body["google"]?.boolValue == true && names.contains("google"))
+        return .object(options)
     }
 
     /// BD's answer to one customer step.
@@ -242,7 +324,10 @@ enum AccountController {
         guard req.method == .GET else {
             return problem(.methodNotAllowed, "method_not_allowed", "Use GET for customer/oauth/\(provider).")
         }
-        guard providers.contains(provider) else { return problem(.notFound, "not_found", "Not found.") }
+        // Only the providers BD_OAUTH_PROVIDERS chose.
+        guard providers.contains(provider), SignInProvider.chosen.contains(where: { $0.rawValue == provider }) else {
+            return problem(.notFound, "not_found", "Not found.")
+        }
 
         let returnTo = samePath(try? req.query.get(String.self, at: "returnTo")) ?? "/my-account"
         // PKCE (RFC 7636, S256): the verifier stays in a cookie here, the
@@ -324,7 +409,9 @@ enum AccountController {
     // MARK: - Helpers
 
     /// BD's own refusal (wrong password, expired code…), passed on.
-    private static func refusal(_ result: (status: Int, body: JSONValue)) -> CustomerAnswer {
+    static func refusal(
+        _ result: (status: Int, body: JSONValue), unavailable: String = unavailable
+    ) -> CustomerAnswer {
         let fallback = result.status == 429 ? "That's a lot of tries. Wait a few minutes, then try again." : unavailable
         let message = result.body.string("message").flatMap {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
@@ -402,14 +489,14 @@ enum AccountController {
         return response
     }
 
-    private static func json(_ status: HTTPResponseStatus, _ body: JSONValue) -> Response {
+    static func json(_ status: HTTPResponseStatus, _ body: JSONValue) -> Response {
         let response = Response(status: status)
         try? response.content.encode(body, as: .json)
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         return response
     }
 
-    private static func problem(_ status: HTTPResponseStatus, _ code: String, _ message: String) -> Response {
+    static func problem(_ status: HTTPResponseStatus, _ code: String, _ message: String) -> Response {
         json(status, .object(["error": .string(code), "message": .string(message)]))
     }
 }
@@ -419,8 +506,62 @@ struct AccountContext: Content {
     let signedIn: Bool
     /// The sign-in screen's HTML (`SignInController`), when signed out.
     let signIn: String
+    let firstName: String?
     let email: String
-    let jobs: [AccountJob]
+    /// Nil when there's nothing to say about a plan.
+    let planSection: CustomerAccount.PlanSection?
+    let loaded: Bool
+    let unlinked: Bool
+    let noJobs: Bool
+    let current: [CustomerAccount.Job]
+    let past: [CustomerAccount.Job]
+    let form: CustomerAccount.ReviewForm
+    let reviewSent: String?
+
+    /// Signed out.
+    init(configured: Bool, signIn: String) {
+        self.init(configured: configured, signedIn: false, signIn: signIn)
+    }
+
+    /// Signed in.
+    init(
+        configured: Bool,
+        me: JSONValue,
+        planSection: CustomerAccount.PlanSection?,
+        work: CustomerAccount.Work?,
+        reviewSent: Bool,
+        refused: CustomerAccount.Refused?
+    ) {
+        self.init(
+            configured: configured, signedIn: true, me: me, planSection: planSection,
+            work: work, reviewSent: reviewSent, refused: refused
+        )
+    }
+
+    private init(
+        configured: Bool,
+        signedIn: Bool,
+        signIn: String = "",
+        me: JSONValue = .null,
+        planSection: CustomerAccount.PlanSection? = nil,
+        work: CustomerAccount.Work? = nil,
+        reviewSent: Bool = false,
+        refused: CustomerAccount.Refused? = nil
+    ) {
+        self.configured = configured
+        self.signedIn = signedIn
+        self.signIn = signIn
+        firstName = me.string("user", "firstName")
+        email = me.string("user", "email") ?? "a customer"
+        self.planSection = planSection
+        loaded = work != nil
+        unlinked = work?.unlinked ?? false
+        current = work?.current ?? []
+        past = work?.past ?? []
+        noJobs = current.isEmpty && past.isEmpty
+        form = CustomerAccount.ReviewForm(refused: refused)
+        self.reviewSent = reviewSent ? CustomerAccount.reviewSent : nil
+    }
 }
 
 struct DeleteAccountContext: Content {
@@ -429,7 +570,7 @@ struct DeleteAccountContext: Content {
     let failed: Bool
 }
 
-struct AccountJob: Content {
-    let name: String
-    let status: String
+extension SignInProvider {
+    /// The providers this site offers (`BD_OAUTH_PROVIDERS`).
+    static var chosen: [SignInProvider] { parse(Environment.get("BD_OAUTH_PROVIDERS")) }
 }

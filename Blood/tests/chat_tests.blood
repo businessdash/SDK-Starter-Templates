@@ -1,0 +1,102 @@
+/// The chat, against a stand-in for Business Dash. The answers have the shapes
+/// the platform's routes send.
+namespace web
+
+const PRIVATE: str = "PRIVATE-NOTES-NEVER-SHOWN"
+const MINE: str = "bd_chat=visitor-token~sess-0001"
+
+fn chat_config_json(desk: bool, email: str) -> str { "{\"systemPrompt\":\"$PRIVATE\",\"knowledgeBase\":\"$PRIVATE\",\"model\":\"m\",\"frontDeskEnabled\":$desk,\"emailCaptureMode\":\"$email\"}" }
+
+fn thread_json(status: str, place: str, messages: str) -> str { "{\"session\":{\"sessionId\":\"sess-0001\",\"status\":\"$status\",\"placeInLine\":$place,\"stalled\":false},\"messages\":[$messages]}" }
+
+test "the chat: started by the first message, answered, and handed to a person" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let hello = "{\"id\":\"m1\",\"role\":\"visitor\",\"content\":\"$BAD\"}"
+        http.ClientStubCtrl.on_get("${AT}chatbot/config", 200, chat_config_json(true, "require"))
+        http.ClientStubCtrl.on_get("${AT}chatbot/availability", 200, "{\"frontDeskEnabled\":true,\"staffAvailable\":true,\"offline\":false,\"estimateLabel\":\"~1 min\",\"onlineHandlers\":[]}")
+        http.ClientStubCtrl.on_post("${AT}chatbot/persisted-session", 200, "{\"sessionId\":\"sess-0001\",\"status\":\"bot\"}")
+        http.ClientStubCtrl.on_post("${AT}chatbot/messages", 200, thread_json("bot", "null", hello))
+        http.ClientStubCtrl.on_post("${AT}chatbot/chat", 200, "{\"text\":\"Sure.\",\"uiActions\":[{\"kind\":\"show_form\",\"formSlug\":\"quote\"}]}")
+        http.ClientStubCtrl.on_post("${AT}chatbot/request-human", 200, "{\"available\":true,\"status\":\"awaiting_human\",\"placeInLine\":2}")
+        http.ClientStubCtrl.on_get("${AT}chatbot/messages", 200, thread_json("awaiting_human", "2", "$hello,{\"id\":\"m2\",\"role\":\"assistant_bot\",\"content\":\"Sure.\\n\\nhttps://shop.test/forms/quote\\nhttps://evil.test/forms/quote\"},{\"id\":\"m3\",\"role\":\"staff_note\",\"content\":\"SECRET\"},{\"id\":\"m4\",\"role\":\"system\",\"content\":\"Visitor asked to speak with a person.\"}"))
+        provide { Direct } {
+            assert seen(http.call_exchange(http.TestReq.get("/services"))).contains("hx-get=\"/chat/panel\"")
+            let panel = seen(http.call_exchange(http.TestReq.get("/chat/panel")))
+            assert has_all(panel, ["Chat with us", "href=\"/chat\"", "toggle from:closest details once"]) && !panel.contains(PRIVATE)
+
+            // Looking doesn't start a chat.
+            let empty = seen(http.call_exchange(http.TestReq.get("/chat")))
+            assert has_all(empty, ["Your email", "Your message", "Someone is here now", "Talk to a person"]) && !empty.contains(PRIVATE) && !empty.contains("/chat/panel") && id_trouble(empty) == ""
+            assert seen(http.call_exchange(form_post("/chat", "action=send&message=Hi"))).contains("Add your email")
+            assert seen(http.call_exchange(form_post("/chat", "action=send&message=+"))).contains("Write a message first")
+            assert seen(http.call_exchange(form_post("/chat", "action=send&message=${"a".repeat(4001)}"))).contains("under 4000 characters")
+            for r in http.ClientStubCtrl.requests() { assert r.method is .Get }
+
+            let first = http.call_exchange(form_post("/chat", "action=send&message=Hi&email=a%40b.co"))
+            assert first.status == 303 && went(first) == "/chat" && has_all(cookies(first), ["bd_chat=", "~sess-0001", "HttpOnly", "Path=/chat"])
+            let start = sent_to("persisted-session")
+            assert start.k("visitorToken").s().len() == 32 && start.k("visitorEmail").s() == "a@b.co"
+            assert sent_to("chatbot/chat").k("messages").at(0).k("role").s() == "user"
+            assert sent_to("chatbot/messages").k("role").s() == "assistant_bot" && sent_to("chatbot/messages").k("content").s() == "Sure.\n\nhttps://shop.test/forms/quote"
+
+            let part = http.call_exchange(form_post("/chat", "action=human&message=half+typed").header("Cookie", MINE).header("HX-Request", "true"))
+            let body = seen(part)
+            assert part.status == 200 && !body.contains("<html") && id_trouble(body) == ""
+            assert has_all(body, ["You're number 2 in line.", "&lt;script&gt;", "href=\"/forms/quote\"", "<p>https://evil.test/forms/quote</p>", "Visitor asked to speak", "every 4s", ">half typed</textarea>"])
+            assert !body.contains("SECRET") && !body.contains("<script>alert") && !body.contains("visitor-token") && !body.contains("Talk to a person")
+            assert seen(http.call_exchange(http.TestReq.get("/chat/messages").header("Cookie", MINE))).contains("number 2 in line")
+            assert http.call_exchange(http.TestReq.get("/chat/messages")).status == 204
+
+            // With a person in the chat, the assistant stays out of it.
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.clear_requests()
+            http.ClientStubCtrl.on_get("${AT}chatbot/config", 200, chat_config_json(true, "off"))
+            http.ClientStubCtrl.on_post("${AT}chatbot/messages", 200, thread_json("assigned", "null", hello))
+            assert http.call_exchange(form_post("/chat", "action=send&message=Hi").header("Cookie", MINE)).status == 303
+            assert sent_to("chatbot/chat") is .Null
+        }
+    }
+}
+
+test "a business with no chat has no panel" {
+    let off: Vec<(u16, str)> = [(403, "{\"error\":\"forbidden\"}"), (200, "{\"available\":false,\"reason\":\"payment_required\"}"), (200, "{\"enabled\":false}"), (500, "{}")]
+    for x in off {
+        provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+            http.ClientStubCtrl.on_get("${AT}chatbot/config", x.0, x.1)
+            provide { Direct } {
+                assert seen(http.call_exchange(http.TestReq.get("/chat/panel"))) == ""
+                let page = http.call_exchange(http.TestReq.get("/chat"))
+                assert page.status == 200 && seen(page).contains("isn't available just now") && !seen(page).contains("chat-message")
+            }
+        }
+    }
+}
+
+test "the chat when things go wrong: no front desk, no assistant, a lost chat, an ended one" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let config = chat_config_json(false, "off")
+        http.ClientStubCtrl.on_get("${AT}chatbot/config", 200, config)
+        http.ClientStubCtrl.on_post("${AT}chatbot/persisted-session", 200, "{\"sessionId\":\"sess-0002\"}")
+        http.ClientStubCtrl.on_get("${AT}chatbot/messages", 404, "{\"error\":\"chat_session_not_found\"}")
+        http.ClientStubCtrl.on_post("${AT}chatbot/messages", 404, "{\"error\":\"chat_session_not_found\"}")
+        http.ClientStubCtrl.on_post("${AT}chatbot/request-human", 402, "{\"available\":false,\"reason\":\"plan_required\"}")
+        provide { Direct } {
+            let lost = http.call_exchange(http.TestReq.get("/chat").header("Cookie", MINE))
+            assert seen(lost).contains("chat-hello") && cookies(lost).contains("Max-Age=0") && !seen(lost).contains("Talk to a person")
+            let again = http.call_exchange(form_post("/chat", "action=send&message=Kept+words").header("Cookie", MINE))
+            assert has_all(seen(again), ["That didn't send", "Kept words"]) && cookies(again).contains("~sess-0002")
+            assert seen(http.call_exchange(form_post("/chat", "action=human").header("Cookie", MINE))).contains("Nobody can join this chat")
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}chatbot/config", 200, config)
+            http.ClientStubCtrl.on_post("${AT}chatbot/messages", 200, thread_json("bot", "null", "{\"id\":\"m1\",\"role\":\"visitor\",\"content\":\"Hi\"}"))
+            http.ClientStubCtrl.on_post("${AT}chatbot/chat", 429, "{\"error\":\"rate_limited\"}")
+            http.ClientStubCtrl.on_get("${AT}chatbot/messages", 200, thread_json("closed", "null", ""))
+            assert seen(http.call_exchange(form_post("/chat", "action=send&message=Hi").header("Cookie", MINE))).contains("the assistant can't answer just now")
+            let shut = seen(http.call_exchange(http.TestReq.get("/chat").header("Cookie", MINE)))
+            assert shut.contains("Start a new chat") && !shut.contains("chat-message") && !shut.contains("every 4s")
+            let fresh = http.call_exchange(form_post("/chat", "action=new").header("Cookie", MINE))
+            assert fresh.status == 303 && cookies(fresh).contains("bd_chat=;")
+        }
+    }
+}

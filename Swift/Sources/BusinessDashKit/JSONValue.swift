@@ -64,7 +64,7 @@ public enum JSONValue: Codable, Sendable, Equatable {
 }
 
 extension JSONValue {
-    /// Walk a key path, e.g. `bundle["sections", "hero", "headline"]`.
+    /// Walk a key path, e.g. `bundle["sections", "hero", "data", "headline"]`.
     ///
     /// Returns `nil` for a missing key AND for an empty string, because those
     /// mean the same thing to a screen: show the local fallback. An author who
@@ -114,7 +114,7 @@ extension JSONValue {
         return nil
     }
 
-    /// `bundle.string("sections", "hero", "headline") ?? "A business, in a box."`
+    /// `bundle.string("sections", "hero", "data", "headline") ?? "A business, in a box."`
     public func string(_ path: String...) -> String? {
         self[path]?.stringValue
     }

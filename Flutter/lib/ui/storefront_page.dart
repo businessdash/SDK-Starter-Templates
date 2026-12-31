@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:businessdash_forms/businessdash_forms.dart' show BdLogo;
 import 'package:businessdash_sdk/businessdash_sdk.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
 import 'bd_scope.dart';
+import 'layout.dart';
+import 'plans_page.dart';
 import 'shop_parts.dart';
 import 'store_parts.dart';
 import 'wishlist_page.dart';
@@ -135,6 +138,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      useSafeArea: true,
       builder: (_) => StoreFilterSheet(start: _filters, listing: _shown),
     );
     if (next == null || !mounted) return;
@@ -148,14 +152,24 @@ class _StorefrontPageState extends State<StorefrontPage> {
     final saved = app.wishlist.items.length;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Shop'),
+        // The business's own logo, changed from the dashboard with no app update.
+        title: const BdLogo(BdLogoKind.company,
+            height: 32, placeholder: Text('Shop')),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const PlansPage())),
+            child: const Text('Plans'),
+          ),
           IconButton(
             tooltip: saved == 0 ? 'Wishlist' : 'Wishlist, $saved saved',
-            icon: Badge.count(
-                count: saved,
-                isLabelVisible: saved > 0,
-                child: const Icon(Icons.favorite_border)),
+            icon: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: Badge.count(
+                  count: saved,
+                  isLabelVisible: saved > 0,
+                  child: const Icon(Icons.favorite_border)),
+            ),
             onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const WishlistPage())),
           ),
@@ -196,7 +210,8 @@ class _StorefrontPageState extends State<StorefrontPage> {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: pageInsets(context, const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              maxWidth: double.infinity),
           sliver: SliverList.list(
             children: [
               ReviewStrip(totals: _totals),
@@ -246,7 +261,8 @@ class _StorefrontPageState extends State<StorefrontPage> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            padding: pageInsets(context, const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                maxWidth: double.infinity),
             sliver: SliverProductGrid(products: products),
           ),
       ],

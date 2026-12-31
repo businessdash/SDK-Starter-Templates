@@ -10,6 +10,7 @@ defmodule BdStarter.Bd do
 
   alias BdStarter.Bd.Cache
   alias BdStarter.Bd.Client
+  alias BdStarter.Bd.Paywall
 
   alias BdStarter.Bd.Resources.{
     Blog,
@@ -22,8 +23,7 @@ defmodule BdStarter.Bd do
     ParallelPages,
     Portal,
     Reviews,
-    Storefront,
-    Subscriptions
+    Storefront
   }
 
   @doc "The client, or nil when BD isn't configured."
@@ -35,11 +35,37 @@ defmodule BdStarter.Bd do
   @doc "Host root, for dashboard deep links."
   def host, do: Application.get_env(:bd_starter, :bd_host, "https://businessdash.us")
 
+  @doc """
+  Whether to show the signed-in customer something kept for paying ones:
+
+      access = Bd.paywall(conn, "pro")
+      if access.allowed, do: ..., else: redirect(conn, to: access.href)
+
+  `name` is a plan's key or id, or an unlock's name; nil means any plan. Pass
+  the `conn`, or the customer's session token where there isn't one. For a whole
+  page use `plug BdStarterWeb.Plugs.Paywall, "pro"`, for part of one
+  `<.paywall access={@access}>`. Options: see `BdStarter.Bd.Paywall.check/3`.
+  """
+  def paywall(conn_or_session, name \\ nil, opts \\ [])
+
+  def paywall(%Plug.Conn{} = conn, name, opts) do
+    conn = Plug.Conn.fetch_cookies(conn)
+    token = conn.cookies[Application.get_env(:bd_starter, :bd_session_cookie, "bd_session")]
+    # Back to this page after signing in; a form's address can't be opened.
+    back = if conn.method in ["GET", "HEAD"], do: Phoenix.Controller.current_path(conn)
+    Paywall.check(token, name, Keyword.put_new(opts, :return_to, back))
+  end
+
+  def paywall(session, name, opts), do: Paywall.check(session, name, opts)
+
   # ── Cached reads ──────────────────────────────────────────────────────────
 
   def page_bundle(page_key \\ "home") do
     cached("marketing:#{page_key}", ["bd:marketing"], &Marketing.page_bundle(&1, page_key), %{})
   end
+
+  @doc "The business's name and logos, for `<.bd_logo>`. `%{}` when BD doesn't answer."
+  def branding, do: cached("branding", ["bd:marketing"], &Marketing.branding/1, %{})
 
   def featured_products(limit \\ 6) do
     cached(
@@ -198,12 +224,6 @@ defmodule BdStarter.Bd do
     end
   end
 
-  @doc "Plans for sale, each with every way to pay (`prices`)."
-  def subscription_plans do
-    cached("subscriptions:plans", ["bd:subscriptions"], &Subscriptions.plans/1, %{})
-    |> Map.get("items", [])
-  end
-
   def service_area_variants do
     cached(
       "parallel:variants",
@@ -275,6 +295,19 @@ defmodule BdStarter.Bd do
 
   def portal_work(session_token, org_id),
     do: uncached(&Portal.work(&1, session_token, org_id), nil)
+
+  @doc "The customer's plan and the business's offerings, or nil."
+  def portal_subscription(session_token, org_id),
+    do: uncached(&Portal.subscription(&1, session_token, org_id), nil)
+
+  @doc "Ends the plan at the end of the paid period, or takes that back. Nil when it failed."
+  def portal_change_plan(session_token, org_id, "cancel"),
+    do: uncached(&Portal.cancel_subscription(&1, session_token, org_id), nil)
+
+  def portal_change_plan(session_token, org_id, "resume"),
+    do: uncached(&Portal.resume_subscription(&1, session_token, org_id), nil)
+
+  def portal_change_plan(_session_token, _org_id, _intent), do: nil
 
   def portal_review(session_token, org_id, input),
     do: uncached(&Portal.submit_review(&1, session_token, org_id, input), nil)

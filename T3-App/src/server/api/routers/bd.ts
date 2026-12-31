@@ -220,19 +220,29 @@ export const bdRouter = createTRPCRouter({
 
 		return {
 			hero: {
-				title: (heroSection?.title as string) ?? HERO_DEFAULTS.title,
-				tagline: (heroSection?.tagline as string) ?? HERO_DEFAULTS.tagline,
-				ctaLabel: (heroSection?.ctaLabel as string) ?? HERO_DEFAULTS.ctaLabel,
-				ctaHref: (heroSection?.ctaHref as string) ?? HERO_DEFAULTS.ctaHref,
+				title: (heroSection?.headline as string) ?? HERO_DEFAULTS.title,
+				tagline: (heroSection?.subheadline as string) ?? HERO_DEFAULTS.tagline,
+				ctaLabel: (heroSection?.ctaText as string) ?? HERO_DEFAULTS.ctaLabel,
+				ctaHref: (heroSection?.ctaLink as string) ?? HERO_DEFAULTS.ctaHref,
 			} satisfies HeroData,
 			about:
 				typeof aboutSection?.body === "string"
 					? aboutSection.body
 					: ABOUT_FALLBACK,
+			aboutHeading: aboutSection?.heading as string | undefined,
+			servicesHeading: servicesSection?.heading as string | undefined,
 			services:
 				Array.isArray(servicesSection?.items) &&
-				(servicesSection.items as Service[]).length > 0
-					? (servicesSection.items as Service[])
+				servicesSection.items.length > 0
+					? (
+							servicesSection.items as { type: string; description: string }[]
+						).map(
+							(item, index): Service => ({
+								id: `service-${index}`,
+								title: item.type,
+								description: item.description,
+							}),
+						)
 					: SERVICES_FALLBACK,
 			gallery,
 			// [bd:booking]
@@ -314,6 +324,20 @@ export const bdRouter = createTRPCRouter({
 		}),
 	// [/bd:booking]
 
+	/** A form by slug: the ones in blog posts load theirs with it. */
+	formSchema: publicProcedure
+		.input(z.object({ slug: z.string().min(1) }))
+		.query(async ({ input }) => {
+			const bd = getBd();
+			if (!bd) {
+				throw new TRPCError({
+					code: "INTERNAL_SERVER_ERROR",
+					message: "BD not configured.",
+				});
+			}
+			return await bd.forms.schema(input.slug);
+		}),
+
 	submitForm: publicProcedure
 		.input(
 			z.object({
@@ -321,6 +345,7 @@ export const bdRouter = createTRPCRouter({
 				data: z.record(z.string(), z.unknown()),
 				submitterEmail: z.string().email().optional(),
 				submitterName: z.string().optional(),
+				source: z.string().max(200).optional(),
 			}),
 		)
 		.mutation(async ({ input }) => {
@@ -333,6 +358,7 @@ export const bdRouter = createTRPCRouter({
 			}
 			try {
 				return await bd.forms.submit(input.slug, input.data, {
+					source: input.source,
 					submitterEmail: input.submitterEmail,
 					submitterName: input.submitterName,
 					// The signed-in customer, if any: rows this form adds to a table

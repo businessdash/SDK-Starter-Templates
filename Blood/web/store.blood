@@ -1,0 +1,577 @@
+/// The store: the list with its filters, one product, the wishlist, the
+/// comparison and the order page.
+///
+/// The filters live in the URL (?q, ?category, ?priceMin, ?priceMax, ?rating,
+/// ?sort) and are links, so a filtered list can be shared and the back button
+/// steps through them. Every page works before any script runs; the elements
+/// in Public/shop/shop-elements.js bring the parts to life by their
+/// `data-bd-*` attributes.
+namespace web
+
+priv const REVIEWS_STEP: i64 = 10
+priv const FILTERS: [str; 6] = ["category", "priceMax", "priceMin", "q", "rating", "sort"]
+
+priv fn store_page(req: http.Request, title: str, content: html.Html) -> Page needs { bd.Site, http.Client } {
+    let p = shop_page(req, title, content)
+    p.main_class = "bd-page"
+    p
+}
+
+priv fn store_unconnected() -> html.Html {
+    html"""
+        <div class="bd-empty">
+          The store isn't connected yet. Set <code>BD_SITE_ID</code> and <code>BD_API_KEY</code> in <code>.env</code>.
+        </div>
+        """
+}
+
+priv fn store_down() -> html.Html {
+    html"<div class=\"bd-empty\">The store is temporarily unavailable. Please check back soon.</div>"
+}
+
+priv fn lead(eyebrow: str, title: str, sub: str) -> html.Html {
+    html"""
+        <div class="bd-section__lead">
+          <span class="bd-section__eyebrow">${eyebrow}</span>
+          <h1 class="bd-section__title">${title}</h1>
+          <p class="bd-section__sub">${sub}</p>
+        </div>
+        """
+}
+
+/// Five stars, read out as one image.
+pub fn stars(rating: f64) -> html.Html {
+    html"""
+        <span aria-label="${std.text.fmt_f64_fixed(rating, 1)} out of 5" class="stars" role="img">${html.each([1.0f64, 2.0f64, 3.0f64, 4.0f64, 5.0f64], { v =>
+            let cls = if rating >= v { "stars__star stars__star--on" } else if rating >= v - 0.5 { "stars__star stars__star--half" } else { "stars__star" }
+            html"<span class=\"${cls}\">★</span>"
+        })}</span>
+        """
+}
+
+// ── the list ─────────────────────────────────────────────────────────────
+
+priv fn cents_of(raw: str) -> Option<i64> {
+    let .Some(d) = txt.decimal(raw) else { return .None }
+    if d < 0.0 || !d.is_finite() || d > 1.0e12 { .None } else { .Some(txt.round(d * 100.0)) }
+}
+
+priv fn value_of(query: [bd.Pair], name: str) -> str {
+    for p in query { if p.name == name { return p.value.clone() } }
+    ""
+}
+
+/// This list with one filter changed; an empty value removes it.
+priv fn store_with(query: [bd.Pair], name: str, value: str) -> str {
+    let next: Vec<bd.Pair> = []
+    for f in FILTERS { next.push(bd.pair(f, if f == name { value } else { value_of(query, f) })) }
+    link_to("/store", next)
+}
+
+/// The filters a form leaves alone, carried along as hidden fields.
+priv fn keep(query: [bd.Pair], replaced: [str]) -> html.Html {
+    html.each(query, { p => if one_of(replaced, p.name) { none() } else {
+        html"<input type=\"hidden\" name=\"${p.name}\" value=\"${p.value}\">"
+    } })
+}
+
+pub fn store(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if !bd.configured() { return send(200, store_page(req, "Store", store_list(store_unconnected()))) }
+    let q: Vec<bd.Pair> = []
+    for name in FILTERS {
+        let v = txt.trim(query(req, name) ?? "")
+        if v.len() > 0 { q.push(bd.pair(name, v)) }
+    }
+    let rating: i64 = txt.whole(value_of(q, "rating")) ?? 0
+    if rating < 1 || rating > 5 { rating = 0 }
+    let sort = value_of(q, "sort")
+    if !one_of(SORTS_VALUES, sort) { sort = "featured" }
+    let category = value_of(q, "category")
+
+    let ask: Vec<bd.Pair> = []
+    if value_of(q, "q").len() > 0 { ask.push(bd.pair("search", value_of(q, "q"))) }
+    if category.len() > 0 { ask.push(bd.pair("categoryId", category)) }
+    if cents_of(value_of(q, "priceMin")) is .Some(c) { ask.push(bd.pair("minPriceCents", "$c")) }
+    if cents_of(value_of(q, "priceMax")) is .Some(c) { ask.push(bd.pair("maxPriceCents", "$c")) }
+    if rating > 0 { ask.push(bd.pair("minRating", "$rating")) }
+    if sort != "featured" { ask.push(bd.pair("sort", sort)) }
+
+    let found = bd.read("storefront:grid:${link_to("", ask)}", ["bd:storefront"], { c => bd.heard(try bd.product_grid(c, ask)) })
+    let .Some(list) = found else { return send(200, store_page(req, "Store", store_list(store_down()))) }
+    let categories = bd.read("storefront:categories", ["bd:storefront"], { c => bd.heard(try bd.store_categories(c)) }) ?? .Null
+    // Cards come as `products` with the filters' counts, or plain `items`.
+    let cards = list.k("products").or(list.k("items")).items()
+    let filtered = q.any({ p => p.name != "sort" })
+    let range = list.k("priceRange")
+    let lowest = if range.k("minDollars").num() is .Some(n) { "$$${txt.round(n.floor())}" } else { "Min" }
+    let highest = if range.k("maxDollars").num() is .Some(n) { "$$${txt.round(n.ceil())}" } else { "Max" }
+
+    send(200, store_page(req, "Store", store_list(html"""
+        <div class="store-layout">
+          <aside aria-label="Product filters" class="store-sidebar">
+            <search>
+              <form action="/store" method="get">
+                <label class="bd-label" for="store-search">Search</label>
+                <input autocomplete="off" class="bd-input" id="store-search" name="q" placeholder="Search products…" type="search" value="${value_of(q, "q")}">
+                ${keep(q, ["q"])}
+              </form>
+            </search>
+            ${category_filter(q, category, categories.k("items").items(), list.k("categoryCounts"))}
+            <form action="/store" class="store-facet" method="get">
+              <p class="store-facet__title">Price</p>
+              <div class="store-price">
+                <input aria-label="Lowest price" class="bd-input" inputmode="decimal" name="priceMin" placeholder="${lowest}" value="${value_of(q, "priceMin")}">
+                <span aria-hidden="true" class="store-price__sep">–</span>
+                <input aria-label="Highest price" class="bd-input" inputmode="decimal" name="priceMax" placeholder="${highest}" value="${value_of(q, "priceMax")}">
+              </div>
+              ${keep(q, ["priceMin", "priceMax"])}
+              <button class="bd-btn bd-btn--ghost store-price__apply" type="submit">Apply</button>
+            </form>
+            <div class="store-facet">
+              <p class="store-facet__title">Rating</p>
+              <ul class="store-facet__list">${html.each([4i64, 3i64, 2i64], { n => html"""
+                <li>
+                  <a class="${if n == rating { "store-facet__item store-facet__rating store-facet__item--active" } else { "store-facet__item store-facet__rating" }}" href="${store_with(q, "rating", if n == rating { "" } else { "$n" })}">
+                    ${stars(n.to_f64())}<span class="store-facet__count">&amp; up</span>
+                  </a>
+                </li>
+                """ })}</ul>
+            </div>
+            ${if filtered { html"<a class=\"store-clear\" href=\"/store\">Clear all filters</a>" } else { none() }}
+          </aside>
+
+          <div class="store-results">
+            <div class="store-results__bar">
+              <p class="bd-loading">${cards.len()} ${if cards.len() == 1 { "product" } else { "products" }}</p>
+              <form action="/store" class="store-sort" method="get">
+                <label for="store-sort">Sort</label>
+                ${sort_menu(sort)}
+                ${keep(q, ["sort"])}
+                ${made(SORT_BUTTON)}
+              </form>
+            </div>
+            ${if cards.len() == 0 { html"""
+            <div class="bd-empty">${if filtered { "No products match these filters. Try clearing a filter or broadening your search." } else { "No live products yet. Add and publish products in the BD dashboard and they'll appear here." }}</div>
+            """ } else { html"""
+            <div class="bd-grid-3">${html.each(cards, { p => product_card(p) })}</div>
+            """ }}
+            <bd-compare-bar data-store-href="/store"></bd-compare-bar>
+          </div>
+        </div>
+        """)))
+}
+
+/// A template can't hold tags inside <noscript>, so this part is ready made.
+priv const SORT_BUTTON: str = "<noscript><button class=\"bd-btn bd-btn--ghost\" type=\"submit\">Sort</button></noscript>"
+
+priv const SORTS_VALUES: [str; 5] = ["featured", "newest", "price-asc", "price-desc", "rating-desc"]
+
+priv fn sort_menu(sort: str) -> html.Html {
+    with_options(html"<select class=\"bd-select\" id=\"store-sort\" name=\"sort\" onchange=\"this.form.requestSubmit()\"></select>", html.Html.concat([
+        sort_option("featured", "Featured", sort)
+        sort_option("newest", "Newest", sort)
+        sort_option("price-asc", "Price: low to high", sort)
+        sort_option("price-desc", "Price: high to low", sort)
+        sort_option("rating-desc", "Top rated", sort)
+    ]))
+}
+
+priv fn sort_option(value: str, label: str, chosen: str) -> html.Html {
+    html"<option value=\"${value}\" ${html.flag("selected", value == chosen)}>${label}</option>"
+}
+
+priv fn store_list(body: html.Html) -> html.Html {
+    html"""
+        ${lead("Shop", "Products", "Filter, sort, and open a product to choose its options and add it to your cart.")}
+        ${body}
+        """
+}
+
+priv fn category_filter(q: [bd.Pair], chosen: str, categories: [js.Ref], counts: js.Ref) -> html.Html {
+    if categories.len() == 0 { return none() }
+    let rows: Vec<html.Html> = []
+    for c in categories {
+        let id = c.k("id").s()
+        let on = id == chosen && id.len() > 0
+        let count: i64 = 0
+        for n in counts.items() { if n.k("categoryId").s() == id { count = n.k("count").count() } }
+        rows.push(html"""
+            <li>
+              <a class="${if on { "store-facet__item store-facet__item--row store-facet__item--active" } else { "store-facet__item store-facet__item--row" }}" href="${store_with(q, "category", if on { "" } else { id })}">
+                <span>${c.k("name")}</span>
+                <span class="store-facet__count">${count}</span>
+              </a>
+            </li>
+            """)
+    }
+    html"""
+        <div class="store-facet">
+          <p class="store-facet__title">Category</p>
+          <ul class="store-facet__list">
+            <li><a class="${if chosen.len() == 0 { "store-facet__item store-facet__item--active" } else { "store-facet__item" }}" href="${store_with(q, "category", "")}">All products</a></li>
+            ${rows}
+          </ul>
+        </div>
+        """
+}
+
+/// Photo with its badges, name, stars, price, Low stock, and Save and Compare.
+priv fn product_card(p: js.Ref) -> html.Html {
+    let image = p.k("coverImage").s()
+    let name = txt.or(p.k("name").s(), "Untitled")
+    let count = p.k("reviewCount").count()
+    let price = p.k("cheapestPriceCents").int()
+    let shown = if price.is_none() { "View details" } else { "${if p.k("hasMultipleVariants").yes() { "From " } else { "" }}${money.cents(price, "USD")}" }
+    let was = if p.k("isOnSale").yes() { money.cents(p.k("comparePriceCents").int(), "USD") } else { "" }
+    let saved = js.obj().with_s("id", p.k("id").s()).with_s("name", p.k("name").s())
+        .with("image", p.k("coverImage").own()).with("priceCents", p.k("cheapestPriceCents").own())
+    html"""
+        <div class="bd-card product-card">
+          <a class="product-card__link" href="/store/${bd.esc(p.k("id").s())}">
+            <div class="product-card__media">
+              ${if image.len() > 0 { html"<img alt=\"${name}\" class=\"product-card__img\" loading=\"lazy\" referrerpolicy=\"no-referrer\" src=\"${image}\">" } else { html"<div class=\"product-card__noimg\">No image</div>" }}
+              <div class="product-card__badges">
+                ${if p.k("isBestSeller").yes() { html"<span class=\"bd-badge\">Best seller</span>" } else { none() }}
+                ${if p.k("isNew").yes() { html"<span class=\"bd-badge\">New</span>" } else { none() }}
+                ${if p.k("isOnSale").yes() { html"<span class=\"bd-badge product-card__badge--sale\">Sale</span>" } else { none() }}
+              </div>
+            </div>
+            <div class="product-card__body">
+              <h3>${name}</h3>
+              ${if count > 0 { html"<div class=\"product-card__rating\">${stars(p.k("avgRating").num() ?? 0.0)}<span class=\"product-card__count\">(${count})</span></div>" } else { none() }}
+              <div class="product-card__price">
+                <span class="product-card__amount">${shown}</span>
+                ${if was.len() > 0 { html"<span class=\"product-card__compare\">${was}</span>" } else { none() }}
+              </div>
+              ${if p.k("isLowStock").yes() { html"<span class=\"product-card__lowstock\">Low stock</span>" } else { none() }}
+            </div>
+          </a>
+          <div class="product-card__save">
+            <bd-save-buttons compact data-product="${saved.json()}"></bd-save-buttons>
+          </div>
+        </div>
+        """
+}
+
+// ── one product ──────────────────────────────────────────────────────────
+
+pub fn product(req: http.Request, id: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let connected = try bd.client()
+    let .Ok(c) = connected else { return send(200, store_page(req, "Product · Store", store_unconnected())) }
+    let p = js.obj()
+    match (try bd.product(c, id)) {
+        .Ok(v) => { p = v }
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e.log_line())
+            if e.is_unavailable() { return send(200, store_page(req, "Product · Store", store_down())) }
+            // A 404, so the page isn't indexed; the store bar still shows.
+            return send(404, store_page(req, "Product · Store", html"""
+                <div class="bd-empty">That product isn't available. <a href="/store">Browse the store</a></div>
+                """))
+        }
+    }
+    let asked = txt.whole(query(req, "reviews") ?? "") ?? REVIEWS_STEP
+    let limit = std.num.clamp<i64>(asked, REVIEWS_STEP, 100)
+    // The page still opens when one of these doesn't answer.
+    let written = (try bd.product_reviews(c, id, limit)).ok() ?? .Null
+    let addons = (try bd.product_addons(c, id)).ok() ?? .Null
+    let related = (try bd.related_products(c, id, 6)).ok() ?? .Null
+    let more = if written.k("totalCount").count() > written.k("items").len().to_i64() && limit < 100 {
+        "/store/${bd.esc(id)}?reviews=${limit + REVIEWS_STEP}#reviews"
+    } else { "" }
+    let content = product_detail(p.r(), written.r(), addons.k("items").items(), related.k("items").items(), more)
+    send(200, store_page(req, "${txt.or(p.k("name").s(), "Product")} · Store", content))
+}
+
+/// The page as it opens: the first variant that can be bought, nothing else
+/// chosen. `<bd-gallery>` and `<bd-product-form>` keep it current from there.
+priv fn product_detail(p: js.Ref, written: js.Ref, addons: [js.Ref], related: [js.Ref], more: str) -> html.Html {
+    let owned = shop.product_view(p)
+    let v = owned.r()
+    let name = v.k("name").s()
+    let variant = shop.default_variant(v).k("id").s()
+    let nothing = js.obj()
+    let price = shop.price_for(v, variant, nothing.r())
+    let amount = price.k("amount").num()
+    let stock = price.k("stock").num()
+    let total = written.k("totalCount").count()
+    let average = written.k("avgRating").num() ?? 0.0
+    let summary = shop.product_summary(v, variant, nothing.r()).json()
+    let category = v.k("categoryName").s()
+    let low = if stock is .Some(n) { n > 0.0 && n <= 5.0 } else { false }
+    let sold_out = if stock is .Some(n) { n <= 1.0 } else { false }
+    let ready = price.k("ready").yes()
+    let label = if amount.is_none() { "Sold out" } else if !ready { "Choose options" } else { "Add to cart" }
+    html"""
+        <nav aria-label="Breadcrumb" class="crumbs">
+          <a href="/store">Store</a>
+          ${if v.k("categoryId").nil() { none() } else { html"""
+          <span aria-hidden="true">/</span>
+          <a href="/store?category=${bd.esc(v.k("categoryId").s())}">${txt.or(category, "Category")}</a>
+          """ }}
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">${name}</span>
+        </nav>
+        <div class="product-detail">
+          ${gallery(v, variant)}
+          <div class="product-detail__info bd-card">
+            <div>
+              ${if category.len() > 0 { html"<p class=\"product-detail__eyebrow\">${category}</p>" } else { none() }}
+              <h1>${name}</h1>
+              ${if total > 0 { html"<a class=\"product-detail__rating\" href=\"#reviews\">${stars(average)}<span>${std.text.fmt_f64_fixed(average, 1)} · ${total} reviews</span></a>" } else { none() }}
+            </div>
+            <bd-product-form data-add-url="/api/bd/cart/add" data-cart-href="/cart">
+              ${data(js.obj().with("product", p.own()))}
+              <p class="product-detail__price" data-bd-price>
+                <span class="product-detail__from" data-bd-from ${html.flag("hidden", !(amount.is_some() && price.k("from").yes()))}>From</span> <span data-bd-amount>${if amount.is_some() { money.amount(amount, "USD") } else { "Sold out" }}</span><span class="product-detail__each" data-bd-each hidden></span>
+              </p>
+              ${if v.k("description").s().len() > 0 { html"<p class=\"product-detail__desc\">${v.k("description")}</p>" } else { none() }}
+              ${variant_picker(v, variant)}
+              ${option_pickers(v, variant)}
+              <p class="product-detail__stock" data-bd-stock ${html.flag("hidden", !low)}>${if low { "Only ${js.num_str(stock ?? 0.0)} left" } else { "" }}</p>
+              <div class="buy">
+                <div aria-label="Quantity" class="qty" role="group">
+                  <button aria-label="One fewer" data-bd-qty="-1" disabled type="button">−</button>
+                  <span aria-live="polite" data-bd-qty-value>1</span>
+                  <button aria-label="One more" data-bd-qty="1" ${html.flag("disabled", sold_out)} type="button">+</button>
+                </div>
+                <button class="bd-btn buy__add" data-bd-add ${html.flag("disabled", !ready)} type="button">${label}</button>
+              </div>
+              <div class="product-detail__msg" data-bd-notice hidden role="status"><span data-bd-notice-text></span><a class="bd-btn bd-btn--ghost" data-bd-notice-link href="/cart">View cart</a></div>
+              <div class="product-detail__tools">
+                <bd-save-buttons data-product="${summary}"></bd-save-buttons>
+                <bd-share data-title="${name}">
+                  <button class="share" data-bd-share type="button"><span aria-hidden="true">↗</span> Share</button>
+                  <span class="share__note" data-bd-share-note hidden role="status"></span>
+                </bd-share>
+              </div>
+              <ul class="policies">
+                <li>Secure checkout with Stripe</li>
+                <li>Questions? <a href="/#contact">Ask us</a> before you buy</li>
+              </ul>
+            </bd-product-form>
+          </div>
+        </div>
+        ${product_specs(v)}
+        ${product_addons(addons)}
+        ${product_reviews(written, average, total, more)}
+        ${product_rail(related)}
+        <bd-recently-viewed data-product="${summary}" data-store-href="/store"></bd-recently-viewed>
+        <bd-compare-bar data-store-href="/store"></bd-compare-bar>
+        """
+}
+
+/// A set of photos for the product, then one per variant with its own.
+priv fn gallery(v: js.Ref, variant: str) -> html.Html {
+    let owned = shop.photo_sets(v)
+    let sets = owned.r().items()
+    let shown = if sets.any({ s => s.k("variantId").s() == variant }) { variant.clone() } else { "" }
+    let name = v.k("name").s()
+    html"""
+        <bd-gallery data-product-id="${v.k("id")}">${html.each(sets, { set => photo_set(set, name, set.k("variantId").s() != shown) })}</bd-gallery>
+        """
+}
+
+priv fn photo_set(set: js.Ref, name: str, hidden: bool) -> html.Html {
+    let photos = set.k("photos").strs()
+    let many = photos.len() > 1
+    let thumbs: Vec<html.Html> = []
+    for i in 0..photos.len() {
+        let cls = if i == 0 { "gallery__thumb gallery__thumb--on" } else { "gallery__thumb" }
+        thumbs.push(html"""
+            <button aria-current="${i == 0}" aria-label="Photo ${i + 1} of ${photos.len()}" class="${cls}" data-bd-photo="${i}" type="button"><img alt="" loading="lazy" referrerpolicy="no-referrer" src="${photos[i]}"></button>
+            """)
+    }
+    let main = if photos.len() == 0 { html"<div class=\"gallery__placeholder\">No photo yet</div>" } else { html"""
+        <img alt="${name}" data-bd-main ${html.attr_if("loading", "lazy", hidden)} referrerpolicy="no-referrer" src="${photos[0]}">
+        """ }
+    html"""
+        <div class="gallery" data-bd-photos-for="${set.k("variantId")}" ${html.flag("hidden", hidden)}>
+          <div class="gallery__main">
+            ${main}
+            ${if many { html"""
+            <button aria-label="Previous photo" class="gallery__step gallery__step--prev" data-bd-step="-1" type="button">‹</button>
+            <button aria-label="Next photo" class="gallery__step gallery__step--next" data-bd-step="1" type="button">›</button>
+            """ } else { none() }}
+          </div>
+          ${if many { html"<div class=\"gallery__thumbs\">${thumbs}</div>" } else { none() }}
+        </div>
+        """
+}
+
+/// A button per variant. A variant's price shows on its button while it has no
+/// options of its own.
+priv fn variant_picker(v: js.Ref, chosen: str) -> html.Html {
+    let list = v.k("variants").items()
+    if list.len() < 2 { return none() }
+    let plain = shop.option_groups_for(v, chosen).r().len() == 0
+    html"""
+        <fieldset class="choice">
+          <legend class="bd-label">Option</legend>
+          <div class="choice__values">${html.each(list, { x =>
+            let on = x.k("id").s() == chosen
+            let price = x.k("price").num()
+            html"<button aria-pressed=\"${on}\" class=\"${if on { "choice__value choice__value--on" } else { "choice__value" }}\" data-bd-variant=\"${x.k("id")}\" ${html.flag("disabled", !x.k("available").yes())} type=\"button\">${x.k("name")}${if price.is_some() { html"<small data-bd-variant-price ${html.flag("hidden", !plain)}> ${money.amount(price, "USD")}</small>" } else { none() }}</button>"
+          })}</div>
+        </fieldset>
+        """
+}
+
+/// One group (Size, Color) each. Groups of another variant start hidden.
+priv fn option_pickers(v: js.Ref, variant: str) -> html.Html {
+    let groups = shop.all_option_groups(v)
+    html.each(groups.r().items(), { g =>
+        let own = !g.k("variantId").nil()
+        let hidden = own && g.k("variantId").s() != variant
+        html"""
+            <fieldset class="choice" ${html.attr_if("data-bd-for-variant", g.k("variantId").s(), own)} data-bd-group="${g.k("id")}" ${html.flag("hidden", hidden)}>
+              <legend class="bd-label">${g.k("title")}<span class="choice__picked" data-bd-picked hidden></span></legend>
+              <div class="choice__values">${html.each(g.k("values").items(), { o =>
+                let gone = !o.k("available").yes()
+                html"<button aria-pressed=\"false\" class=\"choice__value\" data-bd-value=\"${o.k("id")}\" ${html.flag("disabled", gone)} ${html.attr_if("title", "Sold out", gone)} type=\"button\">${o.k("value")}</button>"
+              })}</div>
+            </fieldset>
+            """
+    })
+}
+
+priv fn product_specs(v: js.Ref) -> html.Html {
+    let features = v.k("features").strs()
+    let specs = v.k("specs").items()
+    if features.len() == 0 && specs.len() == 0 { return none() }
+    html"""
+        <section class="product-section" id="specs">
+          <h2 class="product-section__title">Details</h2>
+          ${if features.len() > 0 { html"<ul class=\"features\">${html.each(features, { f => html"<li>${f}</li>" })}</ul>" } else { none() }}
+          ${html.each(specs, { g => html"""
+          <table class="specs">
+            <caption>${g.k("name")}</caption>
+            <tbody>${html.each(g.k("rows").items(), { row => html"<tr><th scope=\"row\">${row.k("label")}</th><td>${row.k("value")}</td></tr>" })}</tbody>
+          </table>
+          """ })}
+        </section>
+        """
+}
+
+priv fn product_addons(addons: [js.Ref]) -> html.Html {
+    if addons.len() == 0 { return none() }
+    html"""
+        <section class="product-section">
+          <h2 class="product-section__title">Complete your purchase</h2>
+          <div class="addon-grid">${html.each(addons, { a =>
+            let image = a.k("imageUrl").s()
+            let group = a.k("groupLabel").s()
+            let cents = a.k("priceCents").int()
+            let variant = shop.addon_variant(a)
+            html"""
+                <div class="addon-card bd-card">
+                  <div class="addon-card__media">
+                    ${if image.len() > 0 { html"<img alt=\"${a.k("addonName")}\" loading=\"lazy\" referrerpolicy=\"no-referrer\" src=\"${image}\">" } else { html"<div class=\"addon-card__noimg\">–</div>" }}
+                  </div>
+                  <div class="addon-card__body">
+                    ${if group.len() > 0 { html"<span class=\"addon-card__group\">${group}</span>" } else { none() }}
+                    <p class="addon-card__name">${a.k("addonName")}</p>
+                    ${if cents.is_some() { html"<span class=\"addon-card__price\">${money.cents(cents, "USD")}</span>" } else { none() }}
+                  </div>
+                  <bd-addon data-add-url="/api/bd/cart/add" data-product-id="${a.k("addonProductId")}" ${html.attr_if("data-variant-id", variant ?? "", variant.is_some())}>
+                    <button class="bd-btn bd-btn--ghost addon-card__add" data-bd-add type="button">Add</button>
+                  </bd-addon>
+                </div>
+                """
+          })}</div>
+        </section>
+        """
+}
+
+priv fn product_reviews(written: js.Ref, average: f64, total: i64, more: str) -> html.Html {
+    let list = written.k("items").items()
+    html"""
+        <section class="product-section" id="reviews">
+          <h2 class="product-section__title">Reviews</h2>
+          ${if list.len() == 0 { html"<p class=\"reviews__none\">No reviews yet.</p>" } else { html"""
+          <p class="reviews__summary">${stars(average)}<strong>${std.text.fmt_f64_fixed(average, 1)} out of 5</strong><span>from ${total} reviews</span></p>
+          <div class="review-list">${html.each(list, { r =>
+            let title = r.k("title").s()
+            let body = r.k("content").text() ?? r.k("body").s()
+            html"""
+                <article class="review">
+                  <div class="review__head">${stars(r.k("rating").num() ?? 0.0)}<span class="review__name">${r.k("reviewerName").text() ?? "Verified buyer"}</span><span class="review__date">${txt.short_date(r.k("createdAt").s())}</span></div>
+                  ${if title.len() > 0 { html"<p class=\"review__title\">${title}</p>" } else { none() }}
+                  ${if body.len() > 0 { html"<p class=\"review__body\">${body}</p>" } else { none() }}
+                </article>
+                """
+          })}</div>
+          ${if more.len() > 0 { html"<a class=\"bd-btn bd-btn--ghost reviews__more\" href=\"${more}\">Show more reviews</a>" } else { none() }}
+          """ }}
+        </section>
+        """
+}
+
+priv fn product_rail(related: [js.Ref]) -> html.Html {
+    if related.len() == 0 { return none() }
+    html"""
+        <section class="product-rail">
+          <h2 class="product-rail__title">You may also like</h2>
+          <ul class="product-rail__row">${html.each(related, { p =>
+            let image = p.k("coverImageUrl").s()
+            let price = p.k("minPriceDollars").num()
+            html"""
+                <li>
+                  <a class="bd-card product-rail__card" href="/store/${bd.esc(p.k("id").s())}">${if image.len() > 0 { html"<img alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" src=\"${image}\">" } else { html"<span aria-hidden=\"true\" class=\"product-rail__noimg\"></span>" }}<span class="product-rail__name">${p.k("name")}</span>${if price.is_some() { html"<span class=\"product-rail__price\">${money.amount(price, "USD")}</span>" } else { none() }}</a>
+                </li>
+                """
+          })}</ul>
+        </section>
+        """
+}
+
+// ── saved lists and the order ────────────────────────────────────────────
+
+/// Products saved on this device; `<bd-wishlist>` draws them there.
+pub fn wishlist(req: http.Request) -> http.Response needs { bd.Site, http.Client } {
+    send(200, store_page(req, "Wishlist · Store", html"""
+        ${lead("Shop", "Wishlist", "Products you saved on this device.")}
+        <bd-wishlist><p class="bd-loading">Loading your wishlist…</p></bd-wishlist>
+        """))
+}
+
+/// Up to four products side by side, from ?ids=a,b, so a comparison can be
+/// shared. Opened without ids, `<bd-compare>` moves this browser's picks into
+/// the URL.
+pub fn compare(req: http.Request) -> http.Response needs { bd.Site, http.Client } {
+    let ids = js.list()
+    let columns = js.list()
+    let client = (try bd.client()).ok()
+    for raw in (query(req, "ids") ?? "").split(",") {
+        let id = txt.trim(raw)
+        if id.len() == 0 || ids.r().len() >= 4 { continue }
+        ids.push(js.str_of(id))
+        let .Some(c) = client else { continue }
+        let .Ok(p) = try bd.product(c, id) else { continue }
+        let r = (try bd.product_reviews(c, id, 1)).ok() ?? .Null
+        let count = r.k("totalCount").count()
+        columns.push(js.obj().with("product", move p).with("rating", if count > 0 {
+            js.obj().with("avg", r.k("avgRating").own()).with("count", js.int_of(count))
+        } else { .Null }))
+    }
+    send(200, store_page(req, "Compare · Store", html"""
+        ${lead("Shop", "Compare", "Up to four products side by side.")}
+        <bd-compare>${data(js.obj().with("ids", ids.clone()).with("columns", columns.clone()))}</bd-compare>
+        """))
+}
+
+/// Back from Stripe: the session's status says whether the order is paid.
+pub fn order(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    let status: js.Val = .Null
+    if (try bd.client()) is .Ok(c) {
+        if query(req, "session_id") is .Some(id) { status = bd.heard(try bd.checkout_status(c, id)) ?? .Null }
+    }
+    let email = status.k("customerEmail").s()
+    let top = if status.k("paymentStatus").s() == "paid" {
+        lead("Shop", "Thank you for your order", "Your payment went through.${if email.len() > 0 { " A receipt is on its way to $email." } else { "" }}")
+    } else { lead("Shop", "Your order", "We're confirming your payment. You'll get an email when it's done.") }
+    send(200, store_page(req, "Order · Store", html"""
+        ${top}
+        <p><a class="bd-btn" href="/store">Continue shopping</a></p>
+        """))
+}

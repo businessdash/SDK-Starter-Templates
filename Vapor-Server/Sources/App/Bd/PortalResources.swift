@@ -104,6 +104,12 @@ struct PortalResource: Sendable {
         )
     }
 
+    /// Whether this customer has a plan or unlock: `{ allowed, reason }`. Use
+    /// `req.paywall(_:)`, which also says where to send them.
+    func paywall(_ name: String?) async throws -> JSONValue {
+        try await client.get("customer-portal/paywall", query: ["name": name], headers: extraHeaders)
+    }
+
     // MARK: Notification preferences
 
     /// This company's preference matrix, plus the category and channel

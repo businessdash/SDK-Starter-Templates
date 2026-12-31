@@ -1,0 +1,173 @@
+/// One element of a form, read as leniently as the other ports read it. A
+/// member of the wrong type counts as missing, and a config with a mistyped
+/// member counts as missing as a whole, so one bad element falls back to its
+/// defaults and the form still opens.
+///
+/// A form stays JSON. `load_fields` tidies it once, and every rule after that
+/// can trust `id`, `type`, `label` and `children`.
+namespace forms
+
+/// What each config holds: "s" text, "n" number, "i" whole number, "b" true or
+/// false, "s*" a list of text, "{…}" an object, "[…]" a list of objects. "!"
+/// marks a member that must be there.
+priv const CALC_SPEC: str = """
+    mode:s formula:s functionId:s outputKey:s inputMap:[variable:s!,fieldId:s!] display:{show:b,prefix:s,suffix:s,decimals:i} sensitive:b
+    """
+
+priv const FUNCTION_SPEC: str = """
+    id:s! slug:s! inputs:[key:s!,label:s,type:s!,required:b] outputs:[key:s!,label:s,type:s!,formula:s!]
+    """
+
+priv const SPECS: [(str, str); 26] = [
+    ("conditionRule", "fieldId:s operator:s value:s match:s matchField:s clauses:[operator:s!,value:s]"),
+    ("validation", "min:n max:n"),
+    ("emailConfig", "businessOnly:b"),
+    ("nameConfig", "prefix:b middle:b suffix:b nicknames:b"),
+    ("phoneConfig", "format:s international:b showFlags:b"),
+    ("textareaConfig", "rows:i resizable:b"),
+    ("richTextConfig", "minHeight:n"),
+    ("sliderConfig", "min:n max:n step:n unit:s"),
+    ("imageConfig", "src:s alt:s width:n height:n"),
+    ("fileConfig", "allowedTypes:s* maxFiles:i maxSize:n"),
+    ("iconConfig", "set:s allowedIcons:s* columns:i"),
+    ("imageInputConfig", "allowedTypes:s* maxSize:n showPreview:b sources:s"),
+    ("flexConfig", "justify:s align:s gap:n"),
+    ("starRatingConfig", "maxStars:i defaultValue:n"),
+    ("dateRangeConfig", "allowSameDay:b"),
+    ("orConditionConfig", "leftLabel:s rightLabel:s"),
+    ("timeConfig", "mode:s format:s stepMinutes:i"),
+    ("choiceConfig", "mode:s options:[label:s!,icon:s,imageUrl:s,price:s,description:s,productId:s,href:s]"),
+    ("populatorConfig", "maxInstances:i minInstances:i addButtonLabel:s itemLabel:s"),
+    ("unitConfig", "category:s units:s* mode:s defaultUnit:s outputUnit:s allowDecimal:b"),
+    ("currencyConfig", "currency:s symbol:s allowNegative:b allowDecimal:b"),
+    ("paymentConfig", "mode:s amountCents:i currency:s buttonLabel:s description:s"),
+    ("serviceConfig", "options:[id:s!,title:s!,estimatedHours:n] multi:b"),
+    ("scheduleConfig", "mode:s allowAsap:b days:s* timeWindows:s* granularTimes:b allowNotes:b durationMinutes:n"),
+    ("collectionSelectConfig", "collectionKey:s labelField:s imageField:s valueMode:s valueField:s multi:b"),
+    ("monthYearConfig", "minYear:i maxYear:i"),
+]
+
+/// Whether `v` has the shape a spec describes.
+pub fn fits(v: js.Ref, spec: str, gap: str) -> bool {
+    if !v.is_obj() { return false }
+    let rest = txt.trim(spec)
+    while rest.len() > 0 {
+        let .Ok(name) = try rest.split_once(":") else { return true }
+        // A member's own list sits in brackets, with commas between.
+        let end = name.after.len()
+        let deep: i64 = 0
+        for i in 0..name.after.len() {
+            let b = name.after.byte(i)
+            if b == '[' || b == '{' { deep += 1 }
+            if b == ']' || b == '}' { deep -= 1 }
+            if deep == 0 && b == gap.byte(0) { end = i; break }
+        }
+        let kind = (name.after.get_view(0, end) ?? "").to_owned()
+        let needed = kind.ends_with("!")
+        if needed { kind = (kind.get_view(0, kind.len() - 1) ?? "").to_owned() }
+        let item = v.k(name.before)
+        if item.nil() { if needed { return false } } else if !fits_kind(item, kind) { return false }
+        rest = (name.after.get_view(end + 1, name.after.len()) ?? "").to_owned()
+    }
+    true
+}
+
+priv fn fits_kind(v: js.Ref, kind: str) -> bool {
+    match kind {
+        "s" => v.is_str()
+        "n" => v.num().is_some()
+        "b" => v.boolean().is_some()
+        "i" => if v.num() is .Some(n) { n.is_finite() && n.floor() == n } else { false }
+        "s*" => { if !v.is_list() { return false }; for x in v.items() { if !x.is_str() { return false } }; true }
+        _ => {
+            let inner = (kind.get_view(1, kind.len() - 1) ?? "").to_owned()
+            if kind.starts_with("{") { return fits(v, inner, ",") }
+            if !v.is_list() { return false }
+            for x in v.items() { if !fits(x, inner, ",") { return false } }
+            true
+        }
+    }
+}
+
+pub fn fits_calculation(v: js.Ref) -> bool { fits(v, CALC_SPEC, " ") }
+pub fn fits_display(v: js.Ref) -> bool { fits(v, "show:b prefix:s suffix:s decimals:i", " ") }
+pub fn fits_rule(v: js.Ref) -> bool { fits(v, SPECS[0].1, " ") }
+
+/// A form's business functions, or none when any of them is misshapen.
+pub fn load_functions(v: js.Ref) -> js.Val {
+    for f in v.items() { if !fits(f, FUNCTION_SPEC, " ") { return js.list() } }
+    if v.is_list() { v.own() } else { js.list() }
+}
+
+/// A form's elements, tidied. Anything that isn't an object is skipped.
+pub fn load_fields(v: js.Ref) -> js.Val { load_at(v, "el") }
+
+priv fn load_at(v: js.Ref, at: str) -> js.Val {
+    let out = js.list()
+    let i: u64 = 0
+    for f in v.items() { if f.is_obj() { out.push(load_field(f, "$at-$i")) }; i += 1 }
+    out
+}
+
+pub fn load_field(raw: js.Ref, fallback_id: str) -> js.Val {
+    let f = raw.own()
+    if !raw.k("id").is_str() { f.set("id", .Str(fallback_id.clone())) }
+    if !raw.k("type").is_str() { f.set("type", .Str("text")) }
+    f.set("label", .Str(raw.k("label").s()))
+    let kids = raw.k("children")
+    let whole = kids.is_list()
+    for k in kids.items() { if !k.is_obj() { whole = false } }
+    if whole { f.set("children", load_at(kids, raw.k("id").s())) } else { f.unset("children") }
+    for spec in SPECS { if !raw.k(spec.0).nil() && !fits(raw.k(spec.0), spec.1, " ") { f.unset(spec.0) } }
+    if !raw.k("calculationConfig").nil() && !fits_calculation(raw.k("calculationConfig")) { f.unset("calculationConfig") }
+    f
+}
+
+pub fn kind(f: js.Ref) -> str { f.k("type").s() }
+pub fn id_of(f: js.Ref) -> str { f.k("id").s() }
+pub fn required(f: js.Ref) -> bool { f.k("required").yes() }
+/// Consent: only true is an answer.
+pub fn must_be_true(f: js.Ref) -> bool { f.k("mustBeTrue").yes() }
+
+/// Takes several answers.
+pub fn multi(f: js.Ref) -> bool {
+    match kind(f) {
+        "choice_cards" => f.k("choiceConfig").k("mode").s() == "multi"
+        "collection_select" => f.k("collectionSelectConfig").k("multi").yes()
+        _ => false
+    }
+}
+
+pub fn time_mode(f: js.Ref) -> str { f.k("timeConfig").k("mode").any_text() ?? "simple" }
+
+pub fn is_one(list: [str], x: str) -> bool { for item in list { if item == x { return true } }; false }
+
+/// Every element, the ones inside containers and repeaters included, in order.
+pub fn in_order(move fields: js.Ref) -> Vec<js.Ref> from { fields } {
+    let out: Vec<js.Ref> = []
+    for f in fields.items() { out.push(f); for k in in_order(f.k("children")) { out.push(k) } }
+    out
+}
+
+pub fn find_field(move fields: js.Ref, id: str) -> js.Ref from { fields } {
+    for f in fields.items() {
+        if f.k("id").s() == id { return f }
+        let inner = find_field(f.k("children"), id)
+        if !inner.nil() { return inner }
+    }
+    js.none()
+}
+
+test "a config with a mistyped member is dropped whole" {
+    let raw = js.parse("""
+        [{"type":"slider","label":"A","sliderConfig":{"min":"1","max":5}},{"id":"b","children":[{"id":"c"},7]},3,
+         {"id":"d","type":"choice_cards","choiceConfig":{"options":[{"label":"x"},{"icon":"y"}]},"unitConfig":{"units":["a","b"]}}]
+        """) ?? js.list()
+    let fields = load_fields(raw.r())
+    assert fields.r().len() == 3
+    assert fields.r().at(0).k("sliderConfig").nil()
+    assert fields.r().at(0).k("id").s() == "el-0"
+    assert fields.r().at(1).k("children").nil() && fields.r().at(1).k("type").s() == "text"
+    assert fields.r().at(2).k("choiceConfig").nil()
+    assert fields.r().at(2).k("unitConfig").k("units").len() == 2
+}

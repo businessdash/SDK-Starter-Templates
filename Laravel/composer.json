@@ -5,8 +5,8 @@
     "keywords": ["bd", "business-in-a-box", "laravel", "starter"],
     "license": "MIT",
     "require": {
-        "php": "~8.2.36 || ~8.3.37 || ~8.4.28 || ^8.5.13",
-        "laravel/framework": "^12.71",
+        "php": "~8.3.38 || ~8.4.29 || ^8.5.14",
+        "laravel/framework": "^12.74",
         "livewire/livewire": "^4.4.8",
         "laravel/tinker": "^2.9"
     },

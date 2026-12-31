@@ -43,8 +43,12 @@ defmodule BdStarterWeb.Money do
 
   def amount(_value, _currency), do: ""
 
-  defp format(value, "USD"), do: "$" <> :erlang.float_to_binary(value * 1.0, decimals: 2)
+  defp format(value, "USD"), do: "$" <> decimal(value)
+  defp format(value, currency), do: currency <> " " <> decimal(value)
 
-  defp format(value, currency),
-    do: currency <> " " <> :erlang.float_to_binary(value * 1.0, decimals: 2)
+  # 1234567.8 is "1,234,567.80".
+  defp decimal(value) do
+    text = :erlang.float_to_binary(value * 1.0, decimals: 2)
+    Regex.replace(~r/(?<=\d)(?=(\d{3})+\.)/, text, ",")
+  end
 end

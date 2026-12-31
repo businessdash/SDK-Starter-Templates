@@ -1,10 +1,41 @@
 ---
 // [bd-file:blog]
-/** The post's text. `html` must come from safePostHtml (src/lib/bd-shop/blog.ts), which rebuilds it from an allowlist. */
+/**
+ * The post's text, with its forms where the author put them. `html` must come
+ * from safePostHtml (src/lib/bd-shop/blog.ts), which rebuilds it from an
+ * allowlist. Each form is the SDK's `<bd-form>`, put in place by the script;
+ * without JavaScript its link stays. The source on each submission is the
+ * post, so the lead says which one it came from.
+ */
+import { splitPostForms } from "@businessdash/sdk/blog";
+
 interface Props {
 	html: string;
+	slug: string;
 }
-const { html } = Astro.props;
+const { html, slug } = Astro.props;
 ---
 
-<div class="post__body" set:html={html} />
+{
+	splitPostForms(html).map((part) =>
+		part.kind === "html" ? (
+			<div class="post__body" set:html={part.html} />
+		) : (
+			<div class="post__form" data-bd-post-form={part.slug} data-source={`blog:${slug}`}>
+				{part.url ? <a href={part.url}>{part.name}</a> : null}
+			</div>
+		),
+	)
+}
+
+<script>
+	import "../../lib/bd-forms-client";
+	import type { BdFormElement } from "@businessdash/sdk/element";
+
+	for (const place of document.querySelectorAll<HTMLElement>("[data-bd-post-form]")) {
+		const form = document.createElement("bd-form") as BdFormElement;
+		form.setAttribute("slug", place.dataset.bdPostForm ?? "");
+		form.submitOptions = { source: place.dataset.source };
+		place.replaceChildren(form);
+	}
+</script>

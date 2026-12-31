@@ -1,0 +1,56 @@
+/// What stands around a quiz: a header (name, description, facts) and, when
+/// the quiz can't be taken here and now, a gate in its place.
+///
+/// A page is `{header: {eyebrow, title, description, facts}, gate: {kind,
+/// title, body, action: {id, label, href}}}`, either part missing.
+namespace forms
+
+pub struct QuizLinks { sign_in: Option<str> = .None, switch_account: Option<str> = .None }
+
+priv fn minute_facts(page: js.Ref, mut facts: js.Val) {
+    for f in [("estimatedMinutes", "aboutMinutes"), ("timeLimitMinutes", "minuteLimit")] {
+        if page.k(f.0).num() is .Some(n) { if n != 0.0 { facts.push(.Str(js.fill(word(f.1), [("minutes", js.num_str(n))]))) } }
+    }
+}
+
+priv fn quiz_header(eyebrow: str, page: js.Ref, move facts: js.Val) -> js.Val {
+    let h = js.obj().with_s("eyebrow", eyebrow).with_s("title", page.k("name").s())
+    if page.k("description").s().len() > 0 { h.set("description", .Str(page.k("description").s())) }
+    h.set("facts", move facts)
+    h
+}
+
+priv fn gate_only(kind: str, body: str) -> js.Val { js.obj().with("gate", js.obj().with_s("kind", kind).with_s("body", body)) }
+
+/// An invitation's page. No invitation at all is the "isn't valid" gate.
+pub fn invitation_page(i: js.Ref, links: QuizLinks) -> js.Val {
+    if !i.is_obj() { return gate_only("invalid", word("invalid")) }
+    if i.k("expired").yes() { return gate_only("expired", word("expired")) }
+    if !i.k("active").yes() && i.k("status").s() != "completed" { return gate_only("closed", word("closed")) }
+
+    let facts = js.list()
+    let who = i.k("recipientName").s()
+    if who.len() > 0 { facts.push(.Str(js.fill(word("forRecipient"), [("name", who)]))) }
+    minute_facts(i, mut facts)
+    facts.push(.Str(word(if i.k("requireAuthentication").yes() { "authenticatedResponse" } else { "oneResponse" })))
+    let page = js.obj().with("header", quiz_header(word("eyebrow"), i, move facts))
+
+    let status = i.k("authenticationStatus").s()
+    if status != "required" && status != "mismatch" { return page }
+    let sign_in = status == "required"
+    let id = if sign_in { "signIn" } else { "switchAccount" }
+    let action = js.obj().with_s("id", id).with_s("label", word(if sign_in { "signInAction" } else { "switchAccountAction" }))
+        .with_opt("href", if sign_in { links.sign_in.clone() } else { links.switch_account.clone() })
+    move page.with("gate", js.obj()
+        .with_s("kind", id)
+        .with_s("title", word(if sign_in { "signInTitle" } else { "switchAccountTitle" }))
+        .with_s("body", js.fill(word("accountBody"), [("email", i.k("recipientEmailHint").s())]))
+        .with("action", action))
+}
+
+pub fn practice_page(p: js.Ref) -> js.Val {
+    let facts = js.list()
+    minute_facts(p, mut facts)
+    facts.push(.Str(word("practiceNote")))
+    js.obj().with("header", quiz_header(word("practiceEyebrow"), p, move facts))
+}

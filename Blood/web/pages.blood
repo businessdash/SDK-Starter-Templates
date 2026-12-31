@@ -1,0 +1,169 @@
+/// Home, todos and the service areas.
+namespace web
+
+/// The home page's bundle: its sections, `seo` and the reviews' totals.
+pub fn home_bundle() -> js.Val needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    bd.read("marketing:home", ["bd:marketing"], { c => bd.heard(try bd.page_bundle(c, "home")) }) ?? .Null
+}
+
+pub fn home(contact_form: html.Html) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let bundle = home_bundle()
+    let found = bd.read("storefront:featured", ["bd:storefront"], { c => bd.heard(try bd.products(c, 6)) }) ?? .Null
+    // The sections of bd.config.ts, each with its words under `data`.
+    let hero = bundle.k("sections").k("hero").k("data")
+    let about = bundle.k("sections").k("about").k("data")
+    let headline = hero.k("headline").text() ?? "A business, in a box."
+    let products = found.k("items").items()
+    let content = html"""
+        <section class="hero">
+          <h1>${headline}</h1>
+          <p>${hero.k("subheadline").text() ?? "Everything the operation needs, on your own domain."}</p>
+          <a class="button" href="${button_link(hero.k("ctaLink").s(), "/store")}">${hero.k("ctaText").text() ?? "Browse the store"}</a>
+        </section>
+        <section class="about">
+          <h2>${about.k("heading").text() ?? "About us"}</h2>
+          <p>${about.k("body").text() ?? "Tell your story here. This copy lives in the BD dashboard once you're connected."}</p>
+        </section>
+        ${if products.len() == 0 { none() } else { html"""
+        <section class="services">
+          <h2>${bundle.k("sections").k("services").k("data").k("heading").text() ?? "What we offer"}</h2>
+          <ul class="grid">${html.each(products, { p => home_card(p) })}</ul>
+        </section>
+        """ }}
+        <section class="contact" id="contact">
+          <h2>Get in touch</h2>
+          ${contact_form}
+        </section>
+        """
+    let block = bundle.k("seo").or(bundle.k("page").k("seo"))
+    let p = page(seo.title(block) ?? headline, content)
+    p.head = seo.head(block, bd.Site.settings().origin)
+    p.scripts = module("form-elements.js")
+    send(200, p)
+}
+
+/// A link from the dashboard: a path here, an #anchor, http(s), mailto or tel.
+/// Anything else is `fallback`.
+priv fn button_link(raw: str, fallback: str) -> str {
+    let link = txt.trim(raw)
+    if link.len() == 0 || link.starts_with("//") { return fallback.clone() }
+    // Browsers read `\` as `/` and skip control characters.
+    for i in 0..link.len() { let b = link.byte(i); if b <= 32 || b == 127 || b == '\\' { return fallback.clone() } }
+    let low = link.ascii_lower_str()
+    for ok in ["http://", "https://", "mailto:", "tel:", "/", "#"] { if low.starts_with(ok) { return link } }
+    // What is left is a relative path, unless it names a scheme.
+    let first = link.clone()
+    if (try link.split_once("/")) is .Ok(p) { first = p.before.clone() }
+    if first.contains(":") { fallback.clone() } else { link }
+}
+
+test "a dashboard link stays a safe link" {
+    for ok in ["/store?q=a:b", "#contact", "services", "./a/b:c", "https://x.test/a", "HTTP://x.test", "mailto:a@b.co", "tel:+15550100"] { assert button_link(ok, "/f") == ok }
+    for bad in ["", " ", "javascript:alert(1)", "JaVaScript:x", "java\nscript:x", "\u{1}javascript:x", "//evil.test", "/\\evil.test", "\\\\evil.test", "data:text/html,x", "vbscript:x", "https:evil"] { assert button_link(bad, "/f") == "/f" }
+}
+
+priv fn home_card(p: js.Ref) -> html.Html {
+    // Whole cents. A card carries no currency; the cart does.
+    html"""
+        <li class="card">
+          <a href="/store/${bd.esc(p.k("id").s())}">
+            <h3>${p.k("name")}</h3>
+            <p class="muted">${p.k("description")}</p>
+            <p class="price">${money.cents(p.k("cheapestPriceCents").int(), "USD")}</p>
+          </a>
+        </li>
+        """
+}
+
+/// A page with the store bar and the shop's elements.
+pub fn shop_page(req: http.Request, title: str, content: html.Html) -> Page needs { bd.Site, http.Client } {
+    let p = page(title, content.clone())
+    p.head = stylesheets(["bd-pages.css", "bd-shop.css"])
+    p.subnav = store_nav(cart_count(req))
+    p.scripts = module("shop-elements.js")
+    p
+}
+
+/// The custom database demo. Reads come from the data-model API; creates go
+/// through the generated form, which keeps the checks on the platform.
+pub fn todos() -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let found = bd.read("data-model:todos", ["bd:data-model"], { c => bd.heard(try bd.all_records(c, "todos")) }) ?? .Null
+    let list = found.r().items()
+    let content = html"""
+        <h1>Todos</h1>
+        <p class="muted">
+          The custom database demo. Reads come from the data-model API; new
+          ones go through the generated form, which keeps the checks on the
+          platform.
+        </p>
+        ${if list.len() == 0 { html"""
+        <p class="muted">
+          No todos yet. Run <code>npm run sync-data-model</code>, promote the
+          model in the dashboard, then set the generated "Todo Form" Live.
+        </p>
+        """ } else { html"""
+        <ul class="todos">${html.each(list, { t => todo_row(t.k("fields")) })}</ul>
+        """ }}
+        """
+    send(200, page("Todos", content))
+}
+
+priv fn todo_row(f: js.Ref) -> html.Html {
+    html"""
+        <li>
+          <strong>${f.k("title")}</strong>
+          ${if f.k("done").yes() { html"<span class=\"done\">done</span>" } else { none() }}
+          <p class="muted">${f.k("notes")}</p>
+        </li>
+        """
+}
+
+/// One template, many pages; the copy lives in the dashboard.
+pub fn services() -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let found = bd.read("parallel:variants", ["bd:parallel-pages"], { c => bd.heard(try bd.parallel_variants(c, "service-area")) }) ?? .Null
+    let rows: Vec<html.Html> = []
+    for v in found.k("variants").items() {
+        let .Some(service) = v.k("service").or(v.k("params").k("service")).text() else { continue }
+        let .Some(area) = v.k("area").or(v.k("params").k("area")).text() else { continue }
+        let label = v.k("label").text() ?? "$service in $area"
+        rows.push(html"""
+            <li><a href="/services/${bd.esc(service)}/${bd.esc(area)}">${label}</a></li>
+            """)
+    }
+    let content = html"""
+        <h1>Where we work</h1>
+        ${if rows.len() == 0 { html"<p class=\"muted\">No service areas defined yet.</p>" } else { html"<ul>${rows}</ul>" }}
+        """
+    send(200, page("Service areas", content))
+}
+
+pub fn service_area(service: str, area: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let key = "parallel:${bd.esc(service)}:${bd.esc(area)}"
+    let found = bd.read(key, ["bd:parallel-pages"], { c =>
+        bd.heard(try bd.render_parallel_page(c, "service-area", [bd.pair("service", service), bd.pair("area", area)]))
+    })
+    let .Some(p) = found else { return not_found() }
+    if !p.r().is_obj() { return not_found() }
+    let heading = p.k("heading").text() ?? "${txt.capitalized(service)} in ${txt.capitalized(area)}"
+    // Written in the dashboard, so it gets the same rebuild as a post.
+    let body = post_html.safe(p.k("html").text() ?? p.k("body").s())
+    // Or the section as it's set up in `bd.config.ts`: a heading and items.
+    let items: Vec<html.Html> = []
+    for item in p.k("body").k("items").items() {
+        let name = item.k("type").text() ?? item.k("title").s()
+        let about = item.k("description").s()
+        items.push(html"""
+          <section>
+            ${if name.len() > 0 { html"<h2>${name}</h2>" } else { none() }}
+            ${if about.len() > 0 { html"<p>${about}</p>" } else { none() }}
+          </section>
+          """)
+    }
+    send(200, page(p.k("meta").k("title").text() ?? heading, html"""
+        <article>
+          <h1>${heading}</h1>
+          <div>${made(body)}</div>
+          ${items}
+        </article>
+        """))
+}

@@ -1,0 +1,121 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:v="clr-namespace:BdStarter.Views"
+                    xmlns:core="clr-namespace:BdStarter;assembly=BdStarter.Core">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Styles.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <DataTemplate DataType="{x:Type core:BlogScreen}">
+    <ItemsControl Style="{StaticResource PageList}" ItemsSource="{Binding Page}">
+      <ItemsControl.Resources>
+        <DataTemplate DataType="{x:Type core:PageHead}">
+          <v:Column Max="760" DataContext="{Binding Screen}">
+            <StackPanel>
+            <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" />
+            <Button MinHeight="32" Content="Try again" Command="{Binding RetryCommand}" Margin="0,12,0,0"
+                    Visibility="{Binding CanRetry, Converter={StaticResource ShowIf}}" />
+            <TextBlock Text="{Binding About}" Style="{StaticResource Quiet}" Margin="0,0,0,12"
+                       Visibility="{Binding About, Converter={StaticResource ShowIf}}" />
+            <ContentControl Content="{Binding Categories}" ContentTemplate="{StaticResource Choices}" Focusable="False"
+                            Visibility="{Binding Categories, Converter={StaticResource ShowIf}}" />
+            <ContentControl Content="{Binding Tags}" ContentTemplate="{StaticResource Choices}" Focusable="False"
+                            Visibility="{Binding Tags, Converter={StaticResource ShowIf}}" />
+            <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Visibility="{Binding Loading, Converter={StaticResource ShowIf}}" />
+            <TextBlock v:Say.Text="{Binding Empty}" Style="{StaticResource Quiet}" />
+            </StackPanel>
+          </v:Column>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type core:PostCard}">
+          <v:Column Max="760">
+              <Button Style="{StaticResource PlainButton}" Command="{Binding Open}" Padding="12" Margin="0,0,0,8"
+                      AutomationProperties.Name="{Binding Spoken}">
+                <DockPanel>
+                  <v:WebImage DockPanel.Dock="Right" Width="96" Height="64" Stretch="UniformToFill" Margin="16,0,0,0" VerticalAlignment="Top"
+                         Url="{Binding Post.ImageUrl}" ShownWidth="120"
+                         Visibility="{Binding Post.ImageUrl, Converter={StaticResource ShowIf}}" />
+                  <StackPanel>
+                    <Border Style="{StaticResource Badge}" Margin="0,0,0,4" Visibility="{Binding Post.IsPinned, Converter={StaticResource ShowIf}}">
+                      <TextBlock Text="Pinned" FontSize="12" />
+                    </Border>
+                    <TextBlock Text="{Binding Post.Title}" Style="{StaticResource Strong}" FontSize="16" />
+                    <TextBlock Text="{Binding Meta}" Style="{StaticResource Quiet}" FontSize="12" Margin="0,2" />
+                    <TextBlock Text="{Binding Post.Excerpt}" Style="{StaticResource Quiet}" MaxHeight="60" TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding Post.Excerpt, Converter={StaticResource ShowIf}}" />
+                  </StackPanel>
+                </DockPanel>
+              </Button>
+          </v:Column>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type core:PageFoot}">
+          <v:Column Max="760" DataContext="{Binding Screen}">
+            <StackPanel>
+            <Button MinHeight="32" Content="{Binding OlderLabel}" Command="{Binding OlderCommand}" IsEnabled="{Binding CanLoadOlder}" Margin="0,8,0,0"
+                    Visibility="{Binding HasOlder, Converter={StaticResource ShowIf}}" />
+            </StackPanel>
+          </v:Column>
+        </DataTemplate>
+      </ItemsControl.Resources>
+    </ItemsControl>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type core:PostScreen}">
+    <ScrollViewer Style="{StaticResource Page}">
+      <v:Column Max="680">
+      <StackPanel>
+        <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" />
+        <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Visibility="{Binding Loading, Converter={StaticResource ShowIf}}" />
+        <StackPanel Visibility="{Binding Ready, Converter={StaticResource ShowIf}}">
+          <TextBlock Text="{Binding Post.Title}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+          <TextBlock Text="{Binding Meta}" Style="{StaticResource Quiet}" Margin="0,4,0,12" />
+          <v:WebImage Url="{Binding Post.ImageUrl}" ShownWidth="680" MaxHeight="340" Stretch="Uniform"
+                 HorizontalAlignment="Left" Visibility="{Binding Post.ImageUrl, Converter={StaticResource ShowIf}}" />
+          <v:PostBody Pieces="{Binding Pieces}" />
+          <Border Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="{Binding MembersOnly, Converter={StaticResource ShowIf}}">
+            <StackPanel>
+              <TextBlock Text="This post is for members." Style="{StaticResource Strong}" />
+              <Button MinHeight="32" Content="Sign in to read it" Command="{Binding SignInCommand}" Margin="0,12,0,0"
+                      Visibility="{Binding OffersSignIn, Converter={StaticResource ShowIf}}" />
+            </StackPanel>
+          </Border>
+          <Button MinHeight="44" Style="{DynamicResource AccentButtonStyle}" Command="{Binding CtaCommand}" Margin="0,16,0,0"
+                  AutomationProperties.Name="{Binding Post.CtaLabel}" Visibility="{Binding CtaLink, Converter={StaticResource ShowIf}}">
+            <TextBlock Text="{Binding Post.CtaLabel}" TextWrapping="Wrap" />
+          </Button>
+          <TextBlock Text="{Binding TagsLabel}" Style="{StaticResource Quiet}" Margin="0,16,0,0"
+                     Visibility="{Binding TagsLabel, Converter={StaticResource ShowIf}}" />
+          <WrapPanel Margin="0,16,0,0">
+            <Button MinHeight="32" Content="{Binding LikeLabel}" Command="{Binding LikeCommand}" IsEnabled="{Binding CanLike}" />
+            <TextBlock v:Say.Text="{Binding LikesLabel}" Style="{StaticResource Quiet}" VerticalAlignment="Center" Margin="12,0,0,0" />
+          </WrapPanel>
+
+          <TextBlock Text="{Binding CommentsLabel}" Style="{StaticResource Heading}" />
+          <ItemsControl ItemsSource="{Binding Comments}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,0,0,12">
+                  <TextBlock Text="{Binding Byline}" Style="{StaticResource Quiet}" FontSize="12" />
+                  <TextBlock Text="{Binding Content}" Style="{StaticResource Body}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button MinHeight="32" Content="Sign in to comment" Command="{Binding SignInCommand}"
+                  Visibility="{Binding SignedIn, Converter={StaticResource ShowIf}, ConverterParameter=not}" />
+          <StackPanel Visibility="{Binding SignedIn, Converter={StaticResource ShowIf}}">
+            <Label Content="Your _comment" Target="{Binding ElementName=CommentBox}" Padding="0,0,0,4" />
+            <TextBox x:Name="CommentBox" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MinHeight="88" MaxHeight="240" VerticalScrollBarVisibility="Auto" />
+            <DockPanel Margin="0,8,0,0">
+              <TextBlock DockPanel.Dock="Right" Text="{Binding DraftLength}" Style="{StaticResource Quiet}" />
+              <Button MinHeight="32" Content="{Binding PostLabel}" Command="{Binding CommentCommand}" IsEnabled="{Binding CanPost}" HorizontalAlignment="Left" />
+            </DockPanel>
+          </StackPanel>
+          <TextBlock v:Say.Text="{Binding Sent}" Style="{StaticResource Good}" />
+          <TextBlock v:Say.Text="{Binding Problem}" Style="{StaticResource Problem}" />
+        </StackPanel>
+      </StackPanel>
+      </v:Column>
+    </ScrollViewer>
+  </DataTemplate>
+</ResourceDictionary>

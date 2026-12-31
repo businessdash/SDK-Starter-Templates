@@ -31,7 +31,7 @@ public data class OptionValue(
     val id: String,
     val titleId: String,
     val value: String,
-    /** **Dollars**, added to the option total. */
+    /** **Dollars** added to the style's price. 0 for a choice that's only noted. */
     val price: Double,
     val stock: Int?,
     val available: Boolean,
@@ -216,13 +216,13 @@ public class ProductView private constructor(
         val picks = groups.map { group -> group.values.firstOrNull { it.id == chosen[group.id] } }
         if (picks.any { it == null }) {
             if (release != null) return ProductPrice(release, from = false, ready = false)
-            val lowest = groups.sumOf { group -> group.values.filter { it.available }.minOfOrNull { it.price } ?: 0.0 }
+            val lowest = (variant.price ?: 0.0) + groups.sumOf { group -> group.values.filter { it.available }.minOfOrNull { it.price } ?: 0.0 }
             return ProductPrice(lowest, from = true, ready = false)
         }
         val chosenValues = picks.filterNotNull()
         if (chosenValues.any { !it.available }) return ProductPrice(amount = null, from = false, stock = 0, ready = false)
         return ProductPrice(
-            amount = release ?: chosenValues.sumOf { it.price },
+            amount = release ?: ((variant.price ?: 0.0) + chosenValues.sumOf { it.price }),
             from = false,
             stock = chosenValues.mapNotNull { it.stock }.minOrNull(),
             ready = true,
@@ -277,7 +277,7 @@ public class ProductView private constructor(
                         id = text(option["id"]),
                         titleId = text(option["crossVariantTitleId"]),
                         value = text(option["value"]),
-                        price = number(option["price"]) ?: 0.0,
+                        price = if (text(option["pricingBehavior"]) == "note") 0.0 else number(option["price"]) ?: 0.0,
                         stock = stock,
                         available = flag(option["isLive"]) != false && stock != 0,
                     )

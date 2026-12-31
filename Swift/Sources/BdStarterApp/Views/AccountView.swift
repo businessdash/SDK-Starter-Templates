@@ -1,3 +1,4 @@
+import BdBrand
 import BdSignIn
 import BusinessDashKit
 import SwiftUI
@@ -21,6 +22,7 @@ struct AccountView: View {
     @Environment(BdEnvironment.self) private var bd
 
     @State private var model = AccountViewModel()
+    @State private var reviewing: CustomerJob?
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var deleteError: String?
@@ -36,7 +38,12 @@ struct AccountView: View {
                 signedIn
             }
         }
-        .navigationTitle("Account")
+        .navigationTitle(bd.session == nil ? "Account" : "My account")
+        .toolbar {
+            if bd.session == nil {
+                NavigationLink("Plans") { PlansView() }
+            }
+        }
     }
 
     /// The app's own scheme for provider sign-ins: its bundle id.
@@ -47,13 +54,16 @@ struct AccountView: View {
         if let backend = bd.signInBackend {
             BdSignInView(
                 brand: BdSignInBrand(
-                    logo: Self.brandLogo,
+                    logo: Self.brandLogo ?? bd.client.flatMap { BdLogos.shared.image(.app, client: $0) },
                     tagline: "Sign in to see your jobs, quotes and invoices."
                 ),
                 backend: backend,
-                // "Continue with Google / GitHub / Discord" come back here,
+                // "Continue with Google / Apple / Discord" come back here,
                 // in the system's sign-in sheet (no Info.plist entry needed).
-                oauthCallbackScheme: Self.oauthScheme
+                oauthCallbackScheme: Self.oauthScheme,
+                // BD_OAUTH_PROVIDERS (BdStarter.xcconfig): which of them to
+                // show. Unset or empty: email and password only.
+                oauthProviders: BdOAuthProvider.parse(bd.configuration?.oauthProviders)
             ) { signedIn in
                 Task { await bd.adopt(signedIn) }
             }
@@ -81,7 +91,10 @@ struct AccountView: View {
     private var signedIn: some View {
         List {
             Section {
-                LabeledContent("Signed in as", value: bd.session?.user.displayName ?? "")
+                Text(AccountText.greeting(firstName: bd.session?.user.firstName))
+                if let email = bd.session?.user.email {
+                    LabeledContent("Signed in as", value: email)
+                }
                 Button("Sign out", role: .destructive) {
                     // [bd:devicestore]
                     if bd.unsentCount > 0 {
@@ -106,6 +119,39 @@ struct AccountView: View {
                 // [/bd:devicestore]
             }
 
+            if model.showsPlan {
+                PlanSection(
+                    plan: model.plan,
+                    changing: model.changingPlan,
+                    error: model.planError
+                ) {
+                    Task { await model.changePlan() }
+                }
+            }
+
+            Section {
+                NavigationLink {
+                    PlansView()
+                } label: {
+                    Label("See plans", systemImage: "star.circle")
+                }
+                NavigationLink {
+                    MembersView()
+                } label: {
+                    Label("Members", systemImage: "person.crop.circle.badge.checkmark")
+                }
+            }
+
+            switch model.state {
+            case .loading, nil:
+                Section("Current jobs") { ProgressView() }
+            case .failed(let message, _):
+                Section("Current jobs") { Text(message).foregroundStyle(.secondary) }
+            case .loaded(let work):
+                jobs(in: work)
+                invoices(in: work)
+            }
+
             // Your custom database: the todos this customer added.
             Section {
                 NavigationLink {
@@ -113,51 +159,25 @@ struct AccountView: View {
                 } label: {
                     Label("My todos", systemImage: "checklist")
                 }
+                // A watch or a TV signs in with a code approved here.
+                NavigationLink {
+                    ConnectDeviceView()
+                } label: {
+                    Label("Connect a device", systemImage: "applewatch")
+                }
             }
 
             // App Store and Google Play require it in the app, not on a website.
             Section {
-                Button("Delete account", role: .destructive) { confirmingDelete = true }
+                Button("Delete my account", role: .destructive) { confirmingDelete = true }
                     .disabled(deleting)
-            } footer: {
+                // A row, not a footer: the Mac cuts those to one line.
                 Text("Deletes your account with us. Records of past orders and invoices stay with us, as the law asks.")
-            }
-
-            if let state = model.state {
-                switch state {
-                case .loading:
-                    ProgressView()
-                case .loaded(let work):
-                    Section("Jobs") {
-                        let jobs = work.jobs ?? []
-                        if jobs.isEmpty {
-                            Text("Nothing here yet.").foregroundStyle(.secondary)
-                        } else {
-                            ForEach(jobs) { job in
-                                LabeledContent(job.name ?? "Job", value: job.status ?? "")
-                            }
-                        }
-                    }
-
-                    Section("Invoices") {
-                        let invoices = work.invoices ?? []
-                        if invoices.isEmpty {
-                            Text("None outstanding.").foregroundStyle(.secondary)
-                        } else {
-                            ForEach(invoices) { invoice in
-                                LabeledContent(
-                                    invoice.invoiceNumber ?? "Invoice",
-                                    // DECIMAL, not cents — see CustomerQuote.
-                                    value: Money.amount(invoice.totalAmount)
-                                )
-                            }
-                        }
-                    }
-                case .failed(let message, _):
-                    Text(message).foregroundStyle(.secondary)
-                }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
+        .readableList()
         .confirmationDialog("Delete your account?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) {
                 deleting = true
@@ -187,8 +207,46 @@ struct AccountView: View {
         // shown the previous one's work while the new load is in flight.
         .task(id: bd.session?.organizationId) {
             model.bind(bd)
-            await model.loadWork()
+            await model.load()
+        }
+        .refreshable { await model.load() }
+        .sheet(item: $reviewing) { job in ReviewWriter(jobId: job.id) }
+    }
+
+    @ViewBuilder
+    private func jobs(in work: CustomerWorkBundle) -> some View {
+        if work.unlinked == true || (work.jobs ?? []).isEmpty {
+            Section("Current jobs") {
+                Text(work.unlinked == true ? AccountText.unlinked : AccountText.noJobs).foregroundStyle(.secondary)
+            }
+        } else {
+            if !work.currentJobs.isEmpty {
+                Section("Current jobs") {
+                    ForEach(work.currentJobs) { job in JobRow(job: job) { reviewing = job } }
+                }
+            }
+            if !work.pastJobs.isEmpty {
+                Section("Past jobs") {
+                    ForEach(work.pastJobs) { job in JobRow(job: job) { reviewing = job } }
+                }
+            }
         }
     }
 
+    private func invoices(in work: CustomerWorkBundle) -> some View {
+        Section("Invoices") {
+            let invoices = work.invoices ?? []
+            if invoices.isEmpty {
+                Text("None outstanding.").foregroundStyle(.secondary)
+            } else {
+                ForEach(invoices) { invoice in
+                    LabeledContent(
+                        invoice.invoiceNumber ?? "Invoice",
+                        // DECIMAL, not cents — see CustomerQuote.
+                        value: Money.amount(invoice.totalAmount)
+                    )
+                }
+            }
+        }
+    }
 }

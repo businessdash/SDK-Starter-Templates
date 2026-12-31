@@ -185,7 +185,7 @@ enum Shop {
                     id: text(option["id"]),
                     titleId: text(option["crossVariantTitleId"]),
                     value: text(option["value"]),
-                    price: num(option["price"]) ?? 0,
+                    price: text(option["pricingBehavior"]) == "note" ? 0 : num(option["price"]) ?? 0,
                     stock: num(option["stock"]),
                     available: option["isLive"]?.boolValue != false && num(option["stock"]) != 0
                 )
@@ -258,7 +258,7 @@ enum Shop {
         view.priceRelease?.price ?? view.variants.first?.price
     }
 
-    /// The price without a price release: the variant's own, or its options'.
+    /// The usual price, as checkout charges it: the variant's plus its options'.
     private static func usualPrice(_ view: ProductView, _ variantId: String, _ chosen: [String: String]) -> Price {
         guard let variant = view.variants.first(where: { $0.id == variantId }), variant.available else {
             return Price(amount: nil, from: false, stock: 0, ready: false)
@@ -272,14 +272,14 @@ enum Shop {
             let lowest = groups.map { group -> Double in
                 group.values.filter(\.available).map(\.price).min() ?? 0
             }
-            return Price(amount: lowest.reduce(0, +), from: true, stock: nil, ready: false)
+            return Price(amount: lowest.reduce(variant.price ?? 0, +), from: true, stock: nil, ready: false)
         }
         let picked = picks.compactMap { $0 }
         if picked.contains(where: { !$0.available }) {
             return Price(amount: nil, from: false, stock: 0, ready: false)
         }
         let stocks = picked.compactMap(\.stock)
-        return Price(amount: picked.map(\.price).reduce(0, +), from: false, stock: stocks.min(), ready: true)
+        return Price(amount: picked.map(\.price).reduce(variant.price ?? 0, +), from: false, stock: stocks.min(), ready: true)
     }
 
     /// The product as the saved lists keep it, priced for what's chosen.

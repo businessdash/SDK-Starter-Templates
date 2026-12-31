@@ -1,7 +1,13 @@
+<script setup lang="ts">
+import { BdLogo } from "@businessdash/sdk/vue";
+</script>
+
 <template>
 	<header class="app-header">
 		<div class="app-header__inner">
-			<NuxtLink class="app-header__brand" to="/">Your Business</NuxtLink>
+			<NuxtLink class="app-header__brand" to="/">
+				<BdLogo height="32">Your Business</BdLogo>
+			</NuxtLink>
 			<nav>
 				<!-- [bd:store] -->
 				<NuxtLink to="/store">Store</NuxtLink>

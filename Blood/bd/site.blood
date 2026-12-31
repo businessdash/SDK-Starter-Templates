@@ -1,0 +1,162 @@
+/// What every request shares: the settings read at start, and the read cache.
+namespace bd
+
+pub struct Settings {
+    host: str = "https://businessdash.us"
+    /// None until the site id and the key are both set.
+    client: Option<Client> = .None
+    revalidation_secret: str = ""
+    origin: str = "http://localhost:8080"
+    cache_ttl_ms: u64 = 300_000
+    contact_form: str = "general-inquiry"
+    quiz: str = ""
+    oauth_providers: Vec<str> = []
+    public_dir: str = "Public"
+}
+
+priv struct Paid { key: str, reason: str, until_ns: u64 }
+
+priv struct CacheEntry { key: str, tags: Vec<str>, value: js.Val, until_ns: u64 }
+
+pub shareable service Site {
+    fn settings() -> Settings;
+    fn cached(key: str, now_ns: u64) -> Option<js.Val>;
+    /// The value kept under `key`, even past its time. For the page's frame,
+    /// which is drawn without waiting on Business Dash.
+    fn last(key: str) -> Option<js.Val>;
+    fn keep(key: str, tags: Vec<str>, value: js.Val, until_ns: u64, now_ns: u64);
+    /// Drops every entry carrying any of `tags`, and says how many went.
+    fn purge(tags: Vec<str>) -> u64;
+    /// Who the paywall let in lately, and why (paywall.blood). Apart from the
+    /// pages' answers, so customers can't push those out.
+    fn paid(key: str, now_ns: u64) -> Option<str>;
+    fn keep_paid(key: str, reason: str, until_ns: u64, now_ns: u64);
+    fn drop_paid(key: str);
+}
+
+/// Keys can hold a visitor's search, so the cache needs a ceiling.
+priv const MAX_ENTRIES: u64 = 400
+priv const MAX_PAID: u64 = 5_000
+
+pub layer SiteLive(move config: Settings): Site {
+    let entries: std.sync.Mutex<Vec<CacheEntry>> = std.sync.Mutex.new<Vec<CacheEntry>>([])
+    let paying: std.sync.Mutex<Vec<Paid>> = std.sync.Mutex.new<Vec<Paid>>([])
+
+    fn settings() -> Settings { config.clone() }
+
+    fn cached(key: str, now_ns: u64) -> Option<js.Val> {
+        entries.with { mut xs =>
+            for e in xs { if e.key == key && e.until_ns > now_ns { return .Some(e.value.clone()) } }
+            .None
+        }
+    }
+
+    fn last(key: str) -> Option<js.Val> {
+        entries.with { mut xs =>
+            for e in xs { if e.key == key { return .Some(e.value.clone()) } }
+            .None
+        }
+    }
+
+    fn keep(key: str, tags: Vec<str>, value: js.Val, until_ns: u64, now_ns: u64) {
+        let entry = CacheEntry { key: key.clone(), tags: tags.clone(), value: value.clone(), until_ns }
+        entries.with { mut xs =>
+            let next: Vec<CacheEntry> = []
+            for e in move std.mem.take(mut xs) { if e.key != entry.key && e.until_ns > now_ns { next.push(move e) } }
+            while next.len() >= MAX_ENTRIES { let _ = try next.remove(0) }
+            next.push(move entry)
+            xs = move next
+        }
+    }
+
+    fn purge(tags: Vec<str>) -> u64 {
+        entries.with { mut xs =>
+            let next: Vec<CacheEntry> = []
+            let dropped: u64 = 0
+            for e in move std.mem.take(mut xs) {
+                let hit = false
+                for t in e.tags { if tags.contains(t) { hit = true } }
+                if hit { dropped += 1 } else { next.push(move e) }
+            }
+            xs = move next
+            dropped
+        }
+    }
+
+    fn paid(key: str, now_ns: u64) -> Option<str> {
+        paying.with { mut xs =>
+            for x in xs { if x.key == key && x.until_ns > now_ns { return .Some(x.reason.clone()) } }
+            .None
+        }
+    }
+
+    fn keep_paid(key: str, reason: str, until_ns: u64, now_ns: u64) {
+        let entry = Paid { key: key.clone(), reason: reason.clone(), until_ns }
+        paying.with { mut xs =>
+            let next: Vec<Paid> = []
+            for x in move std.mem.take(mut xs) { if x.key != entry.key && x.until_ns > now_ns { next.push(move x) } }
+            while next.len() >= MAX_PAID { let _ = try next.remove(0) }
+            next.push(move entry)
+            xs = move next
+        }
+    }
+
+    fn drop_paid(key: str) {
+        paying.with { mut xs =>
+            let next: Vec<Paid> = []
+            for x in move std.mem.take(mut xs) { if x.key != key { next.push(move x) } }
+            xs = move next
+        }
+    }
+}
+
+pub fn client() -> Client needs { Site } fails { Error } {
+    match Site.settings().client {
+        .Some(c) => c.clone()
+        .None => fail .NotConfigured
+    }
+}
+
+pub fn configured() -> bool needs { Site } { Site.settings().client.is_some() }
+
+/// Read through the cache. Only a good answer is kept: a failed read must not
+/// pin an error in place, so the caller falls back and the next visitor tries
+/// again.
+pub fn read(key: str, tags: Vec<str>, load: Client -> Option<js.Val>) -> Option<js.Val> needs { Site, std.sys.Clock } {
+    read_for(key, tags, Site.settings().cache_ttl_ms, load)
+}
+
+pub fn read_for(key: str, tags: Vec<str>, ttl_ms: u64, load: Client -> Option<js.Val>) -> Option<js.Val> needs { Site, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if Site.cached(key, now) is .Some(v) { return .Some(v) }
+    let .Ok(c) = try client() else { return .None }
+    match load(c) {
+        .Some(v) => {
+            let done = std.sys.Clock.now()
+            Site.keep(key, tags, v, done.saturating_add(ttl_ms.saturating_mul(1_000_000)), done)
+            .Some(v)
+        }
+        .None => .None
+    }
+}
+
+/// The answer, or none with a line in the server's log saying why.
+pub fn heard(move r: Result<js.Val, Error>) -> Option<js.Val> needs { std.sys.Stdio } {
+    match move r {
+        .Ok(v) => .Some(move v)
+        .Err(e) => { std.sys.Stdio.eprintln(e.log_line()); .None }
+    }
+}
+
+test "the cache drops by tag and by time" {
+    provide { SiteLive(Settings {}) } {
+        Site.keep("a", ["bd:blog"], .Num(1.0), 100, 0)
+        Site.keep("b", ["bd:catalog"], .Num(2.0), 100, 0)
+        assert Site.cached("a", 50).is_some()
+        assert Site.cached("a", 200).is_none()
+        assert Site.last("a").is_some() && Site.last("c").is_none()
+        assert Site.purge(["bd:blog"]) == 1
+        assert Site.cached("a", 50).is_none()
+        assert Site.cached("b", 50).is_some()
+    }
+}

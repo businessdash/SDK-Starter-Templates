@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:businessdash_sdk/businessdash_sdk.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -5,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_state.dart';
 import 'bd_scope.dart';
+import 'layout.dart';
 import 'shop_parts.dart';
 
 // The reviews' parts. [ReviewsPage] lays them out; you can move, restyle,
@@ -52,6 +55,11 @@ class ReviewSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final average = summary.average;
+    // Room for the longest count, at the customer's text size.
+    final scaler = MediaQuery.textScalerOf(context);
+    final countWidth = scaler.scale(8.0 *
+        summary.histogram.fold(
+            2, (most, row) => max(most, '${row.count}'.length)));
     return Card.outlined(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -86,7 +94,7 @@ class ReviewSummaryCard extends StatelessWidget {
                       child: Row(
                         spacing: 8,
                         children: [
-                          SizedBox(width: 32, child: Text('${row.stars} ★', style: theme.textTheme.bodySmall)),
+                          SizedBox(width: scaler.scale(32), child: Text('${row.stars} ★', style: theme.textTheme.bodySmall)),
                           Expanded(
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(4),
@@ -94,7 +102,7 @@ class ReviewSummaryCard extends StatelessWidget {
                             ),
                           ),
                           SizedBox(
-                            width: 28,
+                            width: countWidth,
                             child: Text('${row.count}', textAlign: TextAlign.end, style: theme.textTheme.bodySmall),
                           ),
                         ],
@@ -183,7 +191,7 @@ class ReviewCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
-                style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
                 onPressed: () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
                 child: Text('Read on $platform'),
               ),
@@ -198,7 +206,10 @@ class ReviewCard extends StatelessWidget {
 /// the customer portal as the signed-in customer. The business approves it
 /// before it shows.
 class ReviewWriter extends StatefulWidget {
-  const ReviewWriter({super.key});
+  const ReviewWriter({super.key, this.jobId});
+
+  /// Ties the review to one of the customer's jobs, which starts it at 5 stars.
+  final String? jobId;
 
   @override
   State<ReviewWriter> createState() => _ReviewWriterState();
@@ -206,7 +217,7 @@ class ReviewWriter extends StatefulWidget {
 
 class _ReviewWriterState extends State<ReviewWriter> {
   bool _open = false;
-  int _rating = 0;
+  late int _rating = widget.jobId == null ? 0 : 5;
   final _title = TextEditingController();
   final _body = TextEditingController();
   bool _sending = false;
@@ -223,7 +234,7 @@ class _ReviewWriterState extends State<ReviewWriter> {
   Future<void> _send(BdClient client, AppState app) async {
     final token = app.sessionToken;
     if (token == null) return;
-    final check = Reviews.check(rating: _rating, title: _title.text, body: _body.text);
+    final check = Reviews.check(rating: _rating, title: _title.text, body: _body.text, jobId: widget.jobId);
     final review = check.review;
     if (review == null) {
       setState(() => _problem = check.error);
@@ -253,12 +264,16 @@ class _ReviewWriterState extends State<ReviewWriter> {
     final theme = Theme.of(context);
     final app = AppScope.of(context);
     final client = BdScope.of(context).client;
-    if (_sent) return Text(Reviews.sent, style: TextStyle(color: Colors.green.shade700));
+    final jobId = widget.jobId;
+    if (_sent) return Text(jobId == null ? Reviews.sent : AccountText.reviewSent, style: TextStyle(color: okColor(context)));
     if (!app.signedIn || client == null) {
       return OutlinedButton(
         onPressed: () => app.showTab(context, AppTab.account),
         child: const Text('Sign in to write a review'),
       );
+    }
+    if (!_open && jobId != null) {
+      return OutlinedButton(onPressed: () => setState(() => _open = true), child: const Text('Leave a review'));
     }
     if (!_open) {
       return FilledButton(onPressed: () => setState(() => _open = true), child: const Text('Write a review'));
@@ -297,7 +312,7 @@ class _ReviewWriterState extends State<ReviewWriter> {
           ),
         ),
         if (_problem != null) Text(_problem!, style: TextStyle(color: theme.colorScheme.error)),
-        Row(
+        Wrap(
           spacing: 8,
           children: [
             FilledButton(

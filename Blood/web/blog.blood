@@ -1,0 +1,270 @@
+/// The blog: the list with its category and tag filters, one post, and the
+/// like and comment endpoints for signed-in customers.
+///
+/// A post's HTML is rebuilt from an allowlist before it reaches the page, and a
+/// form its author put in it is drawn there. The like button and comments are
+/// custom elements (Public/shop/blog-elements.js); signed out, they lead to
+/// sign-in and back.
+namespace web
+
+priv const POSTS: i64 = 12
+
+priv fn blog_page(title: str, content: html.Html) -> Page {
+    let p = page(title, content.clone())
+    p.head = stylesheets(["bd-pages.css", "bd-blog.css"])
+    p.main_class = "bd-page"
+    p
+}
+
+priv fn blog_unconnected() -> html.Html {
+    html"""
+        <div class="bd-empty">The blog isn't connected yet. Add your BD env, then publish a post in Business Dash.</div>
+        """
+}
+
+/// `/blog?category=..&tag=..`, leaving out what is empty.
+pub fn link_to(path: str, query: [bd.Pair]) -> str {
+    let out = path.clone()
+    let first = true
+    for p in query {
+        if p.value.len() == 0 { continue }
+        out.push(if first { "?" } else { "&" })
+        out.push("${bd.esc(p.name)}=${bd.esc(p.value)}")
+        first = false
+    }
+    out
+}
+
+priv fn filter_link(label: str, href: str, current: bool) -> html.Html {
+    html"""
+        <li><a ${html.attr_if("aria-current", "true", current)} href="${href}">${label}</a></li>
+        """
+}
+
+/// One page of posts, pinned first on the first page. A tag is matched here,
+/// over the newest 50, because the API filters by category only.
+pub fn blog(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if !bd.configured() { return send(200, blog_page("Blog", blog_unconnected())) }
+    let category = query(req, "category") ?? ""
+    let tag = query(req, "tag") ?? ""
+    let cursor = ""
+    if txt.whole(query(req, "cursor") ?? "") is .Some(n) { cursor = "$n" }
+
+    let limit = if tag.len() == 0 { POSTS } else { 50 }
+    let list = bd.read("blog:page:$limit:$cursor:${bd.esc(category)}", ["bd:blog"], { c => bd.heard(try bd.posts(c, limit, cursor, category)) }) ?? .Null
+    let categories = bd.read("blog:categories", ["bd:blog"], { c => bd.heard(try bd.blog_categories(c)) }) ?? .Null
+    let tags = bd.read("blog:tags", ["bd:blog"], { c => bd.heard(try bd.blog_tags(c)) }) ?? .Null
+
+    let pinned: Vec<js.Ref> = []
+    let rest: Vec<js.Ref> = []
+    for post in list.k("items").items() {
+        if tag.len() > 0 && !post.k("tags").strs().contains(tag) { continue }
+        if cursor.len() == 0 && post.k("isPinned").yes() { pinned.push(post) } else { rest.push(post) }
+    }
+    for post in rest { pinned.push(post) }
+
+    let heading = "From the blog"
+    let title = "Blog"
+    let description = ""
+    let category_links: Vec<html.Html> = [filter_link("All", link_to("/blog", [bd.pair("tag", tag)]), category.len() == 0)]
+    for item in categories.k("items").items() {
+        let id = item.k("id").s()
+        if id == category && id.len() > 0 {
+            heading = item.k("name").s()
+            title = "$heading · Blog"
+            description = item.k("description").s()
+        }
+        category_links.push(filter_link(item.k("name").s(), link_to("/blog", [bd.pair("category", id), bd.pair("tag", tag)]), id == category))
+    }
+    let tag_links: Vec<html.Html> = []
+    for t in tags.k("items").strs() {
+        let on = t == tag
+        tag_links.push(filter_link("#$t", link_to("/blog", [bd.pair("category", category), bd.pair("tag", if on { "" } else { t })]), on))
+    }
+
+    let cards: Vec<html.Html> = []
+    for i in 0..pinned.len() { cards.push(post_card(pinned[i], i == 0 && cursor.len() == 0)) }
+
+    let next = list.k("nextCursor").text() ?? ""
+    if list.k("nextCursor").int() is .Some(n) { next = "$n" }
+    if tag.len() > 0 { next = "" }
+
+    let content = html"""
+        <div class="bd-section__lead">
+          <span class="bd-section__eyebrow">Blog</span>
+          <h1 class="bd-section__title">${heading}</h1>
+          ${if description.len() > 0 { html"<p class=\"bd-section__sub\">${description}</p>" } else { none() }}
+        </div>
+        ${if category_links.len() == 1 && tag_links.len() == 0 { none() } else { html"""
+        <nav aria-label="Blog topics" class="blog-filters">
+          ${if category_links.len() > 1 { html"<ul>${category_links}</ul>" } else { none() }}
+          ${if tag_links.len() > 0 { html"<ul class=\"blog-filters__tags\">${tag_links}</ul>" } else { none() }}
+        </nav>
+        """ }}
+        ${if cards.len() == 0 { html"""
+        <div class="bd-empty">${if tag.len() > 0 || category.len() > 0 { "No posts here yet." } else { "No posts published yet. Write one in Business Dash and it'll appear here." }}</div>
+        """ } else { html"""
+        <ul class="posts">${cards}</ul>
+        """ }}
+        ${if cards.len() > 0 && next.len() > 0 { html"""
+        <p class="posts__more"><a class="bd-btn bd-btn--ghost" href="${link_to("/blog", [bd.pair("category", category), bd.pair("cursor", next)])}">Older posts</a></p>
+        """ } else { none() }}
+        """
+    send(200, blog_page(title, content))
+}
+
+/// A post in the list: cover, Pinned, date, reading time, title, excerpt and
+/// author. The first on the first page is drawn larger.
+priv fn post_card(p: js.Ref, lead: bool) -> html.Html {
+    let image = p.k("imageUrl").s()
+    let excerpt = p.k("excerpt").s()
+    let author = p.k("authorName").s()
+    let minutes = post_html.reading_minutes(p.k("content").text() ?? excerpt.clone())
+    html"""
+        <li class="${if lead { "bd-card post-card post-card--lead" } else { "bd-card post-card" }}">
+          <a class="post-card__link" href="/blog/${bd.esc(p.k("slug").s())}">
+            ${if image.len() > 0 { html"<img alt=\"\" class=\"post-card__img\" loading=\"lazy\" referrerpolicy=\"no-referrer\" src=\"${image}\">" } else { none() }}
+            <div class="post-card__body">
+              <p class="post-card__meta">
+                ${if p.k("isPinned").yes() { html"<span class=\"bd-badge\">Pinned</span>" } else { none() }}
+                <span>${txt.long_date(p.k("publishedAt").s())}</span>
+                <span>· ${minutes} min read</span>
+              </p>
+              <h2>${p.k("title")}</h2>
+              ${if excerpt.len() > 0 { html"<p class=\"post-card__excerpt\">${excerpt}</p>" } else { none() }}
+              ${if author.len() > 0 { html"<p class=\"post-card__author\">${author}</p>" } else { none() }}
+            </div>
+          </a>
+        </li>
+        """
+}
+
+/// Only web, mail, same-site and in-page links; anything else goes nowhere.
+priv fn cta_href(raw: str) -> str {
+    let href = txt.trim(raw)
+    let low = href.lower()
+    if low.starts_with("http:") || low.starts_with("https:") || low.starts_with("mailto:") || href.starts_with("/") || href.starts_with("#") { href } else { "#" }
+}
+
+pub fn post(req: http.Request, slug: str) -> http.Response needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let connected = try bd.client()
+    let .Ok(c) = connected else { return send(200, blog_page("Blog", blog_unconnected())) }
+    let found = bd.read("blog:post:${bd.esc(slug)}", ["bd:blog", "bd:blog:$slug"], { c2 => bd.heard(try bd.post_by_slug(c2, slug)) }) ?? .Null
+    let p = found.k("post")
+    if !p.is_obj() {
+        // A 404, so the page isn't indexed; a link back still shows.
+        return send(404, blog_page("Post not found", html"""
+            <div class="bd-empty">That post isn't available. <a href="/blog">See all posts</a></div>
+            """))
+    }
+
+    let who = signed_in(req)
+    let session: Option<str> = if who is .Some(w) { .Some(w.token.clone()) } else { .None }
+    let likes = (try bd.like_status(c, slug, session)).ok() ?? js.obj().with("liked", .Bool(false)).with("likesCount", js.int_of(p.k("likes").count()))
+    let comments = (try bd.comments(c, slug)).ok() ?? .Null
+    let here = "/blog/${bd.esc(slug)}"
+    let sign_in = "/my-account?next=${bd.esc(here)}"
+    let title = p.k("title").s()
+    let avatar = p.k("authorAvatarUrl").s()
+    let author = p.k("authorName").s()
+    let cover = p.k("imageUrl").s()
+    let label = p.k("ctaLabel").s()
+    let has_cta = p.k("ctaHref").s().len() > 0 && label.len() > 0
+    let tags = p.k("tags").strs()
+
+    // A paywalled post comes back cut short, so its text is not shown at all,
+    // and neither are its forms.
+    let paywalled = found.k("access").s() == "paywall"
+    let pieces = if paywalled { PostBody { html: none(), forms: false } } else { post_body(p.k("content").s(), p.k("slug").s()) }
+    let body = if paywalled { html"""
+        <div class="bd-empty">This post is for members.<p><a class="bd-btn" href="${sign_in}">Sign in to read it</a></p></div>
+        """ } else { pieces.html }
+
+    let content = html"""
+        <article class="post">
+          <a class="post__back" href="/blog">← All posts</a>
+          <header class="post__head">
+            <h1>${title}</h1>
+            <p class="post__meta">
+              ${if avatar.len() > 0 { html"<img alt=\"\" referrerpolicy=\"no-referrer\" src=\"${avatar}\">" } else { none() }}
+              ${if author.len() > 0 { html"<span>${author}</span>" } else { none() }}
+              <span>${txt.long_date(p.k("publishedAt").s())}</span>
+              <span>· ${post_html.reading_minutes(p.k("content").s())} min read</span>
+            </p>
+          </header>
+          ${if cover.len() > 0 { html"<img alt=\"\" class=\"post__cover\" referrerpolicy=\"no-referrer\" src=\"${cover}\">" } else { none() }}
+          ${body}
+          ${if has_cta { html"""
+          <aside class="bd-card post__cta">
+            ${if p.k("ctaDescription").s().len() > 0 { html"<p>${p.k("ctaDescription").s()}</p>" } else { none() }}
+            <a class="bd-btn" href="${cta_href(p.k("ctaHref").s())}">${label}</a>
+          </aside>
+          """ } else { none() }}
+          ${if tags.len() > 0 { html"""
+          <ul class="post__tags">${html.each(tags, { t => html"<li><a href=\"${link_to("/blog", [bd.pair("tag", t)])}\">#${t}</a></li>" })}</ul>
+          """ } else { none() }}
+          <bd-post-like data-like-url="${here}/like" data-sign-in-href="${sign_in}">
+            ${data(js.obj()
+                .with("likes", js.obj().with("liked", .Bool(likes.k("liked").yes())).with("likesCount", js.int_of(likes.k("likesCount").count())))
+                .with("signedIn", .Bool(session.is_some())))}
+          </bd-post-like>
+        </article>
+        <bd-post-comments data-comment-url="${here}/comment" data-sign-in-href="${sign_in}">
+          ${data(js.obj().with("comments", list_or_empty(comments.k("items"))).with("signedIn", .Bool(session.is_some())))}
+        </bd-post-comments>
+        """
+    let out = blog_page("$title · Blog", content)
+    out.scripts = if pieces.forms { html"${module("blog-elements.js")}${module("form-elements.js")}" } else { module("blog-elements.js") }
+    send(200, out)
+}
+
+/// A post's text with its forms drawn in, and whether it has any.
+priv struct PostBody { html: html.Html, forms: bool }
+
+/// The post's text, with each of its forms drawn where the author put it. A
+/// form Business Dash no longer shows is left out, and the text either side of
+/// it joins up again. What a form sends says it came from this post.
+priv fn post_body(content: str, post: str) -> PostBody needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let out: Vec<html.Html> = []
+    let text = ""
+    let forms = false
+    for part in post_forms.split(post_html.safe(content)) {
+        match part {
+            .Html(piece) => text.push(piece)
+            .Form { slug, name: _, url: _ } => {
+                let .Some(form) = post_form(slug, post) else { continue }
+                if text.len() > 0 { out.push(html"<div class=\"post__body\">${made(text)}</div>"); text = "" }
+                out.push(html"<div class=\"post__form\">${form}</div>")
+                forms = true
+            }
+        }
+    }
+    if txt.trim(text).len() > 0 { out.push(html"<div class=\"post__body\">${made(text)}</div>") }
+    PostBody { html: html"${out}", forms }
+}
+
+pub fn list_or_empty(r: js.Ref) -> js.Val { if r.is_list() { r.own() } else { js.list() } }
+
+/// Like or unlike, for the signed-in customer: `{liked, likesCount}` or `{error}`.
+pub fn like(req: http.Request, slug: str) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if json_refusal(req) is .Some(no) { return no }
+    let .Ok(c) = try bd.client() else { return refuse(503, "The blog isn't connected yet.") }
+    let .Some(session) = cookie(req, SESSION_COOKIE) else { return refuse(401, "Sign in to like posts.") }
+    let .Some(r) = bd.heard(try bd.toggle_like(c, slug, session)) else { return refuse(502, "Couldn't save your like. Try again.") }
+    json(200, js.obj().with("liked", .Bool(r.k("liked").yes())).with("likesCount", js.int_of(r.k("likesCount").count())))
+}
+
+/// `{content}` in; out, whether it shows now or waits for approval, and the
+/// comments as they are now.
+pub fn comment(req: http.Request, slug: str) -> http.Response needs { bd.Site, http.Client, std.sys.Stdio } {
+    if json_refusal(req) is .Some(no) { return no }
+    let .Ok(c) = try bd.client() else { return refuse(503, "The blog isn't connected yet.") }
+    let .Some(session) = cookie(req, SESSION_COOKIE) else { return refuse(401, "Sign in to comment.") }
+    let content = txt.trim(json_body(req).k("content").s())
+    if content.len() == 0 { return refuse(400, "Write something first.") }
+    if content.char_count() > 5000 { return refuse(400, "Comments are up to 5,000 characters.") }
+    let .Some(posted) = bd.heard(try bd.post_comment(c, slug, content, session)) else { return refuse(502, "Couldn't post your comment. Try again.") }
+    let now = (try bd.comments(c, slug)).ok() ?? .Null
+    json(200, js.obj().with("ok", .Bool(true)).with("approved", .Bool(posted.k("moderation").k("isApproved").yes()))
+        .with("comments", list_or_empty(now.k("items"))))
+}

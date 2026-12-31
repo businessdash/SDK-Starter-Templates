@@ -59,8 +59,7 @@ public struct BlogFilters: View {
     }
 
     private func chip(_ title: String, on: Bool, small: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(small ? .caption : .subheadline)
+        Button(action: action) { Text(title).font(small ? .caption : .subheadline).touchSized() }
             .tint(on ? .accentColor : .secondary)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -84,10 +83,9 @@ public struct PostCard: View {
                 CoverImage(url: image, height: lead ? 180 : 120)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
-            HStack(spacing: 6) {
+            FlowLayout(spacing: 6) {
                 if post.isPinned == true { Badge("Pinned") }
-                Text(PostHtml.date(post.publishedAt))
-                Text("· \(PostHtml.readingMinutes(post.content ?? post.excerpt)) min read")
+                Text("\(PostHtml.date(post.publishedAt)) · \(PostHtml.readingMinutes(post.content ?? post.excerpt)) min read")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -114,15 +112,17 @@ public struct PostMeta: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
-            if let avatar = post.authorAvatarUrl, !avatar.isEmpty {
-                RemoteImage(url: avatar).frame(width: 24, height: 24).clipShape(Circle())
-            }
+        // The date goes under a long name.
+        FlowLayout(spacing: 6) {
             if let author = post.authorName, !author.isEmpty {
-                Text(author).fontWeight(.semibold)
+                HStack(spacing: 8) {
+                    if let avatar = post.authorAvatarUrl, !avatar.isEmpty {
+                        RemoteImage(url: avatar).frame(width: 24, height: 24).clipShape(Circle())
+                    }
+                    Text(author).fontWeight(.semibold)
+                }
             }
-            Text(PostHtml.date(post.publishedAt))
-            Text("· \(minutes) min read")
+            Text("\(PostHtml.date(post.publishedAt)) · \(minutes) min read")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
@@ -140,7 +140,7 @@ public struct MembersOnly: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("This post is for members.").font(.headline)
-            Button("Sign in to read it", action: onSignIn).buttonStyle(.borderedProminent)
+            Button(action: onSignIn) { Text("Sign in to read it").touchSized() }.buttonStyle(.borderedProminent)
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -161,7 +161,7 @@ public struct PostCTA: View {
            let url = URL(string: href), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
             VStack(alignment: .leading, spacing: 10) {
                 if let description = post.ctaDescription, !description.isEmpty { Text(description) }
-                Link(label, destination: url).buttonStyle(.borderedProminent)
+                Link(destination: url) { Text(label).touchSized() }.buttonStyle(.borderedProminent)
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,17 +210,17 @@ public struct LikeButton: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        FlowLayout(spacing: 10) {
             if signedIn {
                 Button(action: onToggle) {
-                    Label(likes?.liked == true ? "Liked" : "Like", systemImage: likes?.liked == true ? "heart.fill" : "heart")
+                    Label(likes?.liked == true ? "Liked" : "Like", systemImage: likes?.liked == true ? "heart.fill" : "heart").touchSized()
                 }
                 .buttonStyle(.bordered)
                 .tint(likes?.liked == true ? .pink : .primary)
                 .disabled(liking)
             } else {
                 Button(action: onSignIn) {
-                    Label("Sign in to like", systemImage: "heart")
+                    Label("Sign in to like", systemImage: "heart").touchSized()
                 }
                 .buttonStyle(.bordered)
             }
@@ -271,11 +271,11 @@ public struct PostComments: View {
                 TextField("Add a comment", text: $draft, axis: .vertical)
                     .lineLimit(3...8)
                     .textFieldStyle(.roundedBorder)
-                Button(posting ? "Posting…" : "Post comment", action: onPost)
+                Button(action: onPost) { Text(posting ? "Posting…" : "Post comment").touchSized() }
                     .buttonStyle(.borderedProminent)
                     .disabled(posting || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else {
-                Button("Sign in to comment", action: onSignIn).buttonStyle(.bordered)
+                Button(action: onSignIn) { Text("Sign in to comment").touchSized() }.buttonStyle(.bordered)
             }
             if let note {
                 Text(note).font(.footnote).foregroundStyle(noteOK ? Color.secondary : Color.red)
@@ -297,7 +297,7 @@ public struct CommentRow: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            FlowLayout(spacing: 6) {
                 Text(comment.authorName ?? "Reader").font(.subheadline.weight(.semibold))
                 Text(PostHtml.date(comment.createdAt)).font(.caption).foregroundStyle(.secondary)
             }

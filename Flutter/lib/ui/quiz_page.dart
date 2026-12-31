@@ -3,6 +3,7 @@ import 'package:businessdash_forms/businessdash_forms.dart';
 import 'package:flutter/material.dart';
 
 import '../forms/demo_quiz.dart';
+import 'layout.dart';
 
 /// A BusinessDash quiz in native widgets: no web view.
 ///
@@ -69,13 +70,16 @@ class _QuizPageState extends State<QuizPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Quiz')),
-        body: _quizzes != null
-            ? BdQuiz(
-                source: BdQuizSource.practice(widget.quiz),
-                quizzes: _quizzes!,
-                onDone: _done)
-            : BdQuiz.controller(_sample!,
-                page: BdQuizPage.practice(const _SampleQuiz()), onDone: _done),
+        body: PageWidth(
+          child: _quizzes != null
+              ? BdQuiz(
+                  source: BdQuizSource.practice(widget.quiz),
+                  quizzes: _quizzes!,
+                  onDone: _done)
+              : BdQuiz.controller(_sample!,
+                  page: BdQuizPage.practice(const _SampleQuiz()),
+                  onDone: _done),
+        ),
       );
 }
 

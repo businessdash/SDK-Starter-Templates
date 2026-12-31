@@ -125,6 +125,8 @@ enum Reviews {
         let rating: Int
         let title: String?
         let body: String
+        /// The customer's job it's about; left out for a review of the business.
+        var jobId: String? = nil
     }
 
     enum Checked: Equatable {

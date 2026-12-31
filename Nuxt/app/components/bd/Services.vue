@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Service } from "../../../server/api/bd/home.get";
 
-defineProps<{ services: Service[] }>();
+defineProps<{ heading?: string; services: Service[] }>();
 
 function formatPrice(s: Service): string {
 	if (typeof s.basePrice !== "number") return "Quote on request";
@@ -14,7 +14,7 @@ function formatPrice(s: Service): string {
 	<section class="bd-section" id="services">
 		<div class="bd-section__lead">
 			<span class="bd-section__eyebrow">What we do</span>
-			<h2 class="bd-section__title">Services</h2>
+			<h2 class="bd-section__title">{{ heading ?? 'Services' }}</h2>
 			<p class="bd-section__sub">
 				Clear scope, clear price. Add-ons quoted before any work starts.
 			</p>

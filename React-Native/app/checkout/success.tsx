@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'react-native'
 
 import { noteCart, refreshCartCount } from '@/bd/cart-count'
 import { getBd } from '@/bd/client'
@@ -41,10 +41,10 @@ export default function OrderScreen() {
   if (status === undefined) return <ActivityIndicator style={{ padding: 32 }} />
 
   return (
-    <View style={styles.screen}>
+    <ScrollView style={{ backgroundColor: '#fff' }} contentContainerStyle={styles.screen}>
       <Text style={styles.icon}>{status?.paid ? '✓' : '…'}</Text>
       <Text style={styles.title}>{status?.paid ? 'Thank you for your order' : 'Your order'}</Text>
-      <Text style={[ui.muted, { textAlign: 'center' }]}>
+      <Text style={[ui.muted, { maxWidth: '100%', textAlign: 'center' }]}>
         {status?.paid
           ? status.email
             ? `Your payment went through. A receipt is on its way to ${status.email}.`
@@ -62,12 +62,12 @@ export default function OrderScreen() {
       >
         <Text style={ui.buttonText}>Continue shopping</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 32, gap: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+  screen: { flexGrow: 1, padding: 32, gap: 16, alignItems: 'center', justifyContent: 'center' },
   icon: { fontSize: 54, color: shop.ok },
-  title: { fontSize: 22, fontWeight: '800', color: shop.text },
+  title: { fontSize: 22, fontWeight: '800', color: shop.text, textAlign: 'center' },
 })

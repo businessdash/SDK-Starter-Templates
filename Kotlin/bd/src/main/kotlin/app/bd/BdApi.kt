@@ -25,7 +25,8 @@ import kotlinx.serialization.json.JsonElement
  * Pass the tokens the calls need and each call sends the right header:
  * [sessionToken] for anything about a signed-in customer, [cartVisitor] for an
  * anonymous shopper's cart, [portalOrganizationId] to pick one company's
- * portal, [visitorKey] for the consent banner.
+ * portal, [visitorKey] for the consent banner, [donorToken] (the
+ * `bd_donor_token` in a donor's emailed link) for their monthly gifts.
  */
 public class BdApi(
     public val client: BdClient,
@@ -33,6 +34,7 @@ public class BdApi(
     public val cartVisitor: String? = null,
     public val portalOrganizationId: String? = null,
     public val visitorKey: String? = null,
+    public val donorToken: String? = null,
 ) {
     /** The site id, escaped for a path. Not `site`: that is a JS SDK group. */
     internal val siteSegment: String get() = segment(client.siteId)
@@ -54,6 +56,7 @@ public class BdApi(
                     BdApiHeader.PortalOrg -> "X-BD-Customer-Portal-Org" to portalOrganizationId
                     BdApiHeader.VisitorKey -> "x-bd-visitor" to visitorKey
                     BdApiHeader.AuthSession -> "x-bd-session" to sessionToken
+                    BdApiHeader.DonorToken -> "x-bd-donor-token" to donorToken
                 }
                 if (value != null) put(name, value)
             }
@@ -63,7 +66,7 @@ public class BdApi(
 }
 
 /** The customer headers a call sends, as the JS SDK names them. */
-internal enum class BdApiHeader { Session, CartVisitor, PortalOrg, VisitorKey, AuthSession }
+internal enum class BdApiHeader { Session, CartVisitor, PortalOrg, VisitorKey, AuthSession, DonorToken }
 
 /** Every call the JS SDK makes. See [BdApi]. */
 public fun BdClient.api(
@@ -71,4 +74,5 @@ public fun BdClient.api(
     cartVisitor: String? = null,
     portalOrganizationId: String? = null,
     visitorKey: String? = null,
-): BdApi = BdApi(this, sessionToken, cartVisitor, portalOrganizationId, visitorKey)
+    donorToken: String? = null,
+): BdApi = BdApi(this, sessionToken, cartVisitor, portalOrganizationId, visitorKey, donorToken)

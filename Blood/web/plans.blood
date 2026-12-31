@@ -1,0 +1,252 @@
+/// The plans, buying one, the paywall and the members page.
+///
+/// Monthly / Yearly is a pair of links and every buy button posts, so it all
+/// works without JavaScript.
+namespace web
+
+priv const PLANS: str = "/subscriptions"
+priv const CHECKOUT_FAILED: str = "We couldn't start your checkout. Please try again in a minute."
+
+pub fn plans(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    plans_page(200, req, query(req, "billing") ?? "", "")
+}
+
+/// The plans for sale: none before the first is published or without keys,
+/// and nothing when Business Dash didn't answer.
+priv fn published() -> Option<js.Val> needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if !bd.configured() { return .Some(js.list()) }
+    let found = bd.read("subscriptions", ["bd:subscriptions"], { c => bd.heard(try bd.subscriptions(c)) }) ?? .Null
+    let items = found.k("items").own()
+    // Neither is kept, so the first plan published shows straight away.
+    if items.r().len() == 0 { let _ = bd.Site.purge(["bd:subscriptions"]) }
+    if !items.r().is_list() { return .None }
+    .Some(items)
+}
+
+priv fn plans_page(status: u16, req: http.Request, billing: str, problem: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let back = query(req, "status") ?? ""
+    let list = published()
+    let body = if list is .Some(items) { plans_offered(bd.plans.page(items.r().items(), billing).r()) } else {
+        html"<p class=\"notice notice-error\" role=\"alert\">We couldn't load the plans just now. Please try again in a minute.</p>"
+    }
+    let content = html"""
+        <div class="plans">
+          <h1>Plans</h1>
+          <p class="muted">Pick the one that suits you. You can change or cancel it from your account.</p>
+          ${if back == "success" { html"<p class=\"notice\" role=\"status\">Thank you. Your plan will show on <a href=\"/my-account\">your account</a> in a moment.</p>" } else { none() }}
+          ${if back == "cancelled" { html"<p class=\"notice\" role=\"status\">You left before paying, so nothing was charged.</p>" } else { none() }}
+          ${if problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\">${problem}</p>" } else { none() }}
+          ${body}
+        </div>
+        """
+    let p = shop_page(req, "Plans", content)
+    p.head = stylesheets(["bd-pages.css", "bd-shop.css", "bd-plans.css"])
+    send(status, p)
+}
+
+priv fn plans_offered(p: js.Ref) -> html.Html {
+    let sample = p.k("isSample").yes()
+    let period = p.k("period").s()
+    let list = p.k("plans").items()
+    let with_features: u64 = 0
+    for plan in list { if plan.k("features").len() > 0 { with_features += 1 } }
+    html"""
+        ${if sample { html"<p class=\"plans-note\">These are sample plans. Publish yours in Business Dash under Store, then Plans, and they appear here.</p>" } else { none() }}
+        ${if p.k("periods").len() > 0 { html"""
+        <nav class="plans-switch" aria-label="How often you pay">${html.each(p.k("periods").items(), { x => html"""
+          <a href="/subscriptions?billing=${x.k("id").s()}" ${html.attr_if("aria-current", "true", x.k("selected").yes())}>${x.k("label")}</a>
+          """ })}</nav>
+        """ } else { none() }}
+        <ul class="plans-list">${html.each(list, { plan => plan_offer(plan, period, sample) })}</ul>
+        ${if with_features > 1 { plans_compared(p) } else { none() }}
+        """
+}
+
+priv fn plan_offer(plan: js.Ref, period: str, sample: bool) -> html.Html {
+    let featured = plan.k("isFeatured").yes()
+    let image = plan.k("imageUrl").s()
+    html"""
+        <li class="${if featured { "plan-card plan-card--featured" } else { "plan-card" }}">
+          ${if image.len() > 0 { html"<img alt=\"\" loading=\"lazy\" src=\"${image}\">" } else { none() }}
+          <div class="plan-card__head">
+            <h2>${plan.k("name")}</h2>
+            ${if featured { html"<span class=\"plan-tag plan-tag--featured\">Recommended</span>" } else { none() }}
+          </div>
+          ${plan_line("muted", plan.k("tagline").s())}
+          ${if plan.k("price").is_obj() { html"<p class=\"plan-card__price\"><strong>${plan.k("price").k("amount")}</strong>${plan.k("price").k("per")}</p>" } else { none() }}
+          ${plan_line("", plan.k("price").k("promotion").s())}
+          ${plan_line("muted", plan.k("perPerson").s())}
+          ${plan_line("", plan.k("trial").s())}
+          ${plan_line("", plan.k("description").s())}
+          ${if plan.k("features").len() > 0 { html"<ul class=\"plan-card__features\">${html.each(plan.k("features").items(), { f => plan_feature(f) })}</ul>" } else { none() }}
+          ${plan_buy(plan, period, sample)}
+        </li>
+        """
+}
+
+priv fn plan_line(cls: str, words: str) -> html.Html {
+    if words.len() == 0 { return none() }
+    html"<p class=\"${cls}\">${words}</p>"
+}
+
+priv fn plan_feature(f: js.Ref) -> html.Html {
+    let soon = if f.k("comingSoon").yes() { html"<span class=\"plan-tag\">Coming soon</span>" } else { none() }
+    html"<li>${f.k("text")} ${soon}</li>"
+}
+
+/// The buttons. A sample's do nothing, and a plan without a price has none.
+priv fn plan_buy(plan: js.Ref, period: str, sample: bool) -> html.Html {
+    let others = plan.k("otherPrices").items()
+    if sample {
+        return html"""
+            <div class="plan-card__buy">
+              <button type="button" disabled>Sample plan</button>
+              ${html.each(others, { x => html"<p>${x.k("label")}: ${x.k("amount")}${x.k("per")}</p>" })}
+            </div>
+            """
+    }
+    if !plan.k("price").is_obj() { return none() }
+    let name = plan.k("name").s()
+    html"""
+        <form class="plan-card__buy" method="post" action="/subscriptions/${bd.esc(plan.k("id").s())}/checkout">
+          <input type="hidden" name="billing" value="${period}">
+          <button type="submit" name="priceId" value="${plan.k("price").k("id")}">Choose ${name}</button>
+          ${html.each(others, { x => plan_other(x, name) })}
+        </form>
+        """
+}
+
+priv fn plan_other(x: js.Ref, plan: str) -> html.Html {
+    html"""
+        <div class="plan-card__other">
+          <p>${x.k("label")}: <strong>${x.k("amount")}</strong>${x.k("per")}</p>
+          ${plan_line("muted", x.k("promotion").s())}
+          <button class="plan-quiet" type="submit" name="priceId" value="${x.k("id")}">Choose ${x.k("label")}<span class="plans-unseen"> for ${plan}</span></button>
+        </div>
+        """
+}
+
+priv fn plans_compared(p: js.Ref) -> html.Html {
+    let heads = html.each(p.k("plans").items(), { plan => html"<th scope=\"col\">${plan.k("name")}</th>" })
+    let rows: Vec<html.Html> = []
+    for row in p.k("comparison").items() {
+        let cells: Vec<html.Html> = []
+        let words = row.k("text").s()
+        for plan in p.k("plans").items() {
+            let mine = plan.k("features").items()
+            if mine.any({ f => f.k("text").s() == words && f.k("comingSoon").yes() }) {
+                cells.push(html"<td><span class=\"plan-tag\">Coming soon</span></td>")
+            } else if mine.any({ f => f.k("text").s() == words }) {
+                cells.push(html"<td><span aria-hidden=\"true\">✓</span><span class=\"plans-unseen\">Yes</span></td>")
+            } else {
+                cells.push(html"<td><span aria-hidden=\"true\">–</span><span class=\"plans-unseen\">No</span></td>")
+            }
+        }
+        rows.push(html"<tr><th scope=\"row\">${row.k("text")}</th>${cells}</tr>")
+    }
+    html"""
+        <section class="plans-compare">
+          <h2 id="compare-plans">Compare plans</h2>
+          <div class="plans-compare__scroll" role="region" aria-labelledby="compare-plans" tabindex="0">
+            <table><thead><tr><td></td>${heads}</tr></thead><tbody>${rows}</tbody></table>
+          </div>
+        </section>
+        """
+}
+
+// ── buying one ───────────────────────────────────────────────────────────
+
+/// Off to pay for a plan, as the signed-in customer. Business Dash checks both
+/// ids, and takes the amount from the plan.
+pub fn plan_checkout(req: http.Request, id: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let billing = post.text("billing")
+    let yearly = billing == "year"
+    let here = if yearly { "$PLANS?billing=year" } else { "$PLANS" }
+    let sign_in_first = "$ACCOUNT?next=${bd.esc(here)}"
+    let .Some(session) = cookie(req, SESSION_COOKIE) else { return redirect(sign_in_first) }
+    let .Ok(c) = try bd.client() else { return plans_page(422, req, billing, CHECKOUT_FAILED) }
+    let back = "${bd.Site.settings().origin}${here}${if yearly { "&" } else { "?" }}status="
+    match (try bd.plan_checkout_start(c, session, id, post.text("priceId"), "${back}success", "${back}cancelled")) {
+        .Ok(a) => {
+            let url = a.k("stripeUrl").s()
+            if url.starts_with("https://") { return redirect(url) }
+            std.sys.Stdio.eprintln("Business Dash gave no payment page for a plan")
+            plans_page(502, req, billing, CHECKOUT_FAILED)
+        }
+        .Err(e) => {
+            if e.status() == 401 { return redirect(sign_in_first) }
+            std.sys.Stdio.eprintln(e.log_line())
+            // Such as a plan already held, in words the customer can act on. A
+            // code like `invalid_request` has no spaces and isn't for them.
+            let said = if e.status() >= 400 && e.status() < 500 && e.message().contains(" ") { e.message() } else { "" }
+            plans_page(422, req, billing, txt.or(said, CHECKOUT_FAILED))
+        }
+    }
+}
+
+// ── the paywall ──────────────────────────────────────────────────────────
+
+/// The answer for someone who can't see a page, or none when they may. Make it
+/// the page's first line, before anything they'd pay for is loaded, and send
+/// the page with `private_page`:
+///
+///     if paywall(req, "pro") is .Some(no) { return no }
+///
+/// `name` is the plan's key or id; "" is any plan. Signed out, they sign in
+/// and come back; without the plan, they go to the plans page.
+pub fn paywall(req: http.Request, name: str) -> Option<http.Response> needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let access = bd.paywall(cookie(req, SESSION_COOKIE), name)
+    if access.allowed { return .None }
+    // Not to the plans page when nobody could say: they may have paid.
+    if access.reason == "unavailable" {
+        return .Some(private_page(503, page("Please try again", paywall_notice(req, access))))
+    }
+    .Some(redirect(paywall_link(req, access)))
+}
+
+/// Where they can do something about it.
+priv fn paywall_link(req: http.Request, access: bd.PaywallAccess) -> str {
+    if access.reason != "sign_in" { return "$PLANS" }
+    // A form's address can't be opened after signing in.
+    if posted(req) { return "$ACCOUNT" }
+    let asked = std.text.from_utf8_lossy(req.query())
+    let wanted = if asked.len() > 0 { "${path_of(req)}?${asked}" } else { path_of(req) }
+    let .Some(next) = safe_next(.Some(wanted)) else { return "$ACCOUNT" }
+    "$ACCOUNT?next=${bd.esc(next)}"
+}
+
+/// In place of part of a page:
+///
+///     let access = bd.paywall(cookie(req, SESSION_COOKIE), "pro")
+///     ${if access.allowed { reports() } else { paywall_notice(req, access) }}
+pub fn paywall_notice(req: http.Request, access: bd.PaywallAccess) -> html.Html {
+    let link = paywall_link(req, access)
+    match access.reason {
+        "sign_in" => paywall_card("Sign in to see this", "This is for customers with a plan. Sign in to check yours.", link, "Sign in")
+        "upgrade" => paywall_card("This is part of a paid plan", "Choose a plan to open it.", link, "See plans")
+        _ => paywall_card("We couldn't check your plan", "Please try again in a minute.", "", "")
+    }
+}
+
+priv fn paywall_card(title: str, words: str, link: str, action: str) -> html.Html {
+    html"""
+        <link rel="stylesheet" href="/bd-plans.css">
+        <section class="bd-paywall">
+          <h2>${title}</h2>
+          <p>${words}</p>
+          ${if link.len() > 0 { html"<p><a class=\"button bd-paywall__action\" href=\"${link}\">${action}</a></p>" } else { none() }}
+        </section>
+        """
+}
+
+/// Only customers with a plan see this one.
+pub fn members(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if paywall(req, "") is .Some(no) { return no }
+    private_page(200, page("Members", html"""
+        <h1>Members</h1>
+        <p>Welcome. This page is only for customers with a plan, so thank you for being one.</p>
+        <p>You can see, change or cancel your plan on <a href="/my-account">your account</a>.</p>
+        """))
+}

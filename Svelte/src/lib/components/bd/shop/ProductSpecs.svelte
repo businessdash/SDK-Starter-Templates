@@ -67,4 +67,8 @@
 		color: var(--text-muted);
 		font-weight: 500;
 	}
+	.features li,
+	.specs td {
+		overflow-wrap: anywhere;
+	}
 </style>

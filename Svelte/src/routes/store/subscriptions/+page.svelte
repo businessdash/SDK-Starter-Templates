@@ -3,134 +3,153 @@
 	import Header from '#lib/components/bd/Header.svelte';
 	import Footer from '#lib/components/bd/Footer.svelte';
 	import StoreNav from '#lib/components/bd/StoreNav.svelte';
-	import { formatCents } from '#lib/bd/cart-client.ts';
+	import PlanCard from '#lib/components/bd/plans/PlanCard.svelte';
+	import PlanCompare from '#lib/components/bd/plans/PlanCompare.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
-	let busyId = $state<string | null>(null);
+	let busy = $state(false);
 	let error = $state<string | null>(null);
 
-	function intervalLabel(interval: string): string {
-		return { day: 'day', week: 'week', month: 'mo', year: 'yr' }[interval] ?? interval;
-	}
+	const hrefFor = (period?: string) =>
+		period === 'year' ? '/store/subscriptions?billing=year' : '/store/subscriptions';
+	const signIn = $derived(
+		data.signedIn ? null : `/my-account?next=${encodeURIComponent(hrefFor(data.plans?.period))}`
+	);
+	const canCompare = $derived(
+		(data.plans?.plans.filter((plan) => plan.features.length) ?? []).length > 1
+	);
 
-	async function subscribe(id: string) {
-		busyId = id;
+	async function choose(planId: string, priceId: string) {
+		busy = true;
 		error = null;
 		try {
-			const res = await fetch(`/api/bd/subscriptions/${encodeURIComponent(id)}/checkout`, {
-				method: 'POST'
+			const res = await fetch(`/api/bd/subscriptions/${encodeURIComponent(planId)}/checkout`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ priceId, period: data.plans?.period })
 			});
 			const body = (await res.json()) as
 				{ ok: true; url: string } | { ok: false; error: string; signIn?: string };
-			if (body.ok) {
-				window.location.href = body.url;
-				return;
-			}
-			if (body.signIn) {
-				window.location.href = body.signIn;
-				return;
-			}
-			error = body.error;
-		} catch (err) {
-			error = err instanceof Error ? err.message : 'Network error.';
+			if (body.ok) window.location.href = body.url;
+			else if (body.signIn) window.location.href = body.signIn;
+			else error = body.error;
+		} catch {
+			error = "We couldn't open the checkout. Please try again in a minute.";
 		} finally {
-			busyId = null;
+			busy = false;
 		}
 	}
 </script>
 
-<svelte:head><title>Subscriptions</title></svelte:head>
+<svelte:head><title>Plans</title></svelte:head>
 
 <Header />
 <StoreNav cartCount={data.cartCount} />
 
 <main class="bd-section">
 	<div class="bd-section__lead">
-		<span class="bd-section__eyebrow">Memberships</span>
-		<h1 class="bd-section__title">Subscriptions</h1>
-		<p class="bd-section__sub">
-			Recurring plans from the BD subscriptions surface. Checkout hands off to Stripe in
-			subscription mode, and the plan shows up in your account.
-		</p>
+		<span class="bd-section__eyebrow">Plans</span>
+		<h1 class="bd-section__title">Choose your plan</h1>
+		<p class="bd-section__sub">You can see or cancel your plan in your account at any time.</p>
 	</div>
 
-	{#if !data.configured}
-		<div class="bd-empty">Store isn't connected.</div>
-	{:else if data.subscriptions.length === 0}
+	{#if !data.plans}
 		<div class="bd-empty">
-			No subscription offerings yet. Create one in the BD dashboard and sync it to Stripe.
+			We couldn't load our plans just now. Please try again in a few minutes.
 		</div>
 	{:else}
-		<div class="bd-grid-3">
-			{#each data.subscriptions as sub (sub.id)}
-				<article class="bd-card sub-card">
-					{#if sub.imageUrl}
-						<img class="sub-card__img" src={sub.imageUrl} alt={sub.name} loading="lazy" />
-					{/if}
-					<div class="sub-card__body">
-						<h3>{sub.name}</h3>
-						{#if sub.description}
-							<p>{sub.description}</p>
-						{/if}
-						<div class="sub-card__price">
-							{formatCents(sub.amountCents)}<span> / {intervalLabel(sub.interval)}</span>
-						</div>
-						{#if data.signedIn}
-							<button class="bd-btn" onclick={() => subscribe(sub.id)} disabled={busyId === sub.id}>
-								{busyId === sub.id ? 'Working…' : 'Subscribe'}
-							</button>
-						{:else}
-							<a class="bd-btn" href="/my-account?next=/store/subscriptions">Sign in to subscribe</a
-							>
-						{/if}
-					</div>
-				</article>
+		{#if data.plans.isSample}
+			<p class="sample">
+				These are sample plans. Publish yours in Business Dash under Store, then Plans, and they
+				appear here.
+			</p>
+		{/if}
+		{#if data.plans.periods.length}
+			<nav class="switch" aria-label="How often to pay">
+				{#each data.plans.periods as period (period.id)}
+					<a
+						class={['plans__period', period.selected && 'plans__period--on']}
+						href={hrefFor(period.id)}
+						aria-current={period.selected ? 'true' : undefined}
+						data-sveltekit-noscroll
+						data-sveltekit-keepfocus>{period.label}</a
+					>
+				{/each}
+			</nav>
+		{/if}
+		{#if error}
+			<p class="error" role="alert">{error}</p>
+		{/if}
+		<div class="plans">
+			{#each data.plans.plans as plan (plan.id)}
+				<PlanCard
+					{plan}
+					isSample={data.plans.isSample}
+					{signIn}
+					{busy}
+					onchoose={(priceId) => choose(plan.id, priceId)}
+				/>
 			{/each}
 		</div>
-	{/if}
-
-	{#if error}
-		<div
-			style="color: var(--danger); background: var(--danger-bg); padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.9rem; margin-top: 1rem;"
-		>
-			{error}
-		</div>
+		{#if canCompare}
+			<PlanCompare page={data.plans} />
+		{/if}
 	{/if}
 </main>
 
 <Footer />
 
 <style>
-	.sub-card {
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
+	.sample,
+	.error {
+		max-width: 44rem;
+		margin: 0 auto 2rem;
+		padding: 0.75rem 1rem;
+		border-radius: 0.75rem;
 	}
-	.sub-card__img {
-		width: 100%;
-		aspect-ratio: 4 / 3;
-		object-fit: cover;
-	}
-	.sub-card__body {
-		padding: 1.5rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.6rem;
-	}
-	.sub-card__body p {
+	.sample {
+		border: 1px dashed var(--border-strong);
 		color: var(--text-muted);
-		font-size: 0.9rem;
+		text-align: center;
 	}
-	.sub-card__price {
+	.error {
+		background: var(--danger-bg);
+		color: var(--danger);
+	}
+	.switch {
+		display: flex;
+		width: fit-content;
+		margin: 0 auto 2rem;
+		padding: 0.25rem;
+		border: 1px solid var(--border-strong);
+		border-radius: 9999px;
+	}
+	.plans__period {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 6.5rem;
+		min-height: 2.75rem;
+		padding: 0 1.25rem;
+		border: 0;
+		border-radius: 9999px;
+		color: var(--text);
+		font-weight: 600;
+	}
+	.plans__period--on {
+		background: var(--accent-bg);
 		color: var(--accent);
-		font-weight: 700;
-		font-size: 1.2rem;
 	}
-	.sub-card__price span {
-		color: var(--text-muted);
-		font-weight: 500;
-		font-size: 0.85rem;
+	.plans__period:focus-visible {
+		outline: 3px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.plans {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 22rem));
+		justify-content: center;
+		gap: 1.25rem;
 	}
 </style>

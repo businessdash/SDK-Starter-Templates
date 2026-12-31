@@ -1,9 +1,10 @@
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 
 import { portalFor, useCustomer } from '@/bd/customer'
-import { Chip, ChipRow, shop, styles as ui } from '@/components/shop'
+import { Chip, ChipRow, shop, styles as ui, TAP } from '@/components/shop'
+import { ACCOUNT_TEXT } from '@/shop/account'
 import {
   checkReview,
   formatReviewDate,
@@ -28,6 +29,9 @@ import {
 
 /** The average, a bar per star, and writing a review. */
 export function ReviewSummaryCard({ summary }: { summary: ReviewSummary | null }) {
+  // Room for the longest count, at the customer's text size.
+  const { fontScale } = useWindowDimensions()
+  const digits = Math.max(3, ...(summary?.histogram ?? []).map((row) => String(row.count).length))
   return (
     <View style={styles.summary}>
       {summary?.average != null ? (
@@ -53,11 +57,11 @@ export function ReviewSummaryCard({ summary }: { summary: ReviewSummary | null }
                 accessible
                 accessibilityLabel={`${row.stars} ${row.stars === 1 ? 'star' : 'stars'}: ${row.count}`}
               >
-                <Text style={styles.barLabel}>{row.stars} ★</Text>
+                <Text style={[styles.barLabel, { width: 32 * fontScale }]}>{row.stars} ★</Text>
                 <View style={styles.track}>
                   <View style={[styles.fill, { width: `${Math.round(row.share * 100)}%` }]} />
                 </View>
-                <Text style={styles.barCount}>{row.count}</Text>
+                <Text style={[styles.barCount, { width: 9 * digits * fontScale }]}>{row.count}</Text>
               </View>
             ))}
           </View>
@@ -107,7 +111,7 @@ export function ReviewCard({ review }: { review: WallReview }) {
           {platform ? <Text style={styles.platform}>{platform}</Text> : null}
           {review.verified ? <Text style={styles.verified}>✓ Verified</Text> : null}
           {link && platform ? (
-            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link)} style={{ marginLeft: 'auto' }}>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link)} style={[ui.textButton, { marginLeft: 'auto' }]}>
               <Text style={ui.link}>Read on {platform}</Text>
             </Pressable>
           ) : null}
@@ -120,12 +124,13 @@ export function ReviewCard({ review }: { review: WallReview }) {
 /**
  * Writing a review: stars, an optional title and the review, checked with
  * the shared rules and sent as the signed-in customer. Signed out, it's a
- * way to the Account tab to sign in.
+ * way to the Account tab to sign in. With a `jobId` it's about one of the
+ * customer's jobs, and starts at 5 stars.
  */
-export function ReviewWriter() {
+export function ReviewWriter({ jobId }: { jobId?: string }) {
   const { customer, refresh } = useCustomer()
   const [open, setOpen] = useState(false)
-  const [rating, setRating] = useState(0)
+  const [rating, setRating] = useState(jobId ? 5 : 0)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
@@ -136,7 +141,7 @@ export function ReviewWriter() {
   useFocusEffect(useCallback(() => refresh(), []))
 
   if (customer === undefined) return null
-  if (sent) return <Text style={{ color: shop.ok, fontWeight: '600' }}>{REVIEW_SENT}</Text>
+  if (sent) return <Text style={{ color: shop.ok, fontWeight: '600' }}>{jobId ? ACCOUNT_TEXT.reviewSent : REVIEW_SENT}</Text>
   if (!customer) {
     return (
       <Pressable accessibilityRole="link" style={ui.ghostButton} onPress={() => router.navigate('/account')}>
@@ -146,8 +151,8 @@ export function ReviewWriter() {
   }
   if (!open) {
     return (
-      <Pressable accessibilityRole="button" style={ui.button} onPress={() => setOpen(true)}>
-        <Text style={ui.buttonText}>Write a review</Text>
+      <Pressable accessibilityRole="button" style={jobId ? ui.ghostButton : ui.button} onPress={() => setOpen(true)}>
+        <Text style={jobId ? ui.ghostButtonText : ui.buttonText}>{jobId ? 'Leave a review' : 'Write a review'}</Text>
       </Pressable>
     )
   }
@@ -164,7 +169,7 @@ export function ReviewWriter() {
     setSending(true)
     setError(null)
     try {
-      await portal.submitReview(checked.review)
+      await portal.submitReview(jobId ? { ...checked.review, jobId } : checked.review)
       setSent(true)
     } catch {
       setError("Couldn't send your review. Try again.")
@@ -176,7 +181,7 @@ export function ReviewWriter() {
   return (
     <View style={{ gap: 10 }}>
       <Text style={{ fontWeight: '700', color: shop.text }}>Your rating</Text>
-      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityRole="radiogroup">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }} accessibilityRole="radiogroup">
         {[1, 2, 3, 4, 5].map((stars) => (
           <Pressable
             key={stars}
@@ -184,22 +189,24 @@ export function ReviewWriter() {
             accessibilityLabel={`${stars} ${stars === 1 ? 'star' : 'stars'}`}
             accessibilityState={{ checked: rating === stars }}
             onPress={() => setRating(stars)}
-            hitSlop={4}
+            style={styles.pick}
           >
             <Text style={[styles.pickStar, stars <= rating && { color: shop.accent }]}>{stars <= rating ? '★' : '☆'}</Text>
           </Pressable>
         ))}
       </View>
       <TextInput
-        style={styles.input}
+        style={ui.field}
         placeholder="Title (optional)"
+        placeholderTextColor={shop.muted}
         value={title}
         onChangeText={setTitle}
         maxLength={200}
         accessibilityLabel="Title"
       />
       <TextInput
-        style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
+        style={[ui.field, { minHeight: 110, textAlignVertical: 'top' }]}
+        placeholderTextColor={shop.muted}
         placeholder="What was it like?"
         value={body}
         onChangeText={setBody}
@@ -240,10 +247,10 @@ const styles = StyleSheet.create({
   average: { fontSize: 48, fontWeight: '800', color: shop.text },
   stars: { color: shop.accent, fontSize: 18, letterSpacing: 2 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  barLabel: { width: 32, color: shop.muted },
+  barLabel: { color: shop.muted },
   track: { flex: 1, height: 8, borderRadius: 4, backgroundColor: shop.soft, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 4, backgroundColor: shop.accent },
-  barCount: { width: 28, textAlign: 'right', color: shop.muted, fontVariant: ['tabular-nums'] },
+  barCount: { textAlign: 'right', color: shop.muted, fontVariant: ['tabular-nums'] },
   card: { gap: 10, padding: 14, borderWidth: 1, borderColor: shop.border, borderRadius: 14 },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: shop.soft },
@@ -256,6 +263,6 @@ const styles = StyleSheet.create({
   foot: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   platform: { fontSize: 12, fontWeight: '600', color: shop.muted },
   verified: { fontSize: 12, fontWeight: '600', color: shop.ok },
-  input: { padding: 10, borderWidth: 1, borderColor: shop.border, borderRadius: 10 },
+  pick: { minWidth: TAP, minHeight: TAP, alignItems: 'center', justifyContent: 'center' },
   pickStar: { fontSize: 30, color: shop.muted },
 })

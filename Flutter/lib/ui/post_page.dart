@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'app_state.dart';
 import 'bd_scope.dart';
 import 'blog_parts.dart';
+import 'layout.dart';
 import 'post_body.dart';
 
 /// One post: its body drawn natively ([PostBody]), its call to action and
@@ -166,7 +167,7 @@ class _PostPageState extends State<PostPage> {
     final post = detail.post;
     final note = _note;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      padding: pageInsets(context, const EdgeInsets.fromLTRB(16, 8, 16, 32)),
       children: [
         Semantics(
             header: true,
@@ -181,7 +182,7 @@ class _PostPageState extends State<PostPage> {
         if (detail.isPaywalled)
           MembersOnly(onSignIn: () => app.showTab(context, AppTab.account))
         else
-          PostBody(blocks: _blocks),
+          PostBody(blocks: _blocks, slug: post.slug),
         if (PostCta.linkFor(post) != null) ...[
           const SizedBox(height: 16),
           PostCta(

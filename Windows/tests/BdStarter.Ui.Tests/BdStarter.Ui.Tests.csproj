@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Opens every screen in a real window, so it runs on Windows only. Elsewhere it still
+       compiles, and `dotnet test` passes over it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>BdStarter.Ui.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.Net.Http" />
+    <!-- The stand-in BusinessDash the other tests use. -->
+    <Compile Include="../BdStarter.Tests/Server.cs" Link="Server.cs" />
+    <!-- The way to each state of the sample form and quiz. -->
+    <Compile Include="../BdStarter.Tests/Samples.cs" Link="Samples.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/BdStarter/BdStarter.csproj" />
+  </ItemGroup>
+</Project>

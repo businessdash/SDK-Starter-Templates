@@ -86,7 +86,7 @@ class Scheduling
     public function booking(string $token, string $type = 'manage'): array
     {
         return $this->client->get(
-            $this->path('bookings/'.rawurlencode($token)),
+            $this->path('bookings/by-token/'.rawurlencode($token)),
             ['type' => $type]
         );
     }
@@ -98,7 +98,7 @@ class Scheduling
      */
     public function reschedule(string $token, string $newStartAt, ?string $reason = null): array
     {
-        return $this->client->post($this->path('bookings/'.rawurlencode($token)), array_filter([
+        return $this->client->post($this->path('bookings/by-token/'.rawurlencode($token)), array_filter([
             'action' => 'reschedule',
             'newStartAt' => $newStartAt,
             'reason' => $reason,
@@ -116,7 +116,7 @@ class Scheduling
      */
     public function cancel(string $token, ?string $reason = null): array
     {
-        return $this->client->post($this->path('bookings/'.rawurlencode($token)), array_filter([
+        return $this->client->post($this->path('bookings/by-token/'.rawurlencode($token)), array_filter([
             'action' => 'cancel',
             'reason' => $reason,
         ], fn ($v) => $v !== null));

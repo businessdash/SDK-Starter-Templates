@@ -15,6 +15,21 @@ defmodule BdStarter.Bd.SignInCore do
   @doc "The \"Continue with …\" providers, in the order the screen shows them."
   def providers, do: @providers
 
+  @doc """
+  The providers a setting names (`BD_OAUTH_PROVIDERS=google,apple,discord`):
+  commas or spaces, any case. nil, empty or `none` is none: email and
+  password only. Unknown names are dropped; the order is the screen's own.
+  `parseOAuthProviders` in the SDK.
+  """
+  def parse_providers(raw) do
+    named = (raw || "") |> String.downcase() |> String.split(~r/[\s,]+/, trim: true)
+    Enum.filter(@providers, &(&1 in named))
+  end
+
+  @doc "The providers this site offers (`BD_OAUTH_PROVIDERS`)."
+  def chosen_providers,
+    do: parse_providers(Application.get_env(:bd_starter, :bd_oauth_providers))
+
   # ── Words (DEFAULT_SIGN_IN_STRINGS) ────────────────────────────────────────
 
   @words %{

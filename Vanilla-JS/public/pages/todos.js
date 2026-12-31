@@ -149,7 +149,7 @@ function todoCard(todo) {
 			el("span", {}, [todo.done ? "✓" : "○"]),
 			el(
 				"strong",
-				todo.done ? { style: "text-decoration:line-through;opacity:0.6;" } : {},
+				todo.done ? { style: "text-decoration:line-through;color:var(--text-muted);" } : {},
 				[todo.title],
 			),
 		]),

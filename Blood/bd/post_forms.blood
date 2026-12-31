@@ -1,0 +1,200 @@
+/// A post cut at its forms: `splitPostForms` from the JavaScript SDK, for HTML
+/// that `post_html.safe` rebuilt (so it's well nested, with double quotes).
+///
+/// A form in a post is only a marker, `<div class="bd-form-embed bd-form--SLUG">`
+/// with a link in it. The blog page draws the form in its place. One inside a
+/// quote or a list stays the link it is there, because cutting the post in the
+/// middle of one would break it. The tests replay the SDK's answers.
+namespace post_forms
+
+/// A piece of a post: its HTML, or a form to draw in its place. `url` is the
+/// form's own page on the web, or "".
+pub enum Part { Html(str), Form { slug: str, name: str, url: str } }
+
+priv const VOID: [str; 6] = ["br", "hr", "img", "input", "source", "wbr"]
+
+priv fn one_of(list: [str], s: str) -> bool {
+    for x in list { if x == s { return true } }
+    false
+}
+
+priv fn space(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+priv struct Tag { closing: bool, name: str, attrs: str, end: u64 }
+
+/// The tag at `lt` as the SDK's pattern reads one, or None when `<` is only a
+/// character there.
+priv fn tag_at(s: str, lt: u64) -> Option<Tag> {
+    let i = lt + 1
+    let closing = i < s.len() && s.byte(i) == '/'
+    if closing { i += 1 }
+    let from = i
+    if i >= s.len() || !std.text.is_ascii_alpha(s.byte(i)) { return .None }
+    while i < s.len() && std.text.is_ascii_alnum(s.byte(i)) { i += 1 }
+    if i < s.len() && s.byte(i) == '_' { return .None }
+    let name = s[from..i].clone().ascii_lower_str()
+    let attrs = i
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '>' { return .Some(Tag { closing, name, attrs: s[attrs..i].clone(), end: i + 1 }) }
+        if b == '"' || b == '\'' {
+            // A quoted value may hold `>`. With no closing quote it isn't a tag.
+            let close = s.find_byte_in(i + 1, s.len(), b)
+            if close >= s.len() { return .None }
+            i = close
+        }
+        i += 1
+    }
+    .None
+}
+
+/// The post as the HTML between its forms, and the forms, in order. Give it
+/// HTML that `post_html.safe` made.
+pub fn split(html: str) -> Vec<Part> {
+    let parts: Vec<Part> = []
+    let from: u64 = 0
+    let depth: u64 = 0
+    // The `<div>` open at the top level: where it starts, where its inside
+    // starts, and its attributes.
+    let open = false
+    let open_at: u64 = 0
+    let inside: u64 = 0
+    let attrs = ""
+    let i: u64 = 0
+    while i < html.len() {
+        let lt = html.find_byte_in(i, html.len(), '<')
+        if lt >= html.len() { break }
+        let .Some(t) = tag_at(html, lt) else {
+            i = lt + 1
+            continue
+        }
+        i = t.end
+        if one_of(VOID[0..6], t.name) { continue }
+        if !t.closing {
+            if depth == 0 && t.name == "div" {
+                open = true
+                open_at = lt
+                inside = t.end
+                attrs = t.attrs.clone()
+            }
+            depth += 1
+            continue
+        }
+        if depth > 0 { depth -= 1 }
+        if depth > 0 || !open { continue }
+        if read(attrs, html[inside..lt]) is .Some(form) {
+            push_html(mut parts, html[from..open_at].clone())
+            parts.push(form.clone())
+            from = t.end
+        }
+        open = false
+    }
+    push_html(mut parts, html[from..html.len()].clone())
+    parts
+}
+
+priv fn push_html(mut parts: Vec<Part>, piece: str) {
+    if txt.trim(piece).len() > 0 { parts.push(.Html(piece.clone())) }
+}
+
+/// The form a `<div>` stands for, from its attributes and what's inside it.
+/// None without a slug: the starter draws a form by its slug.
+priv fn read(attrs: str, inner: str) -> Option<Part> {
+    let marked = false
+    let seen = false
+    let slug = ""
+    for name in words(attribute(attrs, "class")) {
+        if name == "bd-form-embed" { marked = true }
+        if !seen && name.starts_with("bd-form--") {
+            seen = true
+            slug = uri_decoded(name[9..name.len()])
+        }
+    }
+    if !marked || slug.len() == 0 { return .None }
+    let url = ""
+    if first_link(inner) is .Some(a) { url = attribute(a, "href") }
+    let low = url.ascii_lower_str()
+    if !low.starts_with("http://") && !low.starts_with("https://") { url = "" }
+    .Some(.Form { slug, name: collapsed(decode(without_tags(inner))), url })
+}
+
+/// `decodeURIComponent`, or "" where it would throw.
+priv fn uri_decoded(raw: str) -> str {
+    let out = ""
+    let done = try std.enc.push_percent_decode(mut out, raw)
+    if done.is_ok() { out } else { "" }
+}
+
+/// One attribute's value, decoded, or "". The first `name="…"` (or `'…'`) at
+/// the start or after a space, as the SDK's pattern finds it.
+priv fn attribute(attrs: str, name: str) -> str {
+    let low = attrs.ascii_lower_str()
+    let at: u64 = 0
+    while at + name.len() <= low.len() {
+        let here = at
+        at += 1
+        if here > 0 && !space(low.byte(here - 1)) { continue }
+        if !low.matches_at(here, name) { continue }
+        let j = here + name.len()
+        while j < low.len() && space(low.byte(j)) { j += 1 }
+        if j >= low.len() || low.byte(j) != '=' { continue }
+        j += 1
+        while j < low.len() && space(low.byte(j)) { j += 1 }
+        if j >= low.len() { continue }
+        let q = low.byte(j)
+        if q != '"' && q != '\'' { continue }
+        let close = attrs.find_byte_in(j + 1, attrs.len(), q)
+        if close >= attrs.len() { continue }
+        return decode(attrs[j + 1..close].clone())
+    }
+    ""
+}
+
+/// The attributes of the first `<a>` inside, looked for at every `<`.
+priv fn first_link(inner: str) -> Option<str> {
+    let i: u64 = 0
+    while i < inner.len() {
+        let lt = inner.find_byte_in(i, inner.len(), '<')
+        if lt >= inner.len() { break }
+        if tag_at(inner, lt) is .Some(t) { if !t.closing && t.name == "a" { return .Some(t.attrs.clone()) } }
+        i = lt + 1
+    }
+    .None
+}
+
+/// The text without its tags. A `<` with no `>` after it stays.
+priv fn without_tags(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let lt = s.find_byte_in(i, s.len(), '<')
+        out.push(s[i..lt])
+        if lt >= s.len() { break }
+        let gt = s.find_byte_in(lt, s.len(), '>')
+        if gt >= s.len() { out.push(s[lt..s.len()]); break }
+        i = gt + 1
+    }
+    out
+}
+
+/// The entities `post_html.safe` writes, and the common ones it keeps.
+priv fn decode(s: str) -> str {
+    s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+        .replace("&#039;", "'").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// The words, split at JavaScript's whitespace.
+priv fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    for c in s.chars() {
+        if txt.is_space(c) {
+            if word.len() > 0 { out.push(word.clone()); word = "" }
+        } else { word.push_char(c) }
+    }
+    if word.len() > 0 { out.push(word.clone()) }
+    out
+}
+
+/// Runs of whitespace as one space, none at either end.
+priv fn collapsed(s: str) -> str { std.text.join(words(s), " ") }

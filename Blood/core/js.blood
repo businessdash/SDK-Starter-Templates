@@ -1,0 +1,334 @@
+/// JSON with JavaScript's rules: what Business Dash sends, and what the forms
+/// engine works on. `Ref` is a value that may be missing, so a page can walk
+/// `post.k("author").k("name").s()` without checking each step.
+namespace js
+
+pub enum Val {
+    Null
+    Bool(bool)
+    Num(f64)
+    Str(str)
+    List(Vec<Val>)
+    /// In the order the keys were set.
+    Obj { keys: Vec<str>, values: Vec<Val> }
+}
+
+@derive(Copy)
+pub struct Ref { v: Option<view Val> }
+
+pub fn obj() -> Val { .Obj { keys: [], values: [] } }
+pub fn list() -> Val { .List([]) }
+pub fn str_of(s: str) -> Val { .Str(s.clone()) }
+pub fn none() -> Ref { Ref { v: .None } }
+pub fn opt_str(s: Option<str>) -> Val { if s is .Some(t) { .Str(t.clone()) } else { .Null } }
+pub fn int_of(n: i64) -> Val { .Num(n.to_f64()) }
+
+// ── reading ──────────────────────────────────────────────────────────────
+
+pub fn Val.r(v: Val) -> Ref from { v } { Ref { v: .Some(v) } }
+
+pub fn Val.k(v: Val, key: str) -> Ref from { v } {
+    match v {
+        .Obj { keys, values } => {
+            for i in 0..keys.len() {
+                if keys[i] == key { return Ref { v: values.get_view(i) } }
+            }
+            Ref { v: .None }
+        }
+        _ => Ref { v: .None }
+    }
+}
+
+pub fn Ref.k(move r: Ref, key: str) -> Ref from { r } {
+    if r.v is .Some(v) { return v.k(key) }
+    Ref { v: .None }
+}
+
+pub fn Ref.at(move r: Ref, i: u64) -> Ref from { r } {
+    if r.v is .Some(v) { if v is .List(xs) { return Ref { v: xs.get_view(i) } } }
+    Ref { v: .None }
+}
+
+pub fn Ref.items(move r: Ref) -> Vec<Ref> from { r } {
+    let out: Vec<Ref> = []
+    if r.v is .Some(v) { if v is .List(xs) { for x in xs { out.push(Ref { v: .Some(x) }) } } }
+    out
+}
+
+pub fn Ref.keys(r: Ref) -> Vec<str> {
+    if r.v is .Some(v) { if v is .Obj { keys, values: _ } { return keys.clone() } }
+    []
+}
+
+/// The text, or nothing for anything that isn't text.
+pub fn Ref.s(r: Ref) -> str {
+    if r.v is .Some(v) { if v is .Str(s) { return s.clone() } }
+    ""
+}
+
+/// Text that says something. An author who cleared a field wants the default
+/// back, not a blank heading, so empty counts as missing.
+pub fn Ref.text(r: Ref) -> Option<str> {
+    if r.v is .Some(v) { if v is .Str(s) { if s.len() > 0 { return .Some(s.clone()) } } }
+    .None
+}
+
+/// Text, empty included.
+pub fn Ref.any_text(r: Ref) -> Option<str> {
+    if r.v is .Some(v) { if v is .Str(s) { return .Some(s.clone()) } }
+    .None
+}
+
+pub fn Ref.num(r: Ref) -> Option<f64> {
+    if r.v is .Some(v) { if v is .Num(n) { return .Some(n) } }
+    .None
+}
+
+pub fn Ref.int(r: Ref) -> Option<i64> {
+    if r.num() is .Some(n) { if n.is_finite() { return .Some(n.to_i64()) } }
+    .None
+}
+
+pub fn Ref.count(r: Ref) -> i64 { r.int() ?? 0 }
+
+pub fn Ref.boolean(r: Ref) -> Option<bool> {
+    if r.v is .Some(v) { if v is .Bool(b) { return .Some(b) } }
+    .None
+}
+
+pub fn Ref.yes(r: Ref) -> bool { r.boolean() ?? false }
+
+pub fn Ref.len(r: Ref) -> u64 {
+    if r.v is .Some(v) {
+        match v {
+            .List(xs) => { return xs.len() }
+            .Obj { keys, values: _ } => { return keys.len() }
+            _ => {}
+        }
+    }
+    0
+}
+
+pub fn Ref.is_list(r: Ref) -> bool { if r.v is .Some(v) { v is .List(_) } else { false } }
+pub fn Ref.is_obj(r: Ref) -> bool { if r.v is .Some(v) { v is .Obj { keys: _, values: _ } } else { false } }
+pub fn Ref.is_str(r: Ref) -> bool { if r.v is .Some(v) { v is .Str(_) } else { false } }
+
+/// Missing or null.
+pub fn Ref.nil(r: Ref) -> bool { if r.v is .Some(v) { v is .Null } else { true } }
+
+pub fn Ref.own(r: Ref) -> Val { if r.v is .Some(v) { v.to_owned() } else { .Null } }
+
+/// This one, or `other` when this is missing or null.
+pub fn Ref.or(move r: Ref, move other: Ref) -> Ref from { r, other } { if r.nil() { other } else { r } }
+
+/// Every text item of a list.
+pub fn Ref.strs(r: Ref) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in r.items() { if x.any_text() is .Some(s) { out.push(move s) } }
+    out
+}
+
+// ── writing ──────────────────────────────────────────────────────────────
+
+pub fn Val.set(mut v: Val, key: str, move value: Val) {
+    match move std.mem.replace<Val>(mut v, .Null) {
+        .Obj { keys, values } => {
+            for i in 0..keys.len() {
+                if keys[i] == key {
+                    values[i] = move value
+                    v = .Obj { keys, values }
+                    return
+                }
+            }
+            keys.push(key.clone())
+            values.push(move value)
+            v = .Obj { keys, values }
+        }
+        _ => { v = .Obj { keys: [key.clone()], values: [move value] } }
+    }
+}
+
+pub fn Val.unset(mut v: Val, key: str) {
+    match move std.mem.replace<Val>(mut v, .Null) {
+        .Obj { keys, values } => {
+            let out = obj()
+            for i in 0..keys.len() {
+                if keys[i] != key { out.set(keys[i], values[i].clone()) }
+            }
+            v = move out
+        }
+        other => { v = move other }
+    }
+}
+
+pub fn Val.push(mut v: Val, move value: Val) {
+    match move std.mem.replace<Val>(mut v, .Null) {
+        .List(xs) => { xs.push(move value); v = .List(move xs) }
+        _ => { v = .List([move value]) }
+    }
+}
+
+/// Builder form, for the request bodies.
+pub fn Val.with(move v: Val, key: str, move value: Val) -> Val { v.set(key, move value); move v }
+pub fn Val.with_s(move v: Val, key: str, value: str) -> Val { v.set(key, .Str(value.clone())); move v }
+/// Sets the key when there is a value, and leaves it alone when there isn't.
+pub fn Val.set_opt(mut v: Val, key: str, value: Option<str>) { if value is .Some(s) { v.set(key, .Str(s.clone())) } }
+pub fn Val.with_opt(move v: Val, key: str, value: Option<str>) -> Val {
+    if value is .Some(s) { v.set(key, .Str(s.clone())) }
+    move v
+}
+
+// ── text ─────────────────────────────────────────────────────────────────
+
+pub fn from_std(v: std.json.Value) -> Val {
+    match v {
+        .Null => .Null
+        .Bool { value } => .Bool(value)
+        .Number { value } => .Num(std.num.parse_f64(value.text) catch { std.Malformed => std.f64.NAN })
+        .Str { value } => .Str(value.clone())
+        .List { items } => {
+            let out: Vec<Val> = []
+            for i in 0..items.len() { out.push(from_std(items[i])) }
+            .List(move out)
+        }
+        .Object { keys, values } => {
+            let ks: Vec<str> = []
+            let vs: Vec<Val> = []
+            for i in 0..std.num.min<u64>(keys.len(), values.len()) {
+                // The last of two equal keys wins, as in JavaScript.
+                let at: Option<u64> = .None
+                for j in 0..ks.len() { if ks[j] == keys[i] { at = .Some(j) } }
+                if at is .Some(j) { vs[j] = from_std(values[i]) } else {
+                    ks.push(keys[i].clone())
+                    vs.push(from_std(values[i]))
+                }
+            }
+            .Obj { keys: ks, values: vs }
+        }
+    }
+}
+
+pub fn Val.to_std(v: Val) -> std.json.Value {
+    match v {
+        .Null => .Null
+        .Bool(b) => .Bool { value: b }
+        .Num(n) => if n.is_finite() { .Number { value: std.json.Number { text: num_str(n) } } } else { .Null }
+        .Str(s) => .Str { value: s.clone() }
+        .List(xs) => {
+            let out = std.buf.new<std.json.Value>()
+            for x in xs { out.push(x.to_std()) }
+            .List { items: move out }
+        }
+        .Obj { keys, values } => {
+            let o = std.json.object()
+            for i in 0..keys.len() { o.push(keys[i], values[i].to_std()) }
+            o.finish()
+        }
+    }
+}
+
+pub fn parse(text: str) -> Option<Val> {
+    match try std.json.Value.parse(text) {
+        .Ok(v) => .Some(from_std(v))
+        .Err(_) => .None
+    }
+}
+
+pub fn Val.json(v: Val) -> str { v.to_std().encode() }
+
+// ── JavaScript's conversions ─────────────────────────────────────────────
+
+/// `String(n)`.
+pub fn num_str(n: f64) -> str {
+    if n.is_nan() { return "NaN" }
+    if n.is_infinite() { return if n > 0.0 { "Infinity" } else { "-Infinity" } }
+    if n == 0.0 { return "0" }
+    let raw = ""
+    std.text.push_f64_shortest(mut raw, n.abs())
+    let mantissa = raw.clone()
+    let exp: i64 = 0
+    if (try raw.split_once("e")) is .Ok(p) {
+        mantissa = p.before.clone()
+        exp = std.num.parse_i64(p.after) catch { std.Malformed => 0, std.Overflow => 0 }
+    }
+    let digits = ""
+    let point: i64 = 0
+    let seen = false
+    for i in 0..mantissa.len() {
+        let b = mantissa.byte(i)
+        if b == '.' { seen = true; continue }
+        digits.push(txt.ascii(b))
+        if !seen { point += 1 }
+    }
+    let lead = digits.trim_bytes({ b => b == '0' })
+    let zeros: i64 = 0
+    while zeros.to_u64() < digits.len() && digits.byte(zeros.to_u64()) == '0' { zeros += 1 }
+    let k: i64 = lead.len().to_i64()
+    let at: i64 = point - zeros + exp
+    let out = if n < 0.0 { "-" } else { "" }
+    if k <= at && at <= 21 {
+        out.push(lead)
+        out.push("0".repeat((at - k).to_u64()))
+    } else if at > 0 && at <= 21 {
+        out.push(lead[0..at.to_u64()])
+        out.push(".")
+        out.push(lead[at.to_u64()..lead.len()])
+    } else if at > -6 && at <= 0 {
+        out.push("0.")
+        out.push("0".repeat((0 - at).to_u64()))
+        out.push(lead)
+    } else {
+        let e = at - 1
+        out.push(lead[0..1])
+        if k > 1 { out.push("."); out.push(lead[1..lead.len()]) }
+        out.push(if e < 0 { "e-" } else { "e+" })
+        out.push_i64(if e < 0 { 0 - e } else { e })
+    }
+    out
+}
+
+test "numbers print as JavaScript prints them" {
+    assert num_str(1.0) == "1"
+    assert num_str(0.1) == "0.1"
+    assert num_str(-12.5) == "-12.5"
+    assert num_str(1e21) == "1e+21"
+    assert num_str(1.5e-7) == "1.5e-7"
+    assert num_str(100000000000000000000.0) == "100000000000000000000"
+    assert num_str(0.000001) == "0.000001"
+}
+
+test "walking a value that isn't there" {
+    let v = parse("""
+        {"a":{"b":[1,"two",null]},"e":"","a2":true}
+        """) ?? obj()
+    assert v.k("a").k("b").at(1).s() == "two"
+    assert v.k("nope").k("b").at(9).s() == ""
+    assert v.k("a").k("b").len() == 3
+    assert v.k("e").text() == .None
+    assert v.k("a2").yes()
+    assert v.json() == "{\"a\":{\"b\":[1,\"two\",null]},\"e\":\"\",\"a2\":true}"
+    v.unset("a")
+    v.set("e", .Num(2.0))
+    assert v.json() == "{\"e\":2,\"a2\":true}"
+}
+
+/// Equal as JSON: numbers within `slack` of each other (relative), object keys
+/// in any order, and a missing key the same as null.
+pub fn same(a: Ref, b: Ref, slack: f64) -> bool {
+    if a.nil() || b.nil() { return a.nil() && b.nil() }
+    if a.num() is .Some(x) {
+        let .Some(y) = b.num() else { return false }
+        return x == y || (x.is_nan() && y.is_nan()) || (x - y).abs() <= slack * x.abs().max(y.abs())
+    }
+    if a.any_text() is .Some(x) { return b.any_text() == .Some(x) }
+    if a.boolean() is .Some(x) { return b.boolean() == .Some(x) }
+    if a.is_list() {
+        if !b.is_list() || a.len() != b.len() { return false }
+        for i in 0..a.len() { if !same(a.at(i), b.at(i), slack) { return false } }
+        return true
+    }
+    if !b.is_obj() { return false }
+    for key in a.keys() { if !same(a.k(key), b.k(key), slack) { return false } }
+    for key in b.keys() { if a.k(key).nil() && !b.k(key).nil() { return false } }
+    true
+}

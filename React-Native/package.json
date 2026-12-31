@@ -11,6 +11,10 @@
     "test": "tsx --test src/bd-forms/__tests__/*.test.ts src/shop/__tests__/*.test.ts",
     "test:forms": "tsx --test src/bd-forms/__tests__/*.test.ts",
     "test:shop": "tsx --test src/shop/__tests__/*.test.ts",
+    "bd:audit": "tsx node_modules/@businessdash/sdk/dist/cli.js audit",
+    "bd:doctor": "tsx node_modules/@businessdash/sdk/dist/cli.js doctor",
+    "bd:restore": "tsx node_modules/@businessdash/sdk/dist/cli.js restore",
+    "bd:update": "tsx node_modules/@businessdash/sdk/dist/cli.js update",
     "sync-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-schema --config bd.config.ts",
     "sync-content": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-content --config bd.config.ts",
     "print-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js print-schema --config bd.config.ts",
@@ -20,17 +24,19 @@
     "seed": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-records --records-dir ./bd-records"
   },
   "dependencies": {
-    "@businessdash/sdk": "^1.0.1",
+    "@businessdash/sdk": "^1.2.0",
     "@expo/metro-runtime": "~58.0.17",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.0.26",
     "expo-crypto": "~58.0.8",
     "expo-document-picker": "~58.0.5",
+    "expo-font": "~58.0.12",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-network": "~58.0.6",
     "expo-router": "~58.0.32",
     "expo-secure-store": "~58.0.3",
+    "expo-splash-screen": "~58.0.16",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "expo-web-browser": "~58.1.0",
@@ -56,8 +62,9 @@
       "lightningcss": "1.30.1",
       "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
       "cross-spawn@>=7.0.0 <7.1.2": ">=7.1.2 <8",
-      "node-forge@<1.4.4": ">=1.4.4 <2",
-      "terser@>=5.0.0 <5.51.3": ">=5.51.3 <6"
+      "node-forge@<1.5.0": ">=1.5.0 <2",
+      "terser@>=5.0.0 <5.51.3": ">=5.51.3 <6",
+      "react-native-svg>css-select": "^7.0.0"
     }
   }
 }

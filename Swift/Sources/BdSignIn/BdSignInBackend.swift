@@ -74,6 +74,17 @@ public struct BdSignInOptions: Codable, Sendable, Equatable {
     /// The links to offer, in BD's order.
     public var oauthProviders: [BdOAuthProvider] { (oauth ?? []).compactMap(BdOAuthProvider.init(rawValue:)) }
 
+    /// Only the providers in `allowed`: the "Continue with …" links, and
+    /// Apple / Google from the phone's own sheet. nil changes nothing.
+    public func allowing(_ allowed: [BdOAuthProvider]?) -> BdSignInOptions {
+        guard let allowed else { return self }
+        var copy = self
+        copy.apple = apple && allowed.contains(.apple)
+        copy.google = google && allowed.contains(.google)
+        copy.oauth = oauth?.filter { BdOAuthProvider(rawValue: $0).map(allowed.contains) ?? false }
+        return copy
+    }
+
     public init(
         name: String? = nil, password: Bool = true, apple: Bool = false, google: Bool = false,
         oauth: [BdOAuthProvider] = [],
@@ -107,8 +118,24 @@ public enum BdSignInProvider: String, Codable, Sendable {
 }
 
 /// The "Continue with …" providers, in the order the screen shows them.
+/// A name BD sends that isn't here is skipped.
 public enum BdOAuthProvider: String, Codable, Sendable, CaseIterable {
     case apple, google, github, discord
+
+    /// The providers an app chose, from a setting such as `BD_OAUTH_PROVIDERS`
+    /// (Info.plist `BDOAuthProviders`): names separated by commas or spaces,
+    /// any case. nil, empty or `none` is none: email and password only.
+    /// Unknown names are dropped; the order is the screen's own.
+    ///
+    ///     BdOAuthProvider.parse("google, apple,discord")  // [.apple, .google, .discord]
+    public static func parse(_ raw: String?) -> [BdOAuthProvider] {
+        let named = Set(
+            (raw ?? "").lowercased()
+                .split { $0 == "," || $0.isWhitespace }
+                .map(String.init)
+        )
+        return allCases.filter { named.contains($0.rawValue) }
+    }
 }
 
 /// What went wrong, in words the person can act on. `code` is BD's
@@ -276,6 +303,9 @@ public struct BdServerSignInBackend<Session: Decodable & Sendable>: BdSignInBack
         var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Says what this is, so Business Dash can tell the app from an old
+        // JavaScript SDK when it checks for security updates.
+        request.setValue("swift-sign-in/2", forHTTPHeaderField: "X-BD-Client")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let body {
             request.httpMethod = "POST"

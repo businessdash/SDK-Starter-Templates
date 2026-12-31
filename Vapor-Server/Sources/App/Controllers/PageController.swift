@@ -19,10 +19,13 @@ enum PageController {
 
         return try await req.view.render("home", HomeContext(
             configured: req.application.bdConfigured,
-            headline: bundle.string("sections", "hero", "headline") ?? HomeContext.fallback.headline,
-            subhead: bundle.string("sections", "hero", "subhead") ?? HomeContext.fallback.subhead,
-            aboutTitle: bundle.string("sections", "about", "title") ?? HomeContext.fallback.aboutTitle,
-            aboutBody: bundle.string("sections", "about", "body") ?? HomeContext.fallback.aboutBody,
+            headline: bundle.string("sections", "hero", "data", "headline") ?? HomeContext.fallback.headline,
+            subhead: bundle.string("sections", "hero", "data", "subheadline") ?? HomeContext.fallback.subhead,
+            ctaText: bundle.string("sections", "hero", "data", "ctaText") ?? HomeContext.fallback.ctaText,
+            ctaLink: bundle.string("sections", "hero", "data", "ctaLink") ?? HomeContext.fallback.ctaLink,
+            aboutTitle: bundle.string("sections", "about", "data", "heading") ?? HomeContext.fallback.aboutTitle,
+            aboutBody: bundle.string("sections", "about", "data", "body") ?? HomeContext.fallback.aboutBody,
+            servicesTitle: bundle.string("sections", "services", "data", "heading") ?? HomeContext.fallback.servicesTitle,
             products: products.map(ProductCard.init),
             contactForm: contactForm
         ))
@@ -32,18 +35,7 @@ enum PageController {
 
     // The reviews are ReviewsController.
 
-    static func subscriptions(req: Request) async throws -> View {
-        let plans: [SubscriptionPlan] = await withBd(req, fallback: []) { bd in
-            await req.bdCache.fetch("subscriptions", tags: ["bd:subscriptions"], fallback: []) {
-                try await bd.subscriptions().subscriptions
-            }
-        }
-        return try await req.view.render("subscriptions", PlansContext(
-            configured: req.application.bdConfigured,
-            plans: plans.map { PlanCard(id: $0.id, name: $0.name, price: Money.cents($0.amountCents)) },
-            cartCount: await CartVisitor.itemCount(req)
-        ))
-    }
+    // The plans are PlansController.
 
     /// The relational custom-database demo. Reads come from the data-model
     /// API; creates go through the generated form (there is no direct
@@ -94,10 +86,19 @@ enum PageController {
 
         guard case .object = page else { throw Abort(.notFound) }
 
+        // The body is the page's section as set up in bd.config.ts: a heading
+        // and items, or HTML.
+        func readable(_ slug: String) -> String { slug.replacingOccurrences(of: "-", with: " ").capitalized }
+        let heading = page.string("heading") ?? "\(readable(service)) in \(readable(area))"
+        let items = page["body", "items"]?.arrayValue ?? []
         return try await req.view.render("service-area", ServiceAreaContext(
             configured: req.application.bdConfigured,
-            heading: page.string("heading") ?? "\(service.capitalized) in \(area.capitalized)",
-            html: page.string("html") ?? page.string("body") ?? ""
+            title: page.string("meta", "title") ?? heading,
+            heading: heading,
+            html: PostHtml.safe(page.string("html") ?? page.string("body")),
+            items: items.map {
+                .init(name: $0.string("type") ?? $0.string("title"), about: $0.string("description"))
+            }
         ))
     }
 

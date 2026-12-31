@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A placeholder: your own logo, white on the icon's color, kept inside the middle two thirds. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group>
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M39,46h30a4,4 0,0 1,4 4v19a4,4 0,0 1,-4 4h-30a4,4 0,0 1,-4 -4v-19a4,4 0,0 1,4 -4z" />
+        <path
+            android:pathData="M45,46a9,9 0,0 1,18 0"
+            android:strokeWidth="3.4"
+            android:strokeColor="#FFFFFF" />
+    </group>
+</vector>

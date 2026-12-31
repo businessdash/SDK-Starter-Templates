@@ -80,7 +80,7 @@ is unset.
 | **Wishlist + compare** | `/store/wishlist`, `/store/compare?ids=…` | saved in this browser; compare reads `storefront.getProduct` per id | <!-- [bd-line:store] -->
 | **Cart** | `/cart` | `cart.forVisitor(token).{get,addItem,updateItem,removeItem,applyCoupon,removeCoupon,clear}` — `bd_cart_visitor` httpOnly cookie minted by the proxy | <!-- [bd-line:store] -->
 | **Checkout** | `/cart` → Stripe | `checkout.forVisitor(token).start` | <!-- [bd-line:store] -->
-| **Subscriptions** | `/subscriptions` | `subscriptions.list` | <!-- [bd-line:subscriptions] -->
+| **Plans** | `/subscriptions` | `subscriptions.listPlans`, `subscriptions.withSession(token).startCheckout` | <!-- [bd-line:subscriptions] -->
 | **Blog** | `/blog`, `/blog/:slug` | `blog.listPosts`, `listCategories`, `listTags`, `getPost`, `listComments`; likes and comments through `blog.withSession(token)` | <!-- [bd-line:blog] -->
 | **Reviews** | `/reviews` | `bundle.reviews` (`rating`, `counts`), `reviews.list({ limit, offset, source })`, `customerPortal(org).withSession(token).submitReview` |
 | **News banner + updates** | banner on every page, `/updates` | `bundle.banner`, `bundle.updates` |
@@ -175,12 +175,29 @@ fetch returns fresh data within seconds of a publish, no redeploy. Set
 │       ├── BlogPage.tsx  BlogPostPage.tsx
 <!-- [/bd:blog] -->
 <!-- [bd:subscriptions] -->
-│       ├── Subscriptions.tsx
+│       ├── Subscriptions.tsx  Members.tsx
 <!-- [/bd:subscriptions] -->
 │       ├── Reviews.tsx  Updates.tsx  MyAccount.tsx
 │       └── ServiceAreas.tsx  ServiceArea.tsx
 └── .env.example
 ```
+
+<!-- [bd:subscriptions] -->
+## Plans and members-only pages
+
+`/subscriptions` shows every plan you've published in Business Dash (Store, then Plans) with all its prices: a monthly / yearly switch, one-time prices, and a comparison table. Until you publish one it shows sample plans, which can't be bought. The cards are `src/components/plans/PlanList.tsx`, styled by `src/bd-plans.css`.
+
+`/members` is an example of a page only customers with a plan can open. The check is on the server, in `GET /api/bd/members`:
+
+```ts
+const access = await checkPaywall(req, "pro", "/members"); // null instead of "pro" = any plan
+if (!access.allowed) return jsonResponse({ allowed: false, href: access.href });
+```
+
+Send what's paid for from the server, after that check. Anything written in `src/` is in the site's JavaScript, where everyone can read it.
+
+To draw a page differently for customers with a plan (a lock in a menu, an upgrade button), use `usePaywall("pro")` from `@businessdash/sdk/react`, as `MembersLink.tsx` does. Every component shares one answer, kept for five minutes, so it doesn't ask again on each page; a "no" is asked again when the customer comes back from paying, and nobody has to sign out and in. `<BdPaywall access={access}>` from `@businessdash/sdk/react-paywall` shows its children, or a short notice with a link to the plans.
+<!-- [/bd:subscriptions] -->
 
 <!-- [bd:store] -->
 ## The shop
@@ -217,7 +234,7 @@ The product page's parts are in `src/components/shop/`; so are the store page's 
 | Page | Parts |
 | --- | --- |
 | Blog (`BlogIndex`) | `BlogFilters` (categories and tags), `PostCard` |
-| Post (`BlogPost`) | `PostMeta`, `PostBody` (or `MembersOnly` for a members-only post signed out), `PostCta`, `PostTags`, `LikeButton`, `Comments` (`CommentForm`, `CommentList`) |
+| Post (`BlogPost`) | `PostMeta`, `PostForm` (a form in the post), `PostBody` (or `MembersOnly` for a members-only post signed out), `PostCta`, `PostTags`, `LikeButton`, `Comments` (`CommentForm`, `CommentList`) |
 <!-- [/bd:blog] -->
 
 ## Reviews
@@ -327,53 +344,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+Copy `.env.example` to `.env.local` and fill these in. The site reads them, and so do
+the commands below:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
-| `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
+| `VITE_BD_SITE_ID` | Which site this is. |
+| `VITE_BD_PACKAGE_API_BASE_URL` | BusinessDash's address. `https://businessdash.us` if you leave it out. |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
-
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key is for the server and these commands. Never give it a name
+> your framework sends to the browser.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -383,18 +408,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

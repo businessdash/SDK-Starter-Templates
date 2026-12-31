@@ -117,9 +117,10 @@ defmodule BdStarter.Bd.Client do
   """
   @spec once(t() | nil, :get | :post, String.t(), map() | nil) ::
           {:ok, integer(), map()} | {:error, term()}
-  def once(nil, _method, _path, _body), do: {:error, :not_configured}
+  def once(client, method, path, body, headers \\ [])
+  def once(nil, _method, _path, _body, _headers), do: {:error, :not_configured}
 
-  def once(client, method, path, body) do
+  def once(client, method, path, body, headers) do
     opts =
       [
         method: method,
@@ -129,6 +130,7 @@ defmodule BdStarter.Bd.Client do
           {"accept", "application/json"},
           {"origin", client.origin},
           {"x-bd-client", client_header()}
+          | headers
         ],
         receive_timeout: 15_000,
         retry: false
@@ -146,16 +148,29 @@ defmodule BdStarter.Bd.Client do
     e -> {:error, e}
   end
 
+  # The version in the businessdash.json the installer wrote. Read when this
+  # compiles: a release doesn't carry the file.
+  @origin_file Path.expand("../../../businessdash.json", __DIR__)
+  @external_resource @origin_file
+  @starter_token (with {:ok, json} <- File.read(@origin_file),
+                       [_, version] <-
+                         Regex.run(~r/^\s+"version": "([\w.+-]{1,32})"/m, json) do
+                    " starter-elixir/" <> version
+                  else
+                    _ -> ""
+                  end)
+
   @doc """
   What this app runs, sent with every request so BusinessDash can tell the
   org's admins when it needs a security update (Developer → Security): the
-  starter, and the Elixir, Erlang/OTP and Phoenix versions. Nothing else.
+  starter and its version, and the Elixir, Erlang/OTP and Phoenix versions.
+  Nothing else.
   """
   @spec client_header() :: String.t()
   def client_header do
     phoenix = to_string(Application.spec(:phoenix, :vsn) || "")
 
-    "phoenix/1 elixir/#{System.version()} otp/#{System.otp_release()} phoenix-framework/#{phoenix}"
+    "phoenix/1 elixir/#{System.version()} otp/#{System.otp_release()} phoenix-framework/#{phoenix}#{@starter_token}"
   end
 
   @doc "The site's public origin (`BD_SITE_ORIGIN`), e.g. https://www.example.com."

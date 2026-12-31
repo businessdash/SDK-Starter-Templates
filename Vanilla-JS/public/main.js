@@ -57,7 +57,7 @@ const cfg =
 		(window).__BD_PUBLIC__) ||
 	null;
 if (cfg && cfg.siteId && cfg.baseUrl && cfg.apiKey) {
-	import("@businessdash/sdk/analytics-core").then(({ initBdAnalytics }) => {
+	import("/_sdk/analytics.js").then(({ initBdAnalytics }) => {
 		initBdAnalytics({
 			siteId: cfg.siteId,
 			baseUrl: cfg.baseUrl,

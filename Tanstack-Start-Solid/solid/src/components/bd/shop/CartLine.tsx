@@ -16,7 +16,7 @@ export function CartLine(props: {
 }) {
 	const item = () => props.item;
 	return (
-		<div style="display: flex; align-items: center; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border);">
+		<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border);">
 			<Show when={item().productImage}>
 				<img
 					src={item().productImage ?? ""}
@@ -24,7 +24,7 @@ export function CartLine(props: {
 					style="width: 64px; height: 64px; object-fit: cover; border-radius: 0.5rem;"
 				/>
 			</Show>
-			<div style="flex: 1;">
+			<div style="flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere;">
 				<div style="font-weight: 600; color: var(--title);">
 					{item().productName ?? "Item"}
 				</div>

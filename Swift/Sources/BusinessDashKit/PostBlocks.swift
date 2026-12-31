@@ -9,11 +9,14 @@ public enum PostBlock: Sendable, Equatable {
     case quote(AttributedString)
     case list([PostListItem])
     case code(String)
-    case image(url: URL, alt: String)
+    /// `layout` is the width and side the writer picked; nil on a picture from before.
+    case image(url: URL, alt: String, layout: PostPictureLayout? = nil)
     /// A photo's caption (`<figcaption>`) or a table's (`<caption>`).
     case caption(AttributedString)
     case table([PostTableRow])
     case rule
+    /// A form the post has in it. `url` is a page to fill it in on the web.
+    case form(slug: String, name: String, url: URL?)
 }
 
 public struct PostListItem: Sendable, Equatable {
@@ -67,6 +70,8 @@ private struct Reader {
     private var row: [AttributedString]?
     private var rowIsHeader = true
     private var inHead = false
+    /// The slug of the form whose marker is open.
+    private var form: String?
 
     private static let tag = try! NSRegularExpression(pattern: #"<(/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"]*")*)\s*/?>"#)
     private static let attribute = try! NSRegularExpression(pattern: #"([a-z-]+)="([^"]*)""#)
@@ -108,6 +113,17 @@ private struct Reader {
         blocks.append(block)
     }
 
+    /// The form a marker's class names: `bd-form-embed bd-form--SLUG`.
+    private static func formSlug(_ classes: String?) -> String? {
+        let names = (classes ?? "").split(whereSeparator: \.isWhitespace)
+        guard names.contains("bd-form-embed"),
+              let name = names.first(where: { $0.hasPrefix("bd-form--") }),
+              let slug = String(name.dropFirst("bd-form--".count)).removingPercentEncoding,
+              !slug.isEmpty
+        else { return nil }
+        return slug
+    }
+
     // MARK: Tags
 
     private mutating func open(_ name: String, _ attributes: [String: String]) {
@@ -117,6 +133,9 @@ private struct Reader {
                 newLine()
             } else {
                 finishParagraph()
+            }
+            if name == "div", lists.isEmpty, row == nil, quoteDepth == 0 {
+                form = Self.formSlug(attributes["class"])
             }
         case "h1", "h2", "h3", "h4", "h5", "h6":
             finishParagraph()
@@ -158,7 +177,7 @@ private struct Reader {
         case "img":
             finishParagraph()
             if let src = attributes["src"], src.lowercased().hasPrefix("http"), let url = URL(string: src) {
-                emit(.image(url: url, alt: attributes["alt"] ?? ""))
+                emit(.image(url: url, alt: attributes["alt"] ?? "", layout: PostPictureLayout.from(classes: attributes["class"])))
             }
         case "hr":
             finishParagraph()
@@ -177,7 +196,15 @@ private struct Reader {
     private mutating func close(_ name: String) {
         switch name {
         case "p", "div":
-            if items.isEmpty && row == nil { finishParagraph() }
+            if name == "div", let slug = form {
+                let title = String(inline.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                let url = inline.runs.compactMap(\.link).first { $0.scheme?.lowercased().hasPrefix("http") == true }
+                inline = AttributedString()
+                form = nil
+                emit(.form(slug: slug, name: title, url: url))
+            } else if items.isEmpty && row == nil {
+                finishParagraph()
+            }
         case "h1", "h2", "h3", "h4", "h5", "h6":
             finishParagraph()
             heading = nil

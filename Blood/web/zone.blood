@@ -1,0 +1,121 @@
+/// Times in the visitor's own time zone. Business Dash speaks UTC; the page
+/// groups open times by day, and a day starts at a different moment in every
+/// zone, so the server has to know which one.
+///
+/// It is the zone picked on the page, else the browser's own, which
+/// Public/shop/booking.js puts in a cookie, else UTC. Every page says which.
+/// The rules come from the system's /usr/share/zoneinfo (Debian's `tzdata`).
+namespace web
+
+/// Written by the page's script, so it can't be HttpOnly. It holds no secret.
+priv const BROWSER_ZONE: str = "bd_tz"
+/// Picked by hand; wins over the browser's.
+priv const PICKED_ZONE: str = "bd_zone"
+
+pub struct Zone { name: str, rules: time.TimeZone }
+
+pub fn utc_zone() -> Zone { Zone { name: "UTC", rules: time.TimeZone.utc() } }
+
+/// None for a name that isn't a time zone. It comes from outside, and it
+/// becomes part of a file's path, so its shape is checked first.
+pub fn zone_named(name: str) -> Option<Zone> needs { std.sys.Fs } {
+    if name == "UTC" { return .Some(utc_zone()) }
+    if name.len() > 64 || !zone_ok(name) || !time.is_valid_zone_name(name) { return .None }
+    let rules: Option<time.TimeZone> = try time.load_system(name)
+    let .Some(r) = rules else { return .None }
+    .Some(Zone { name: name.clone(), rules: move r })
+}
+
+pub fn visitor_zone(req: http.Request) -> Zone needs { std.sys.Fs } {
+    let asked: Vec<str> = [query(req, "tz") ?? "", cookie(req, PICKED_ZONE) ?? "", plain(cookie(req, BROWSER_ZONE) ?? "")]
+    for name in asked { if name.len() > 0 { if zone_named(name) is .Some(z) { return z } } }
+    utc_zone()
+}
+
+/// Remembers a zone picked with `?tz=`.
+pub fn keep_zone(move r: http.Response, req: http.Request, z: Zone) -> http.Response {
+    if query(req, "tz") == .Some(z.name.clone()) { set_cookie(move r, req, PICKED_ZONE, z.name, "/", 31_536_000) } else { r }
+}
+
+pub fn Zone.at(z: Zone, secs: i64) -> std.time.DateTime {
+    let safe = std.num.clamp<i64>(secs, -9_000_000_000, 9_000_000_000)
+    z.rules.date_time_at(std.time.Timestamp { ns: safe * 1_000_000_000 })
+}
+
+/// "2027-03-05", the day it is there.
+pub fn Zone.day(z: Zone, secs: i64) -> str { std.time.format_date(z.at(secs).date) }
+
+/// "10:30 AM"
+pub fn Zone.clock(z: Zone, secs: i64) -> str {
+    let t = z.at(secs).time
+    let hour = t.hour.to_i64()
+    let twelve = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "$twelve:${txt.pad2(t.minute.to_i64())} ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+/// "Friday, March 5"
+pub fn Zone.day_words(z: Zone, secs: i64) -> str {
+    let d = z.at(secs).date
+    "${std.time.weekday_long(std.time.weekday(d))}, ${std.time.month_long(d.month)} ${d.day.to_i64()}"
+}
+
+pub fn Zone.moment(z: Zone, secs: i64) -> str { "${z.day_words(secs)}, ${z.at(secs).date.year} at ${z.clock(secs)}" }
+
+/// "New York" for America/New_York.
+pub fn Zone.label(z: Zone) -> str {
+    let out = z.name.clone()
+    if z.name.contains("/") { for part in z.name.split("/") { out = part.clone() } }
+    out.replace("_", " ")
+}
+
+/// When that day begins there, in seconds since 1970.
+pub fn Zone.midnight(z: Zone, d: std.time.Date) -> i64 {
+    let local = std.time.days_from_civil(d) * 86_400
+    let info = match z.rules.resolve_local(local) {
+        .Unique(i) => i.clone()
+        .Ambiguous { earlier, later: _ } => earlier.clone()
+        .Gap { before, after: _, gap_secs: _ } => before.clone()
+    }
+    local - info.offset_secs.to_i64()
+}
+
+pub fn iso_at(secs: i64) -> str { forms.iso_string(secs.to_f64() * 1000.0) }
+
+priv const COMMON: [str; 25] = [
+    "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"
+    "America/Toronto", "America/Mexico_City", "America/Bogota", "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Madrid"
+    "Europe/Athens", "Africa/Lagos", "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland", "UTC"
+]
+
+/// The time zone, and a menu to change it. A plain GET form, so it works
+/// without JavaScript. `kept` travels along (the week being looked at).
+pub fn zone_menu(z: Zone, action: str, kept: [bd.Pair]) -> html.Html {
+    let names: Vec<str> = []
+    if !one_of(COMMON, z.name) { names.push(z.name.clone()) }
+    for n in COMMON { names.push(n.clone()) }
+    let options = html.each(names, { n => html"<option value=\"${n}\"${html.flag("selected", n == z.name)}>${n.replace("_", " ")}</option>" })
+    html"""
+        <form class="zone" method="get" action="${action}">
+          ${html.each(kept, { p => html"<input type=\"hidden\" name=\"${p.name}\" value=\"${p.value}\">" })}
+          <label for="zone">Times are in</label>
+          ${with_options(html"<select id=\"zone\" name=\"tz\"></select>", options)}
+          <button class="quiet" type="submit">Change</button>
+        </form>
+        """
+}
+
+test "days and hours in another time zone" {
+    provide { std.sys.SystemFs } {
+        for bad in ["", "../../etc/passwd", "/etc/passwd", "America", "Not/AZone", "America/New_York\u{0}", "a".repeat(500)] { assert zone_named(bad).is_none() }
+        let .Some(ny) = zone_named("America/New_York") else { return }
+        // 2027-03-05T03:30:00Z is still the evening of the 4th in New York.
+        let at = txt.instant("2027-03-05T03:30:00Z") ?? 0
+        assert ny.day(at) == "2027-03-04" && ny.clock(at) == "10:30 PM" && ny.day_words(at) == "Thursday, March 4"
+        assert utc_zone().day(at) == "2027-03-05" && ny.label() == "New York"
+        // The day the clocks go forward has 23 hours.
+        let sunday = ny.midnight(std.time.Date { year: 2027, month: 3, day: 14 })
+        let monday = ny.midnight(std.time.Date { year: 2027, month: 3, day: 15 })
+        assert monday - sunday == 82_800 && ny.day(sunday) == "2027-03-14" && iso_at(sunday) == "2027-03-14T05:00:00.000Z"
+        assert ny.clock(at + 43_200) == "10:30 AM" && utc_zone().clock(0) == "12:00 AM"
+    }
+}

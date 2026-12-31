@@ -22,6 +22,19 @@ final class ParallelPages
     }
 
     /**
+     * Save the pages your code declares.
+     *
+     * `PUT sites/{siteId}/parallel-pages`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function sync(array $body = []): array
+    {
+        return $this->api->send('PUT', 'sites/'.$this->api->siteSegment().'/parallel-pages', body: $body);
+    }
+
+    /**
      * `GET sites/{siteId}/parallel-pages/{key}/variants`
      * @return array<mixed>
      */

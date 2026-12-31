@@ -1,4 +1,5 @@
 // [bd-file:blog]
+import { shortDate } from "../account-work";
 import { getBd } from "../bd";
 import { html, render } from "../html";
 
@@ -20,7 +21,7 @@ export async function renderBlog(): Promise<string> {
 					slug: p.slug,
 					title: p.title,
 					excerpt: p.excerpt ?? "",
-					publishedAt: String(p.publishedAt ?? ""),
+					publishedAt: shortDate(p.publishedAt) ?? "",
 				}));
 			}
 		} catch {

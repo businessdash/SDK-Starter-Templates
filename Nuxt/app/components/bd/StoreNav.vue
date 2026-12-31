@@ -39,7 +39,7 @@ onBeforeUnmount(() => stop.forEach((off) => off()));
 		<div class="store-nav__links">
 			<NuxtLink to="/store">Products</NuxtLink>
 			<!-- [bd:subscriptions] -->
-			<NuxtLink to="/subscriptions">Subscriptions</NuxtLink>
+			<NuxtLink to="/subscriptions">Plans</NuxtLink>
 			<!-- [/bd:subscriptions] -->
 		</div>
 		<div class="store-nav__links">

@@ -140,7 +140,7 @@ Both pages are laid out from parts in `app/components/bd/blog/`, one file each:
 | Page | Parts |
 | --- | --- |
 | Blog | `BlogFilters` (categories and tags), `PostCard` |
-| Post | `PostMeta`, `PostBody` (or `MembersOnly` for a members-only post signed out), `PostCta`, `PostTags`, `LikeButton`, `Comments` (`CommentForm`, `CommentList`) |
+| Post | `PostMeta`, `PostForm` (a form in the post), `PostBody` (or `MembersOnly` for a members-only post signed out), `PostCta`, `PostTags`, `LikeButton`, `Comments` (`CommentForm`, `CommentList`) |
 
 `LikeButton` posts to its `like-url` and `CommentForm` to its `comment-url`; after a comment, `refresh` reloads the list.
 <!-- [/bd:blog] -->
@@ -150,7 +150,20 @@ Both pages are laid out from parts in `app/components/bd/blog/`, one file each:
 
 | Surface | Page | Endpoint(s) | SDK call |
 | --- | --- | --- | --- |
-| **Subscriptions** | `app/pages/subscriptions.vue` | `GET /api/bd/store/subscriptions` | `bd.subscriptions.list()` |
+| **Plans** | `app/pages/subscriptions.vue`: every plan with every way to pay, a Monthly / Yearly switch (`?billing=year`) and a compare table, laid out from `components/bd/plans/` | `GET /api/bd/store/subscriptions?billing=` | `planPage((await bd.subscriptions.listPlans()).items, { period })` |
+| **Checkout** | The plan's button, for a signed-in customer | `POST /api/bd/store/subscriptions/:id/checkout` with `{ priceId }` | `subscriptions.withSession(token).startCheckout(planId, { priceId, … })` |
+| **Members** | `app/pages/members.vue`, linked from the account page | `GET /api/members` | `client.paywall(null, token, { returnTo })` |
+
+Until you publish a plan in Business Dash (Store, then Plans) the page shows sample plans that can't be bought.
+
+**Keep something for paying customers.** On the server, one line decides, and the content goes out only when it says yes:
+
+```ts
+const access = await customerPaywall(event, "pro", "/reports"); // null for any plan
+if (!access.allowed) return { access, content: null };
+```
+
+For part of a page, wrap it in `<BdPaywall :access="access">` from `@businessdash/sdk/vue`. For menus and buttons, `usePaywall("pro")` shares one answer across the browser; it only decides what to draw, so keep checking on the server.
 <!-- [/bd:subscriptions] -->
 
 ### Auth + customer portal
@@ -178,7 +191,7 @@ The static `public/robots.txt` was removed so the dynamic `server/routes/robots.
 
 ### Suspension handling
 
-The store, subscriptions, and parallel-page render endpoints catch `BdPaymentLapsedError` / `BdServiceSuspendedError` and degrade to a "temporarily unavailable" state (the parallel-page render returns a 503 when suspended).
+The store and parallel-page render endpoints catch `BdPaymentLapsedError` / `BdServiceSuspendedError` and degrade to a "temporarily unavailable" state (the parallel-page render returns a 503 when suspended). The plans page says it couldn't load the plans, and never falls back to the samples.
 
 ## Adding a new SDK surface
 
@@ -230,7 +243,7 @@ Nuxt SSR re-fetches per request so the callback is a logger today — when you a
 │           │   └── product/[id].get.ts
 <!-- [/bd:store] -->
 <!-- [bd:subscriptions] -->
-│           │   └── subscriptions.get.ts
+│           │   └── subscriptions.get.ts  subscriptions/[id]/checkout.post.ts
 <!-- [/bd:subscriptions] -->
 │           ├── blog/posts.get.ts  blog/post/[slug]{.get,/like.post,/comment.post}.ts <!-- [bd-line:blog] -->
 │           ├── portal/
@@ -249,7 +262,7 @@ Nuxt SSR re-fetches per request so the callback is a logger today — when you a
 │   │   ├── store/index.vue  store/[id].vue  store/wishlist.vue  store/compare.vue  cart.vue
 <!-- [/bd:store] -->
 <!-- [bd:subscriptions] -->
-│   │   ├── subscriptions.vue
+│   │   ├── subscriptions.vue  members.vue
 <!-- [/bd:subscriptions] -->
 │   │   ├── blog/index.vue  blog/[slug].vue <!-- [bd-line:blog] -->
 │   │   ├── my-account.vue  reviews.vue  updates.vue
@@ -387,53 +400,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+Copy `.env.example` to `.env` and fill these in. The site reads them, and so do
+the commands below:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
-| `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
+| `NUXT_PUBLIC_BD_SITE_ID` | Which site this is. |
+| `NUXT_PUBLIC_BD_PACKAGE_API_BASE_URL` | BusinessDash's address. `https://businessdash.us` if you leave it out. |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
-
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key is for the server and these commands. Never give it a name
+> your framework sends to the browser.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -443,18 +464,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

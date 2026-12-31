@@ -1,0 +1,217 @@
+/* [bd-file:subscriptions] */
+/*
+ * The plans page: the monthly / yearly switch, a card per plan and the
+ * comparison table. Built on the theme tokens (--accent, --border, --card, ...),
+ * so a new palette restyles it too.
+ */
+
+.bd-plans__switch {
+	display: inline-flex;
+	gap: 0.25rem;
+	margin-bottom: 1.5rem;
+	padding: 0.25rem;
+	border: 1px solid var(--border-strong);
+	border-radius: 9999px;
+	background: var(--bg-soft);
+}
+.bd-plans__switch a {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	padding: 0 1.25rem;
+	border: 0;
+	border-radius: 9999px;
+	color: var(--text);
+	font-weight: 600;
+	text-decoration: none;
+}
+.bd-plans__switch a[aria-current] {
+	background: var(--title);
+	color: var(--bg);
+}
+
+.bd-plans__note {
+	margin: 0 0 1.5rem;
+	padding: 0.85rem 1.1rem;
+	border: 1px solid var(--border-strong);
+	border-radius: 0.75rem;
+	background: var(--bg-soft);
+	color: var(--text);
+}
+.bd-plans__note--error {
+	border-color: var(--danger);
+	background: var(--danger-bg);
+	color: var(--danger);
+}
+
+.bd-plans__grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1.25rem;
+}
+@media (min-width: 640px) {
+	.bd-plans__grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (min-width: 960px) {
+	.bd-plans__grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+
+.bd-plan {
+	display: flex;
+	flex-direction: column;
+	gap: 0.85rem;
+	padding: 1.5rem;
+	border: 1px solid var(--border-strong);
+	border-radius: 1rem;
+	background: var(--card);
+	color: var(--text);
+	overflow-wrap: anywhere;
+}
+.bd-plan--featured {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.bd-plan p {
+	margin: 0;
+}
+.bd-plan__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+.bd-plan__name {
+	margin: 0;
+	color: var(--title);
+	font-size: 1.25rem;
+}
+.bd-plan__tag {
+	padding: 0.15rem 0.6rem;
+	border-radius: 9999px;
+	background: var(--accent-bg);
+	color: var(--accent);
+	font-size: 0.78rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.bd-plan__image {
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	border-radius: 0.6rem;
+	object-fit: cover;
+}
+.bd-plan__price strong {
+	color: var(--title);
+	font-size: 2rem;
+	line-height: 1.1;
+}
+.bd-plan__promotion {
+	color: var(--success);
+	font-weight: 600;
+}
+.bd-plan__features {
+	display: grid;
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.bd-plan__features li {
+	position: relative;
+	padding-left: 1.6rem;
+}
+.bd-plan__features li::before {
+	content: "✓" / "";
+	position: absolute;
+	left: 0;
+	color: var(--accent);
+	font-weight: 700;
+}
+.bd-plan__features li.is-coming::before {
+	content: "·" / "";
+	left: 0.35rem;
+}
+.bd-plan__other {
+	display: grid;
+	gap: 0.6rem;
+	padding-top: 0.85rem;
+	border-top: 1px solid var(--border);
+}
+
+.bd-plan form {
+	display: block;
+	max-width: none;
+	margin: 0;
+}
+.bd-plan .bd-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	min-height: 44px;
+	font-size: 1rem;
+	text-align: center;
+}
+
+.bd-plans__compare-title {
+	margin: 2.5rem 0 1rem;
+	color: var(--title);
+	font-size: 1.35rem;
+}
+/* A wide table scrolls in here, not the page. */
+.bd-plans__compare {
+	position: relative;
+	overflow-x: auto;
+	border: 1px solid var(--border-strong);
+	border-radius: 0.75rem;
+	background: var(--card);
+}
+.bd-plans__compare table {
+	width: 100%;
+	border-collapse: collapse;
+}
+.bd-plans__compare th,
+.bd-plans__compare td {
+	min-width: 6rem;
+	padding: 0.75rem;
+	border-bottom: 1px solid var(--border);
+	color: var(--text);
+	text-align: center;
+}
+.bd-plans__compare tr > :first-child {
+	min-width: 8rem;
+	padding-left: 1rem;
+	text-align: left;
+}
+.bd-plans__compare tbody tr:last-child > * {
+	border-bottom: 0;
+}
+.bd-plans__compare thead th {
+	color: var(--title);
+}
+.bd-plans__compare tbody th {
+	font-weight: 400;
+}
+
+.bd-plans__switch a:focus-visible,
+.bd-plan .bd-btn:focus-visible,
+.bd-plans__compare:focus-visible {
+	outline: 3px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* Read out by a screen reader, not shown. */
+.bd-plans__sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

@@ -8,7 +8,7 @@ defmodule BdStarterWeb do
 
   def static_paths,
     do:
-      ~w(assets fonts images favicon.ico bd-sign-in.css forms.css shop bd-pages.css bd-shop.css bd-blog.css bd-reviews.css)
+      ~w(assets fonts images favicon.ico bd-sign-in.css forms.css shop bd-pages.css bd-shop.css bd-blog.css bd-reviews.css bd-plans.css)
 
   def router do
     quote do
@@ -53,6 +53,7 @@ defmodule BdStarterWeb do
       # phoenix_html 4 dropped `use Phoenix.HTML`; `raw/1` and friends come from the import.
       import Phoenix.HTML
 
+      import BdStarterWeb.BrandComponents
       import BdStarterWeb.Bundle
       import BdStarterWeb.Money
       import BdStarterWeb.ShopComponents
@@ -60,6 +61,7 @@ defmodule BdStarterWeb do
       import BdStarterWeb.StoreComponents
       import BdStarterWeb.BlogComponents
       import BdStarterWeb.ReviewComponents
+      import BdStarterWeb.PaywallComponents, only: [paywall: 1]
 
       alias Phoenix.LiveView.JS
 

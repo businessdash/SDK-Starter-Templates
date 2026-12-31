@@ -110,6 +110,53 @@ export const todoImages = collection("todoImages", {
 });
 
 /**
+ * One tap on the watch or TV app ("Done", "Not home", "Come back"). The apps
+ * submit its generated form, `quick-answer-form`; set that Live. A workflow on
+ * new rows here is where an answer does something, such as marking the todo
+ * done.
+ */
+export const quickAnswers = collection("quickAnswers", {
+	labelIdentifierFieldName: "answer",
+	description: "One-tap answers from the watch and TV apps.",
+	visibility: "authenticated",
+	rlsPolicies: [
+		{
+			name: "own answers",
+			roles: ["customer"],
+			actions: ["read"],
+			using: { owner: "owner" },
+		},
+	],
+	fields: {
+		answer: bd
+			.text()
+			.formElement("short_text")
+			.required()
+			.helper("The answer's id, such as done or come_back."),
+		table: bd
+			.text()
+			.formElement("short_text")
+			.optional()
+			.helper("The table the alert came from."),
+		record: bd
+			.text()
+			.formElement("short_text")
+			.optional()
+			.helper("The row being answered."),
+		alert: bd.text().formElement("short_text").optional(),
+		at: bd
+			.text()
+			.formElement("short_text")
+			.optional()
+			.helper("When to come back or meet, in UTC (ISO 8601)."),
+		owner: bd
+			.text()
+			.optional()
+			.helper("The signed-in customer who answered. Set by BusinessDash."),
+	},
+});
+
+/**
  * Stable identities of the two objects — the `object` values
  * `dataModel.listRecords` expects. They're deterministic (derived from the
  * collection names), so importing them here beats hardcoding UUIDs.
@@ -120,6 +167,6 @@ export const TODO_IMAGES_OBJECT_ID = todoImages.universalIdentifier;
 /** Slug of the generated create form (`<singular>-form`) — the write path. */
 export const TODO_FORM_SLUG = "todo-form";
 
-export default createFormSchemaOrchestrator([todos, todoImages], {
+export default createFormSchemaOrchestrator([todos, todoImages, quickAnswers], {
 	defaultIdType: "uuid",
 });

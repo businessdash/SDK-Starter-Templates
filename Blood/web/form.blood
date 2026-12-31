@@ -1,0 +1,568 @@
+/// A form, run on this server. Each request reads what the browser posted,
+/// applies the platform's rules (namespace `forms`), and draws the result.
+///
+/// In the browser, with htmx:
+///   - a change to any field draws the form again, so conditional fields
+///     appear, calculations update, and a box marked wrong clears once it's
+///     right;
+///   - Next checks the step, Back and the step dots move between steps, and
+///     Submit checks everything and sends it to Business Dash;
+///   - it all works without JavaScript too, as plain form posts.
+///
+/// Every step is in the page, the ones you're not on hidden, so values travel
+/// with each post. Only a picked file waits here, until Submit sends it.
+///
+/// A form in a blog post is drawn here too (`post_form`), and posts to the same
+/// place. `_source` travels with it, so the submission says which post it came
+/// from.
+namespace web
+
+/// The sample: `/forms/demo`, and the contact section until Business Dash is
+/// connected.
+pub const SAMPLE_FORM: str = "demo"
+
+pub struct FormState {
+    slug: str
+    /// The form as published: title, description, settings, orgIcon.
+    schema: js.Val
+    /// Its elements, tidied.
+    fields: js.Val
+    functions: js.Val
+    values: js.Val
+    /// Loaded options by field id, and why the others didn't load.
+    records: js.Val
+    failures: js.Val
+    slots: js.Val
+    /// The icons to choose from, and what is typed in each icon search, by key.
+    icons: Vec<str>
+    searches: js.Val
+    /// Field path to message.
+    errors: js.Val
+    notices: Vec<str>
+    step: u64
+    sent: bool
+    label: str
+    /// Where the form is drawn, sent with it: `blog:my-post`. "" on its own page.
+    source: str
+}
+
+pub struct FormOptions { action: str = "", label: str = "", source: str = "" }
+
+// ── where a form comes from ──────────────────────────────────────────────
+
+priv fn load_form(slug: str) -> Result<js.Val, str> needs { Desk, bd.Site, http.Client, std.sys.Clock } {
+    if slug == SAMPLE_FORM { return .Ok(Desk.sample("form")) }
+    bd.form_schema(slug)
+}
+
+fn opened(slug: str, schema: js.Val) -> FormState {
+    let functions = forms.load_functions(schema.k("businessFunctions"))
+    FormState {
+        slug: slug.clone(), schema: schema.clone(), fields: forms.load_fields(schema.k("fields")), functions
+        values: js.obj(), records: js.obj(), failures: js.obj(), slots: js.obj(), errors: js.obj()
+        icons: [], searches: js.obj(), notices: [], step: 0, sent: false, label: "Submit", source: ""
+    }
+}
+
+/// Calculations, worked out again. One can read another further down, so this
+/// repeats until nothing moves.
+fn FormState.calculate(mut s: FormState) needs { std.sys.Clock } {
+    let named: Vec<(str, js.Ref)> = []
+    for f in s.functions.r().items() { named.push((js.upper(f.k("slug").s()), f)) }
+    let fns = forms.user_functions(named)
+    let values = s.values.clone()
+    for _ in 0..10 {
+        let moved = false
+        for f in forms.in_order(s.fields.r()) {
+            if forms.kind(f) != "calculation" || f.k("calculationConfig").nil() { continue }
+            let id = forms.id_of(f)
+            let made = forms.compute(f.k("calculationConfig"), values.r(), s.functions.r(), fns)
+            let next = if made.ok { made.value.clone() } else { js.Val.Null }
+            if !js.same(values.k(id), next.r(), 0.0) { moved = true }
+            values.set(id, next)
+        }
+        if !moved { break }
+    }
+    s.values = values
+}
+
+// ── steps ────────────────────────────────────────────────────────────────
+
+pub fn FormState.stepped(s: FormState) -> bool { s.schema.k("settings").k("isConsecutive").yes() }
+
+/// The elements of each step: one step with everything, or one for each
+/// top-level element on show, so a condition can add or remove a page.
+pub fn FormState.steps(s: FormState) -> Vec<js.Val> {
+    if !s.stepped() { return [s.fields.clone()] }
+    let scope = forms.derived(s.fields.r(), s.values.r())
+    let out: Vec<js.Val> = []
+    for f in s.fields.r().items() {
+        if forms.shown(f, scope.r(), s.records.r()) { let one = js.list(); one.push(f.own()); out.push(one) }
+    }
+    if out.len() == 0 { out.push(js.list()) }
+    out
+}
+
+/// What's missing and what doesn't fit in these elements, by path.
+fn FormState.problems(s: FormState, nodes: js.Val) -> js.Val needs { std.sys.Clock } {
+    let out = js.obj()
+    let all = s.fields.r()
+    for p in forms.missing(all, nodes.r(), s.values.r(), s.records.r()) { out.set(p.path, .Str(forms.message("required", p.label, forms.find_field(all, p.id)))) }
+    for p in forms.invalid(all, nodes.r(), s.values.r(), s.records.r()) {
+        if out.k(p.path).nil() { out.set(p.path, .Str(forms.message(p.reason, p.label, forms.find_field(all, p.id)))) }
+    }
+    out
+}
+
+/// The field a path ends at: "kids[1].name" is about "name".
+fn last_part(path: str) -> str { if (try path.rfind(".")) is .Ok(i) { let s = path.get_view(i + 1, path.len()) ?? ""; s.to_owned() } else { path.clone() } }
+
+/// The top-level field a path starts at.
+fn first_part(path: str) -> str {
+    for i in 0..path.len() { if path.byte(i) == '[' || path.byte(i) == '.' { let s = path.get_view(0, i) ?? ""; return s.to_owned() } }
+    path.clone()
+}
+
+/// Error paths in the order their fields appear.
+pub fn FormState.error_order(s: FormState) -> Vec<str> {
+    let out: Vec<str> = []
+    let keys = s.errors.r().keys()
+    for f in forms.in_order(s.fields.r()) { for k in keys { if first_part(k) == forms.id_of(f) && !out.contains(k) { out.push(k.clone()) } } }
+    for k in keys { if !out.contains(k) { out.push(k.clone()) } }
+    out
+}
+
+/// In a stepped form, moves to the step with the first error.
+priv fn FormState.show_first_error(mut s: FormState) {
+    let keys = s.error_order()
+    if !s.stepped() || keys.len() == 0 { return }
+    let steps = s.steps()
+    for i in 0..steps.len() { if !forms.find_field(steps[i].r(), first_part(keys[0])).nil() { s.step = i; return } }
+}
+
+// ── reading a post ───────────────────────────────────────────────────────
+//
+// A field that holds a value posts under `f.<key>`: its id, or
+// `<repeater>.<row>.<child id>` inside a repeater. A field with parts adds one
+// (`f.<key>.first`). `f.<key>.~` marks a field as drawn, so "nothing ticked"
+// reads as empty and not as "not on the page".
+
+pub fn input_name(key: str, part: str) -> str { if part.len() > 0 { "f.$key.$part" } else { "f.$key" } }
+
+priv struct Reading { post: forms.Post, action: str, notices: Vec<str>, errors: js.Val, searches: js.Val }
+
+/// Fields that hold a value, through layout but not into repeaters.
+fn value_fields(move fields: js.Ref) -> Vec<js.Ref> from { fields } {
+    let out: Vec<js.Ref> = []
+    for f in fields.items() {
+        let k = forms.kind(f)
+        if one_of(["input_group", "condition_block", "or_condition", "flex_row"], k) { for x in value_fields(f.k("children")) { out.push(x) }; continue }
+        if forms.layout_only(k) || k == "calculation" { continue }
+        out.push(f)
+    }
+    out
+}
+
+fn read_number(raw: str) -> js.Val {
+    if txt.trim(raw).len() == 0 { return .Null }
+    let n = js.parse_number(raw)
+    if n.is_finite() { .Num(n) } else { .Null }
+}
+
+fn text_list(list: [str]) -> js.Val { let out = js.list(); for s in list { out.push(.Str(s.clone())) }; out }
+
+priv fn read_parts(p: forms.Post, key: str, parts: [str]) -> js.Val {
+    let out = js.obj()
+    for part in parts { out.set(part, .Str(p.text(input_name(key, part)))) }
+    out
+}
+
+/// One field's value, or none when it wasn't on the page.
+priv fn read_value(f: js.Ref, key: str, path: str, mut r: Reading) -> Option<js.Val> needs { Desk, std.sys.Clock, std.sys.Random } {
+    if !r.post.has(input_name(key, "~")) { return .None }
+    let own = r.post.text(input_name(key, ""))
+    let many = r.post.texts(input_name(key, ""))
+    match forms.kind(f) {
+        "checkbox" => .Some(text_list(many))
+        "service_selector" => .Some(text_list(many))
+        "boolean" => .Some(.Bool(many.contains("true")))
+        "number" => .Some(read_number(own))
+        "currency" => .Some(read_number(own))
+        "stepper" => .Some(read_number(own))
+        "slider" => { let n = read_number(own); if n is .Null { .None } else { .Some(n) } }
+        "star_rating" => { let n = read_number(own); if n is .Null { .None } else { .Some(n) } }
+        "happiness_rating" => { let n = read_number(own); if n is .Null { .None } else { .Some(n) } }
+        "choice_cards" => .Some(if forms.multi(f) { text_list(many) } else { .Str(own) })
+        "collection_select" => .Some(if forms.multi(f) { text_list(many) } else { .Str(own) })
+        "tags" => { let out = js.list(); for t in own.split(",") { let s = txt.trim(t); if s.len() > 0 { out.push(.Str(s)) } }; .Some(out) }
+        "url" => .Some(js.obj().with_s("url", own))
+        "measurement" => {
+            let cat = forms.category_of(f)
+            let unit = r.post.text(input_name(key, "unit"))
+            let n = read_number(r.post.text(input_name(key, "value")))
+            let out = js.obj().with_s("unit", unit).with_s("baseUnit", cat.base_unit)
+            let .Some(v) = n.r().num() else { return .Some(out.with_s("value", "")) }
+            out.set("value", .Num(v))
+            if forms.to_base(v, unit, cat) is .Some(b) { out.set("base", .Num(b)) }
+            .Some(out)
+        }
+        "name" => {
+            let out = js.obj()
+            for part in ["prefix", "first", "middle", "last", "suffix", "nicknames"] { if r.post.has(input_name(key, part)) { out.set(part, .Str(r.post.text(input_name(key, part)))) } }
+            .Some(out)
+        }
+        "address" => .Some(read_parts(r.post, key, ["line1", "line2", "city", "state", "zip"]))
+        "date_range" => .Some(read_parts(r.post, key, ["start", "end"]))
+        "time_picker" => match forms.time_mode(f) {
+            "time_block" => .Some(read_parts(r.post, key, ["start", "end"]))
+            "appointment" => .Some(read_parts(r.post, key, ["date", "time"]))
+            _ => .Some(.Str(own))
+        }
+        "schedule" => {
+            let out = js.obj()
+            if f.k("scheduleConfig").k("mode").s() == "auto" {
+                if own.len() > 0 {
+                    out.set("slotStartAt", .Str(own))
+                    // For the messages Business Dash sends about the booking.
+                    let zone = r.post.text("_tz")
+                    if zone_ok(zone) { out.set("timezone", .Str(zone)) }
+                }
+                return .Some(out)
+            }
+            out.set("asap", .Bool(r.post.text(input_name(key, "asap")) == "true"))
+            out.set("days", text_list(r.post.texts(input_name(key, "days"))))
+            out.set("times", text_list(r.post.texts(input_name(key, "times"))))
+            let notes = r.post.text(input_name(key, "notes"))
+            if notes.len() > 0 { out.set("notes", .Str(notes)) }
+            .Some(out)
+        }
+        "file_upload" => .Some(read_files(f, key, path, mut r))
+        "image_input" => .Some(read_image(f, key, path, mut r))
+        "icon_select" => {
+            let search = txt.take(r.post.text(input_name(key, "search")), 64)
+            if search.len() > 0 { r.searches.set(key, .Str(search)) }
+            .Some(.Str(own))
+        }
+        "multi_populator" => {
+            let most = forms.most_entries(f)
+            let said = txt.whole(r.post.text(input_name(key, "rows"))) ?? 0
+            let count = std.num.clamp<i64>(said, 0, most.to_i64()).to_u64()
+            let rows: Vec<js.Val> = []
+            for row in 0..count {
+                let entry = js.obj()
+                for child in value_fields(f.k("children")) {
+                    let id = forms.id_of(child)
+                    if read_value(child, "$key.$row.$id", "$path[$row].$id", mut r) is .Some(v) { entry.set(id, v.clone()) }
+                }
+                rows.push(entry)
+            }
+            if r.action == "add-row:$key" && rows.len() < most { rows.push(js.obj()) }
+            if r.action.starts_with("remove-row:$key:") {
+                let at = txt.whole(last_word(r.action)) ?? -1
+                if at >= 0 && at.to_u64() < rows.len() && rows.len() > 1 {
+                    let _ = try rows.remove(at.to_u64())
+                    // Errors carry the row's number, and the numbers just moved.
+                    let kept = js.obj()
+                    for k in r.errors.r().keys() { if !k.starts_with("$path[") { kept.set(k, r.errors.k(k).own()) } }
+                    r.errors = kept
+                }
+            }
+            .Some(.List(rows))
+        }
+        _ => .Some(.Str(own))
+    }
+}
+
+priv fn last_word(action: str) -> str { if (try action.rfind(":")) is .Ok(i) { let s = action.get_view(i + 1, action.len()) ?? ""; s.to_owned() } else { "" } }
+
+/// A file field's list: files already stored (after a submit that failed
+/// later), files held from earlier posts, and any picked just now.
+priv fn read_files(f: js.Ref, key: str, path: str, mut r: Reading) -> js.Val needs { Desk, std.sys.Clock, std.sys.Random } {
+    let now = std.sys.Clock.now()
+    let before = js.parse(r.post.text(input_name(key, ""))) ?? js.list()
+    let gone: i64 = if r.action.starts_with("remove-file:$key:") { txt.whole(last_word(r.action)) ?? -1 } else { -1 }
+    let out = js.list()
+    let i: i64 = 0
+    let most = forms.most_files(f)
+    for entry in before.r().items() {
+        i += 1
+        if !entry.is_obj() || i > 500 { continue }
+        if !entry.k("pending").yes() { if gone != i - 1 { out.push(entry.own()) }; continue }
+        let token = entry.k("token").s()
+        if gone == i - 1 { Desk.let_go(token); continue }
+        let .Some(file) = Desk.held(token, now) else {
+            r.notices.push("${entry.k("name").any_text() ?? "A file"} waited too long; pick it again.")
+            continue
+        }
+        if out.r().len() < most { out.push(waiting(f, token, file)) } else { Desk.let_go(token) }
+    }
+    for file in r.post.picked(input_name(key, "add")) {
+        if out.r().len() >= most { r.errors.set(path, .Str(forms.message("max", f.k("label").s(), f))); break }
+        if forms.file_problem(file.name, file.mime, file.data.len(), f) is .Some(why) { r.errors.set(path, .Str(why.clone())); continue }
+        let id = token()
+        if id.len() == 0 { continue }
+        Desk.hold(id, file, now)
+        out.push(waiting(f, id, file))
+    }
+    out
+}
+
+/// A time zone's name, "America/Boise". The browser sends it, so it's checked.
+fn zone_ok(zone: str) -> bool {
+    if zone.len() == 0 || zone.len() > 64 { return false }
+    for i in 0..zone.len() { let b = zone.byte(i); if !(std.text.is_ascii_alnum(b) || b == '/' || b == '_' || b == '+' || b == '-') { return false } }
+    true
+}
+
+/// A picture picked just now, one held from an earlier post, or an address.
+priv fn read_image(f: js.Ref, key: str, path: str, mut r: Reading) -> js.Val needs { Desk, std.sys.Clock, std.sys.Random } {
+    let now = std.sys.Clock.now()
+    let url = r.post.text(input_name(key, ""))
+    if f.k("imageInputConfig").k("sources").s() == "url" { return .Str(url) }
+    let before = js.parse(r.post.text(input_name(key, "kept"))) ?? .Null
+    let old = before.k("token").s()
+    let picked = r.post.picked(input_name(key, "add"))
+    if picked.len() > 0 {
+        let file = picked[picked.len() - 1].clone()
+        if forms.image_problem(file.name, file.mime, file.data.len(), f) is .Some(why) { r.errors.set(path, .Str(why.clone())) }
+        else {
+            let id = token()
+            if id.len() > 0 {
+                if old.len() > 0 { Desk.let_go(old) }
+                Desk.hold(id, file, now)
+                return waiting(f, id, file)
+            }
+        }
+    }
+    if old.len() == 0 { return .Str(url) }
+    if r.action == "remove-file:$key:0" { Desk.let_go(old); return .Str("") }
+    let .Some(file) = Desk.held(old, now) else {
+        r.notices.push("${before.k("name").any_text() ?? "A picture"} waited too long; pick it again.")
+        return .Str("")
+    }
+    // The token came from the browser, so what it holds is checked again.
+    if forms.image_problem(file.name, file.mime, file.data.len(), f).is_some() { return .Str("") }
+    waiting(f, old, file)
+}
+
+/// A held file's place in the values until submit sends it.
+priv fn waiting(f: js.Ref, token: str, file: forms.Picked) -> js.Val {
+    js.obj().with("pending", .Bool(true)).with_s("localId", token).with_s("fieldId", forms.id_of(f)).with_s("name", file.name).with("size", js.int_of(file.data.len().to_i64())).with_s("mimeType", file.mime)
+}
+
+/// `/forms/<slug>`: any form from the dashboard, on a page of its own. A post
+/// from htmx gets the form alone; a plain post gets the whole page again.
+pub fn form_page(req: http.Request, slug: str) -> http.Response needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    if !posted(req) { return whole_form(first_form(slug, FormOptions {})) }
+    if !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let form = posted_form(slug, req, FormOptions {})
+    if is_htmx(req) { return text(200, form.as_str().to_owned(), "text/html; charset=utf-8").with_header("cache-control", "no-store") }
+    whole_form(form)
+}
+
+priv fn whole_form(move form: html.Html) -> http.Response needs { bd.Site } {
+    let p = page("Form", html"<div class=\"form-page\">${form}</div>")
+    p.scripts = module("form-elements.js")
+    send(200, p)
+}
+
+/// The form in the home page's contact section: BD_CONTACT_FORM, or the sample
+/// until Business Dash is connected.
+pub fn contact_slug() -> str needs { bd.Site } { if bd.configured() { bd.Site.settings().contact_form } else { SAMPLE_FORM } }
+
+// ── what a request asks for ──────────────────────────────────────────────
+
+/// A form as it first appears.
+pub fn first_form(slug: str, options: FormOptions) -> html.Html needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    run_form(slug, .None, options)
+}
+
+/// A form in a blog post, drawn where its author put it. What it sends says it
+/// came from that post: `blog:<post slug>`. None when Business Dash says the
+/// form is off or gone, so the post reads on without it.
+pub fn post_form(slug: str, post: str) -> Option<html.Html> needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    if load_form(slug) is .Err(why) { if why == bd.FORM_GONE { return .None } }
+    .Some(first_form(slug, FormOptions { source: "blog:$post" }))
+}
+
+/// A post from the form: applies it, does what it asked, draws the result.
+pub fn posted_form(slug: str, req: http.Request, options: FormOptions) -> html.Html needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    run_form(slug, .Some(forms.read_post(req.header("content-type") ?? "", req.body_bytes())), options)
+}
+
+fn run_form(slug: str, post: Option<forms.Post>, options: FormOptions) -> html.Html needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let schema = match load_form(slug) {
+        .Ok(v) => v.clone()
+        .Err(why) => {
+            return html"""
+                <div class="bd-form" data-bd-status="error"><div class="bd-form__error">${why}</div></div>
+                """
+        }
+    }
+    let s = opened(slug, schema)
+    s.values = forms.seed(s.fields.r())
+    let action = ""
+    let shown: Vec<str> = []
+    let file_errors = js.obj()
+    if post is .Some(p) {
+        action = p.text("_action")
+        for k in p.text("_errors").split(",") { if k.len() > 0 { shown.push(k.clone()) } }
+        let r = Reading { post: p.clone(), action: action.clone(), notices: [], errors: js.obj(), searches: js.obj() }
+        let values = s.values.clone()
+        for f in value_fields(s.fields.r()) {
+            let id = forms.id_of(f)
+            if read_value(f, id, id, mut r) is .Some(v) { values.set(id, v.clone()) }
+        }
+        s.values = values
+        s.notices = r.notices.clone()
+        file_errors = r.errors.clone()
+        s.searches = r.searches.clone()
+        if p.text("_label").len() > 0 { s.label = txt.take(p.text("_label"), 60) }
+    }
+    if options.label.len() > 0 { s.label = options.label.clone() }
+    s.source = options.source.clone()
+    if post is .Some(p) { if p.text("_source").len() > 0 { s.source = txt.take(p.text("_source"), 200) } }
+    load_remote(mut s)
+    s.calculate()
+    let count = s.steps().len()
+    if post is .Some(p) { s.step = std.num.clamp<i64>(txt.whole(p.text("_step")) ?? 0, 0, count.to_i64() - 1).to_u64() }
+
+    let last = s.step + 1 >= count
+    if action == "back" { if s.step > 0 { s.step -= 1 } }
+    else if action.starts_with("step:") {
+        let to = txt.whole(last_word(action)) ?? 0
+        if to >= 0 && to.to_u64() < s.step { s.step = to.to_u64() }
+    }
+    else if (action == "next" || action == "default") && !last && s.stepped() {
+        s.errors = s.problems(s.steps()[s.step])
+        if s.errors.r().len() == 0 { s.step += 1 }
+    }
+    else if action == "submit" || action == "default" { submit(mut s) }
+    else if shown.len() > 0 {
+        // A change checks again only what is already marked, so a fixed box
+        // clears and an untouched one isn't scolded.
+        let now = s.problems(s.fields)
+        for k in now.r().keys() { if shown.contains(k) { s.errors.set(k, now.k(k).own()) } }
+    }
+    for k in file_errors.r().keys() { if s.errors.k(k).nil() { s.errors.set(k, file_errors.k(k).own()) } }
+    let to = if options.action.len() > 0 { options.action.clone() } else { "/forms/${bd.esc(slug)}" }
+    draw_form(s, to)
+}
+
+/// The records and open times the page needs before it can be drawn.
+priv fn load_remote(mut s: FormState) needs { bd.Site, http.Client, std.sys.Clock } {
+    let records = js.obj()
+    let failures = js.obj()
+    let slots = js.obj()
+    let sample = s.slug == SAMPLE_FORM
+    for f in forms.in_order(s.fields.r()) {
+        let id = forms.id_of(f)
+        if forms.kind(f) == "collection_select" {
+            if sample { records.set(id, js.list()); continue }
+            match bd.form_options(s.slug, id) { .Ok(v) => records.set(id, v.clone()), .Err(why) => failures.set(id, .Str(why.clone())) }
+        }
+        if forms.kind(f) == "icon_select" && s.icons.len() == 0 && !sample && f.k("iconConfig").k("allowedIcons").len() == 0 { s.icons = bd.icon_names() }
+        if forms.kind(f) == "schedule" && f.k("scheduleConfig").k("mode").s() == "auto" {
+            if sample { slots.set(id, js.list()); continue }
+            let now = forms.now_ms()
+            match bd.form_slots(s.slug, id, forms.iso_string(now), forms.iso_string(now + 21.0 * 86400000.0)) { .Ok(v) => slots.set(id, text_list(v)), .Err(why) => failures.set(id, .Str(why.clone())) }
+        }
+    }
+    s.records = records
+    s.failures = failures
+    s.slots = slots
+}
+
+// ── submit ───────────────────────────────────────────────────────────────
+
+/// Checks everything, sends the files, then the form.
+priv fn submit(mut s: FormState) needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    s.errors = s.problems(s.fields)
+    if s.errors.r().len() > 0 { s.show_first_error(); return }
+    let files: u64 = 0
+    let holders: Vec<str> = []
+    count_files(s.fields.r(), s.values.r(), mut files, mut holders)
+    if files > forms.FORM_FILES {
+        for id in holders { s.errors.set(id, .Str("At most ${forms.FORM_FILES} files in total.")) }
+        s.notices.push("Please attach at most ${forms.FORM_FILES} files in total.")
+        s.show_first_error()
+        return
+    }
+    let failed = js.obj()
+    let sent = send_files(s.slug, s.fields.r(), s.values.r(), "", mut failed)
+    s.values = sent
+    if failed.r().len() > 0 { s.errors = failed; s.show_first_error(); return }
+    if s.slug == SAMPLE_FORM { s.sent = true; return }
+
+    let extra = if s.source.len() > 0 { js.obj().with_s("source", s.source) } else { js.obj() }
+    let r = bd.form_submit(s.slug, forms.payload(s.fields.r(), s.values.r()), extra)
+    if r.ok { s.sent = true; return }
+    // The platform names a field by its id or by its output key.
+    let errors = js.obj()
+    let all = s.fields.r()
+    for issue in r.issues.r().items() {
+        let id = issue.k("fieldId").s()
+        if id.len() == 0 { continue }
+        let f = forms.find_field(all, id)
+        if f.nil() { for x in forms.in_order(all) { if x.k("key").s() == id && f.nil() { f = x } } }
+        let at = if f.nil() { id } else { forms.id_of(f) }
+        errors.set(at, .Str(forms.message(issue.k("reason").s(), txt.or(f.k("label").s(), issue.k("label").s()), f)))
+    }
+    s.errors = errors
+    if s.errors.r().len() == 0 { s.notices.push(r.message) } else { s.show_first_error() }
+}
+
+priv fn count_files(fields: js.Ref, values: js.Ref, mut files: u64, mut holders: Vec<str>) {
+    for f in fields.items() {
+        let v = values.k(forms.id_of(f))
+        if forms.kind(f) == "file_upload" && v.len() > 0 { files += v.len(); holders.push(forms.id_of(f)) }
+        if forms.kind(f) == "multi_populator" { for entry in v.items() { count_files(f.k("children"), entry, mut files, mut holders) } } else { count_files(f.k("children"), values, mut files, mut holders) }
+    }
+}
+
+/// The values with every held file sent and swapped for the stored one.
+priv fn send_files(slug: str, fields: js.Ref, values: js.Ref, prefix: str, mut failed: js.Val) -> js.Val needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let out = values.own()
+    for f in value_fields(fields) {
+        let id = forms.id_of(f)
+        let v = values.k(id)
+        if forms.kind(f) == "multi_populator" && v.is_list() {
+            let rows = js.list()
+            let i: u64 = 0
+            for entry in v.items() { rows.push(if entry.is_obj() { send_files(slug, f.k("children"), entry, "$prefix$id[$i].", mut failed) } else { entry.own() }); i += 1 }
+            out.set(id, rows)
+        }
+        if forms.kind(f) == "image_input" && forms.pending(v) {
+            // A picture is sent as its address alone.
+            match send_file(slug, id, v) {
+                .Ok(done) => {
+                    let url = done.k("url").s()
+                    if url.len() > 0 || slug == SAMPLE_FORM { out.set(id, .Str(url)) } else { failed.set("$prefix$id", .Str("Couldn't upload the picture.")) }
+                }
+                .Err(why) => failed.set("$prefix$id", .Str(why.clone()))
+            }
+        }
+        if forms.kind(f) != "file_upload" || !v.is_list() { continue }
+        let list = js.list()
+        for item in v.items() {
+            if !forms.pending(item) { list.push(item.own()); continue }
+            match send_file(slug, id, item) {
+                .Ok(done) => list.push(done.clone())
+                .Err(why) => { list.push(item.own()); failed.set("$prefix$id", .Str(why.clone())) }
+            }
+        }
+        out.set(id, list)
+    }
+    out
+}
+
+/// Sends one held file and lets it go once it's stored.
+priv fn send_file(slug: str, field: str, item: js.Ref) -> Result<js.Val, str> needs { Desk, bd.Site, http.Client, std.sys.Clock } {
+    let token = item.k("localId").s()
+    let .Some(picked) = Desk.held(token, std.sys.Clock.now()) else { return .Err("This file waited too long; pick it again.") }
+    let stored: Result<js.Val, str> = if slug == SAMPLE_FORM {
+        .Ok(js.obj().with_s("storageId", "demo-$token").with_s("url", "").with_s("name", picked.name).with_s("mimeType", picked.mime).with("size", js.int_of(picked.data.len().to_i64())))
+    } else { bd.form_upload(slug, field, picked) }
+    if stored.is_ok() { Desk.let_go(token) }
+    stored
+}

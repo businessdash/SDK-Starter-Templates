@@ -46,16 +46,7 @@ final class CustomerAuth
         $reply = $response->json();
         $reply = is_array($reply) ? $reply : [];
         if ($response->failed()) {
-            // BD's own answer (wrong password, expired code…), passed on.
-            $status = $response->status();
-            $message = is_string($reply['message'] ?? null) && trim($reply['message']) !== ''
-                ? $reply['message']
-                : ($status === 429 ? 'That\'s a lot of tries. Wait a few minutes, then try again.' : self::UNAVAILABLE);
-            $code = is_string($reply['error'] ?? null)
-                ? $reply['error']
-                : ($status === 429 ? 'too_many_tries' : 'unavailable');
-
-            return CustomerAnswer::refused($status >= 400 && $status <= 599 ? $status : 502, $code, $message);
+            return self::refusal($response->status(), $reply);
         }
 
         if (! $signsIn) {
@@ -71,6 +62,23 @@ final class CustomerAuth
         }
 
         return CustomerAnswer::signedIn($reply['sessionToken'], $reply['expiresAt'], $reply);
+    }
+
+    /**
+     * BD's own refusal (wrong password, expired code…), passed on.
+     *
+     * @param  array<string, mixed>  $reply
+     */
+    public static function refusal(int $status, array $reply, string $unavailable = self::UNAVAILABLE): CustomerAnswer
+    {
+        $message = is_string($reply['message'] ?? null) && trim($reply['message']) !== ''
+            ? $reply['message']
+            : ($status === 429 ? 'That\'s a lot of tries. Wait a few minutes, then try again.' : $unavailable);
+        $code = is_string($reply['error'] ?? null)
+            ? $reply['error']
+            : ($status === 429 ? 'too_many_tries' : 'unavailable');
+
+        return CustomerAnswer::refused($status >= 400 && $status <= 599 ? $status : 502, $code, $message);
     }
 
     /** The httpOnly `bd_session` cookie — the token never reaches page scripts. */

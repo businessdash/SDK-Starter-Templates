@@ -1,11 +1,14 @@
 import { component$ } from "@builder.io/qwik";
+import { BdLogo } from "@businessdash/sdk/qwik";
 
 /** The home page's header: its sections, then the store and the blog. */
 export const Header = component$(() => {
 	return (
 		<header class="app-header">
 			<div class="app-header__inner">
-				<div class="app-header__brand">Your Business</div>
+				<div class="app-header__brand">
+					<BdLogo height={32}>Your Business</BdLogo>
+				</div>
 				<nav>
 					<a href="#services">Services</a>
 					<a href="#gallery">Gallery</a>

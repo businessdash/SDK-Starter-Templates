@@ -71,4 +71,9 @@
 		color: var(--danger);
 		font-size: 0.9rem;
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.like {
+			min-height: 2.75rem;
+		}
+	}
 </style>

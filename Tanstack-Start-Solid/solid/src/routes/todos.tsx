@@ -87,8 +87,8 @@ function TodosPage() {
 				</Show>
 				<Show when={data().result.status === "signedOut"}>
 					<div class="bd-empty">
-						Your todos are private to you. <a href="/my-account">Sign in</a>{" "}
-						to see and add yours.
+						Your todos are private to you. <a href="/my-account">Sign in</a> to
+						see and add yours.
 					</div>
 				</Show>
 				<Show when={data().result.status === "unavailable"}>
@@ -122,7 +122,7 @@ function TodosPage() {
 							>
 								<For each={ok().todos}>
 									{(todo) => (
-										<li class="bd-card">
+										<li class="bd-card" style={{ padding: "1.25rem" }}>
 											<div
 												style={{
 													"align-items": "center",
@@ -203,7 +203,7 @@ function TodosPage() {
 						}
 					>
 						{(schema) => (
-							<div class="bd-card">
+							<div class="bd-card" style={{ padding: "1.5rem" }}>
 								<BdForm
 									schema={schema()}
 									client={submitClient}

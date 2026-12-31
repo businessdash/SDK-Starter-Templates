@@ -53,10 +53,10 @@ export function Hero() {
 					const data = (raw as unknown as { data: Record<string, unknown> })
 						.data;
 					setHero({
-						title: (data?.title as string) ?? HERO_DEFAULTS.title,
-						tagline: (data?.tagline as string) ?? HERO_DEFAULTS.tagline,
-						ctaLabel: (data?.ctaLabel as string) ?? HERO_DEFAULTS.ctaLabel,
-						ctaHref: (data?.ctaHref as string) ?? HERO_DEFAULTS.ctaHref,
+						title: (data?.headline as string) ?? HERO_DEFAULTS.title,
+						tagline: (data?.subheadline as string) ?? HERO_DEFAULTS.tagline,
+						ctaLabel: (data?.ctaText as string) ?? HERO_DEFAULTS.ctaLabel,
+						ctaHref: (data?.ctaLink as string) ?? HERO_DEFAULTS.ctaHref,
 					});
 				}
 			})

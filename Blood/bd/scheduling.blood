@@ -1,0 +1,74 @@
+/// Booking and conference calls.
+///
+/// A visitor acts with a signed TOKEN from their confirmation email; staff act
+/// with the key. Both tell the visitor and every host, and cancel the old
+/// reminders.
+///
+/// A booking has three tokens (`manageToken`, `rescheduleToken`,
+/// `cancelToken`): a cancel link must not also be able to reschedule. Each one
+/// opens only its own call: a `manageToken` shows the booking and changes
+/// nothing.
+///
+/// Read `conferenceLink` from the reschedule answer. The old one points at a
+/// dead room.
+namespace bd.scheduling
+
+priv fn path(c: bd.Client, suffix: str) -> str { bd.site_path(c, "scheduling/$suffix") }
+
+pub fn event_types(c: bd.Client) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.get(c, path(c, "event-types"), [], [])?
+}
+
+/// One event type, with the questions asked when booking it.
+pub fn event_type(c: bd.Client, slug: str) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.get(c, path(c, "event-types/${bd.esc(slug)}"), [], [])?
+}
+
+/// `{ slots: [{ startUtc, endUtc }] }`; read one's start with `slot_start`.
+/// Ask for the days you are about to draw, not the month: it reads every
+/// host's calendar.
+pub fn slots(c: bd.Client, slug: str, from: str, to: str) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.get(c, path(c, "event-types/${bd.esc(slug)}/slots"), [bd.pair("from", from), bd.pair("to", to)], [])?
+}
+
+/// `{ eventTypeSlug, startAt, invitee: { name, email, phone?, timezone },
+/// answers?: [{ questionId, valueText }], notes? }`. The answer has the three
+/// tokens, and `awaitingApproval` when staff still have to accept it: say
+/// "requested" then, not "booked". `payment` is set when the time has a price.
+pub fn book(c: bd.Client, input: js.Val) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.post(c, path(c, "bookings"), input, [])?
+}
+
+pub fn slot_start(slot: js.Ref) -> str { slot.k("startUtc").or(slot.k("startAt")).s() }
+
+/// True when `book` or `reschedule` failed because somebody else has the time.
+/// It arrives as a 400 with these words, not as a code of its own.
+pub fn is_taken(e: bd.Error) -> bool { e.status() == 409 || e.message().contains("no longer available") }
+
+/// Reads a booking. `kind` is `manage`, `reschedule` or `cancel`, as the token
+/// is.
+pub fn booking(c: bd.Client, token: str, kind: str) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.get(c, path(c, "bookings/by-token/${bd.esc(token)}"), [bd.pair("type", kind)], [])?
+}
+
+pub fn reschedule(c: bd.Client, token: str, new_start_at: str, reason: Option<str>) -> js.Val needs { http.Client } fails { bd.Error } {
+    let body = js.obj().with_s("action", "reschedule").with_s("newStartAt", new_start_at).with_opt("reason", reason)
+    bd.post(c, path(c, "bookings/by-token/${bd.esc(token)}"), body, [])?
+}
+
+/// `reason` reaches the hosts.
+pub fn cancel(c: bd.Client, token: str, reason: Option<str>) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.post(c, path(c, "bookings/by-token/${bd.esc(token)}"), js.obj().with_s("action", "cancel").with_opt("reason", reason), [])?
+}
+
+/// Moves a booking as STAFF. `actor` records who moved it.
+pub fn reschedule_as_staff(c: bd.Client, booking_id: str, new_start_at: str, reason: Option<str>, actor: Option<str>) -> js.Val needs { http.Client } fails { bd.Error } {
+    let body = js.obj().with_s("action", "reschedule").with_s("newStartAt", new_start_at)
+        .with_opt("reason", reason).with_opt("actorUserId", actor)
+    bd.post(c, path(c, "bookings/${bd.esc(booking_id)}/manage"), body, [])?
+}
+
+pub fn cancel_as_staff(c: bd.Client, booking_id: str, reason: Option<str>, actor: Option<str>) -> js.Val needs { http.Client } fails { bd.Error } {
+    let body = js.obj().with_s("action", "cancel").with_opt("reason", reason).with_opt("actorUserId", actor)
+    bd.post(c, path(c, "bookings/${bd.esc(booking_id)}/manage"), body, [])?
+}

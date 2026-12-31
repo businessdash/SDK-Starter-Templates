@@ -228,8 +228,9 @@ export function PostComments({
       {signedIn ? (
         <View style={{ gap: 8 }}>
           <TextInput
-            style={styles.input}
+            style={[ui.field, styles.input]}
             placeholder="Add a comment"
+            placeholderTextColor={shop.muted}
             value={draft}
             onChangeText={onDraftChange}
             multiline
@@ -289,10 +290,10 @@ const styles = StyleSheet.create({
   leadTitle: { fontSize: 21, fontWeight: '800', color: shop.text },
   cardAuthor: { fontSize: 12, fontWeight: '600', color: shop.text },
   avatar: { width: 24, height: 24, borderRadius: 12, backgroundColor: shop.soft },
-  author: { fontWeight: '600', color: shop.text },
+  author: { flexShrink: 1, minWidth: 0, fontWeight: '600', color: shop.text },
   cover: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, backgroundColor: shop.soft },
   box: { gap: 10, padding: 16, borderRadius: 12, backgroundColor: shop.soft },
   body: { fontSize: 16, lineHeight: 24, color: shop.text },
-  input: { minHeight: 80, padding: 10, borderWidth: 1, borderColor: shop.border, borderRadius: 10, textAlignVertical: 'top' },
+  input: { minHeight: 80, textAlignVertical: 'top' },
   comment: { gap: 4, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: shop.border },
 })

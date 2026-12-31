@@ -1,0 +1,182 @@
+/// Transport for the Business Dash Package API, the server flavour.
+///
+/// A server holds the SECRET key. It is sent to Business Dash and nowhere
+/// else: no page prints it, and no error below carries it.
+///
+/// Two things are done here so no caller can forget them:
+///
+/// 1. The access gate. A read against a lapsed plan answers HTTP 200 with
+///    `available: false` in the body. A status check alone would draw an empty
+///    page and never notice.
+/// 2. The `Origin` header. A server has no browser origin, but the platform
+///    checks one.
+namespace bd
+
+pub struct Pair { name: str, value: str }
+
+pub struct Client {
+    base_url: str
+    api_key: str
+    site_id: str
+    origin: str
+}
+
+pub enum Error {
+    Http { status: u16, path: str, message: str }
+    Refused { reason: str, message: str }
+    BadJson { path: str }
+    Unreachable { path: str }
+    NotConfigured
+}
+
+/// True when the site's plan is lapsed or suspended, as opposed to a blip.
+pub fn Error.is_unavailable(e: Error) -> bool {
+    match e {
+        .Refused { reason, message: _ } => reason == "payment_required" || reason == "service_suspended"
+        _ => false
+    }
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Http { status: _, path: _, message } => message.clone()
+        .Refused { reason: _, message } => message.clone()
+        _ => ""
+    }
+}
+
+pub fn Error.status(e: Error) -> u16 {
+    match e { .Http { status, path: _, message: _ } => status, _ => 0 }
+}
+
+/// For the server's log. Never holds the key or a customer's data.
+pub fn Error.log_line(e: Error) -> str {
+    match e {
+        .Http { status, path, message: _ } => "Business Dash answered ${status} for ${path}"
+        .Refused { reason, message: _ } => "Business Dash refused: ${reason}"
+        .BadJson { path } => "Business Dash sent something that isn't JSON for ${path}"
+        .Unreachable { path } => "Business Dash could not be reached for ${path}"
+        .NotConfigured => "Business Dash is not connected"
+    }
+}
+
+pub fn pair(name: str, value: str) -> Pair { Pair { name: name.clone(), value: value.clone() } }
+
+/// One path segment or query value: everything but letters, digits and
+/// `-._~` is encoded, `/` included, so an id can't reach another path.
+pub fn esc(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if std.text.is_ascii_alnum(b) || b == '-' || b == '.' || b == '_' || b == '~' {
+            out.push_byte(b)
+        } else {
+            out.push("%")
+            out.push_hex_u64_upper(b.to_u64(), 2)
+        }
+    }
+    // `.` and `..` would still walk up the path, and so would `%2E`, which
+    // proxies read as a dot. Encoded twice they reach the API as a name.
+    if out == "." { return "%252E" }
+    if out == ".." { return "%252E%252E" }
+    out
+}
+
+pub fn site_segment(client: Client) -> str { esc(client.site_id) }
+
+pub fn site_path(client: Client, suffix: str) -> str { "sites/${esc(client.site_id)}/${suffix}" }
+
+pub fn json_literal(text: str) -> std.json.Value {
+    std.json.Value.parse(text) catch { std.json.Bad => .Null }
+}
+
+priv fn query_text(query: [Pair]) -> str {
+    let out = ""
+    for p in query {
+        if p.value.len() == 0 { continue }
+        out.push(if out.len() == 0 { "?" } else { "&" })
+        out.push(esc(p.name))
+        out.push("=")
+        out.push(esc(p.value))
+    }
+    out
+}
+
+pub struct Answer { status: u16, body: js.Val }
+
+/// One call, once, with Business Dash's answer as sent. The sign-in routes use
+/// it, where a refusal (wrong password, expired code) goes to the screen.
+pub fn once(client: Client, method: http.Method, path: str, query: [Pair], body: Option<std.json.Value>, headers: [Pair]) -> Answer needs { http.Client } fails { Error } {
+    let url = "${client.base_url}/${path}${query_text(query)}"
+    let answer: Option<http.ClientResponse> = try raw(client, method, url, body, headers)
+    let .Some(r) = answer else { fail .Unreachable { path: path.clone() } }
+    let text = std.text.from_utf8_lossy(r.bytes())
+    Answer { status: r.status, body: js.parse(text) ?? .Null }
+}
+
+priv fn raw(client: Client, method: http.Method, url: str, body: Option<std.json.Value>, headers: [Pair]) -> http.ClientResponse needs { http.Client } fails { http.ClientError, http.InvalidHeader } {
+    let req = http.ClientRequest.new(method, url)
+        .with_bearer(client.api_key)?
+        .with_header("Accept", "application/json")?
+        .with_header("Origin", client.origin)?
+        .with_header("X-BD-Client", "blood/1")?
+        .with_timeout(http.ClientTimeout { connect_ms: 5_000, headers_ms: 20_000, total_ms: 25_000, idle_ms: 20_000 })
+    for h in headers { req = (move req).with_header(h.name, h.value)? }
+    if body is .Some(b) { req = (move req).with_json_body(b.encode()) }
+    http.Client.execute(req)?
+}
+
+/// One of the site's own files (`sitemap.xml`, `robots.txt`), as sent.
+pub fn document(client: Client, name: str) -> str needs { http.Client } fails { Error } {
+    let path = "sites/${esc(client.site_id)}/$name"
+    let answer: Option<http.ClientResponse> = try raw(client, .Get, "${client.base_url}/$path", .None, [])
+    let .Some(r) = answer else { fail .Unreachable { path } }
+    if r.status < 200 || r.status >= 300 { fail .Http { status: r.status, path, message: "" } }
+    std.text.from_utf8_lossy(r.bytes())
+}
+
+/// Any call, any method. The generated calls go through here, so the gate and
+/// the error handling are the same everywhere.
+pub fn send(client: Client, method: http.Method, path: str, query: [Pair], body: Option<std.json.Value>, headers: [Pair]) -> std.json.Value needs { http.Client } fails { Error } {
+    call(client, method, path, query, body, headers)?.to_std()
+}
+
+pub fn call(client: Client, method: http.Method, path: str, query: [Pair], body: Option<std.json.Value>, headers: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    let a = once(client, method, path, query, body, headers)?
+    // Checked before the status, on purpose: the gate answers 200.
+    if a.body.k("available").boolean() is .Some(open) {
+        if !open {
+            fail .Refused { reason: a.body.k("reason").s(), message: a.body.k("message").s() }
+        }
+    }
+    if a.status < 200 || a.status >= 300 {
+        let message = a.body.k("message").text() ?? a.body.k("error").s()
+        fail .Http { status: a.status, path: path.clone(), message }
+    }
+    if a.status != 204 && a.body is .Null { fail .BadJson { path: path.clone() } }
+    a.body.clone()
+}
+
+pub fn get(client: Client, path: str, query: [Pair], headers: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    call(client, .Get, path, query, .None, headers)?
+}
+
+pub fn post(client: Client, path: str, body: js.Val, headers: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    call(client, .Post, path, [], .Some(body.to_std()), headers)?
+}
+
+pub fn patch(client: Client, path: str, body: js.Val, headers: [Pair]) -> js.Val needs { http.Client } fails { Error } {
+    call(client, .Patch, path, [], .Some(body.to_std()), headers)?
+}
+
+/// `x-bd-session-token`, when somebody is signed in.
+pub fn session_headers(token: Option<str>) -> Vec<Pair> {
+    if token is .Some(t) { if t.len() > 0 { return [pair("X-BD-Session-Token", t)] } }
+    []
+}
+
+pub fn cart_headers(visitor: str, token: Option<str>) -> Vec<Pair> {
+    let out = session_headers(token)
+    if visitor.len() > 0 { out.push(pair("X-BD-Cart-Visitor", visitor)) }
+    out
+}

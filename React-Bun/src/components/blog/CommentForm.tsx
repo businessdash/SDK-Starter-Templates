@@ -1,7 +1,7 @@
 // [bd-file:blog]
 import type { BlogPublicComment } from "@businessdash/sdk/contracts";
 import { type FormEvent, useState } from "react";
-import type { CommentResult } from "./BlogPost";
+import type { CommentResult } from "../../lib/bd";
 
 /**
  * Write a comment. `onComment` is the page's call to its server; after a

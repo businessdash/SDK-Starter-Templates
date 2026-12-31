@@ -1,0 +1,164 @@
+/// Replays `quiz-parity.json`: quizzes run through the TypeScript forms-core,
+/// with every screen and every state it produced. A quiz here must show
+/// exactly what the web quiz shows. Each test checks how many cases it ran.
+namespace parity
+
+/// Where two values first differ, or "". A missing key equals null.
+fn differs(got: js.Ref, want: js.Ref, at: str) -> str {
+    if js.same(got, want, 1e-9) { return "" }
+    if got.is_list() && want.is_list() && got.len() == want.len() {
+        for i in 0..got.len() { let d = differs(got.at(i), want.at(i), "$at[$i]"); if d.len() > 0 { return d } }
+    }
+    if got.is_obj() && want.is_obj() {
+        for k in want.keys() { let d = differs(got.k(k), want.k(k), "$at.$k"); if d.len() > 0 { return d } }
+        for k in got.keys() { let d = differs(got.k(k), want.k(k), "$at.$k"); if d.len() > 0 { return d } }
+    }
+    "$at: got ${got.own().json()}, want ${want.own().json()}"
+}
+
+test "quiz parity: the comparison itself catches differences" {
+    let a = js.parse("{\"a\":1,\"b\":[1,2],\"c\":{\"d\":true}}") ?? js.obj()
+    for other in ["{\"a\":2,\"b\":[1,2],\"c\":{\"d\":true}}", "{\"a\":1,\"b\":[1],\"c\":{\"d\":true}}", "{\"a\":1,\"b\":[1,2],\"c\":{\"d\":false}}", "{\"b\":[1,2],\"c\":{\"d\":true}}", "{\"a\":1,\"b\":[1,2],\"c\":{\"d\":true},\"e\":0}"] {
+        let b = js.parse(other) ?? js.obj()
+        assert differs(a.r(), b.r(), "").len() > 0
+    }
+    let same = js.parse("{\"a\":1.0000000000001,\"b\":[1,2],\"c\":{\"d\":true},\"e\":null}") ?? js.obj()
+    assert differs(a.r(), same.r(), "") == ""
+}
+
+test "quiz parity: words, seeds, orders, durations and answers" {
+    provide { std.sys.SystemFs } {
+        let bad: Vec<str> = []
+        let words = fixture("quiz", "words")?
+        let ran: u64 = 0
+        for k in words.r().keys() { ran += 1; if forms.word(k) != words.k(k).s() { bad.push("word $k") } }
+        let wrong = report(ran, 86, bad)
+        assert wrong == ""
+
+        ran = 0
+        for c in fixture("quiz", "seedHash")?.r().items() { ran += 1; if forms.seed_hash(c.k("text").s()).to_i64() != c.k("hash").count() { bad.push("hash ${c.k("text").s()}") } }
+        wrong = report(ran, 6, bad)
+        assert wrong == ""
+
+        ran = 0
+        for c in fixture("quiz", "seededOrder")?.r().items() {
+            ran += 1
+            let got = js.list()
+            for i in forms.seeded_order(c.k("count").count().to_u64(), c.k("seed").s()) { got.push(js.int_of(i.to_i64())) }
+            let d = differs(got.r(), c.k("order"), "order ${c.k("seed").s()}")
+            if d.len() > 0 { bad.push(d) }
+        }
+        wrong = report(ran, 7, bad)
+        assert wrong == ""
+
+        ran = 0
+        for c in fixture("quiz", "durations")?.r().items() { ran += 1; if forms.duration_label(c.k("seconds").num() ?? 0.0) != c.k("label").s() { bad.push("duration ${c.k("label").s()}") } }
+        wrong = report(ran, 11, bad)
+        assert wrong == ""
+
+        ran = 0
+        for c in fixture("quiz", "answerText")?.r().items() {
+            ran += 1
+            let got = forms.answer_text(c.k("value"))
+            if got != c.k("text").s() { bad.push("${c.k("value").own().json()} gave $got") }
+        }
+        wrong = report(ran, 15, bad)
+        assert wrong == ""
+    }
+}
+
+test "quiz parity: scoring" {
+    provide { std.sys.SystemFs } {
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in fixture("quiz", "scoring")?.r().items() {
+            ran += 1
+            let got = forms.score(forms.load_fields(c.k("fields")).r(), c.k("answers"), c.k("passingScore").num() ?? 0.0)
+            let d = differs(got.r(), c.k("score"), c.k("name").s())
+            if d.len() > 0 { bad.push(d) }
+        }
+        let wrong = report(ran, 8, bad)
+        assert wrong == ""
+    }
+}
+
+test "quiz parity: pages" {
+    provide { std.sys.SystemFs } {
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in fixture("quiz", "pages")?.r().items() {
+            ran += 1
+            let links = forms.QuizLinks { sign_in: c.k("links").k("signInHref").text(), switch_account: c.k("links").k("switchAccountHref").text() }
+            let got = if c.keys().contains("practice") { forms.practice_page(c.k("practice")) } else { forms.invitation_page(c.k("invitation"), links) }
+            let d = differs(got.r(), c.k("page"), c.k("name").s())
+            if d.len() > 0 { bad.push(d) }
+        }
+        let wrong = report(ran, 9, bad)
+        assert wrong == ""
+    }
+}
+
+/// One thing the taker (or the clock) did. Returns false for one unknown here.
+fn play(q: forms.Quiz, mut s: forms.QuizState, e: js.Ref) -> bool needs { std.sys.Clock } {
+    let at = e.k("at").num() ?? 0.0
+    match e.k("do").s() {
+        "answer" => q.set_answer(mut s, e.k("fieldId").s(), e.k("value").own())
+        "dontKnow" => q.choose_dont_know(mut s, e.k("fieldId").s())
+        "back" => q.back(mut s)
+        "start" => { let info = if e.k("info").is_obj() { e.k("info").own() } else { q.local_start(at) }; s.started(info.r(), at) }
+        "fail" => s.failed(e.k("message").s())
+        "view" => {}
+        "advance" => match q.advance(mut s, at) {
+            .Stay => {}
+            .Lock { id, answer } => {
+                let result = if e.k("result").is_obj() { forms.read_result(e.k("result")) } else { q.local_result(id, answer) }
+                q.locked(mut s, id, answer, result, at)
+            }
+            .Submit => s.completed(if e.k("completion").is_obj() { forms.read_completion(e.k("completion")) } else { q.local_completion(s, at) })
+        }
+        "tick" => if q.past_deadline(s, at) {
+            s.stop_clock()
+            s.completed(if e.k("completion").is_obj() { forms.read_completion(e.k("completion")) } else { q.local_completion(s, at) })
+        }
+        _ => { return false }
+    }
+    true
+}
+
+test "quiz parity: whole runs, every screen and every state" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        let screens: u64 = 0
+        let want_screens: u64 = 0
+        for run in fixture("quiz", "runs")?.r().items() {
+            ran += 1
+            let name = run.k("name").s()
+            let q = forms.new_quiz(run.k("options"), run.k("seed").s())
+            let start = run.k("start").num() ?? 0.0
+            let s = q.begin(run.k("initial"), start)
+            want_screens += run.k("views").len()
+            if run.k("views").len() != run.k("events").len() + 1 || run.k("states").len() != run.k("views").len() { bad.push("$name: the file is short of screens") }
+            for i in 0..run.k("views").len() {
+                let at = if i == 0 { start } else { run.k("events").at(i - 1).k("at").num() ?? 0.0 }
+                if i > 0 { if !play(q, mut s, run.k("events").at(i - 1)) { bad.push("$name: unknown event $i") } }
+                screens += 1
+                let d = differs(q.screen(s, at).r(), run.k("views").at(i), "$name, screen $i")
+                if d.len() > 0 { bad.push(d) }
+                let e = differs(s.json().r(), run.k("states").at(i), "$name, state $i")
+                if e.len() > 0 { bad.push(e) }
+            }
+        }
+        let wrong = report(ran, 9, bad)
+        assert wrong == ""
+        assert screens == want_screens && screens > 40
+    }
+}
+
+test "quiz parity: nothing in the file is left out" {
+    provide { std.sys.SystemFs } {
+        let all = js.parse(std.sys.Fs.read_text("tests/fixtures/quiz-parity.json")?) ?? js.obj()
+        for k in all.r().keys() { assert web.one_of(["$$comment", "words", "seedHash", "seededOrder", "durations", "answerText", "scoring", "pages", "runs"], k) }
+        assert all.r().keys().len() == 9
+    }
+}

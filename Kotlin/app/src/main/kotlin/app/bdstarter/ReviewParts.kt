@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.bd.AccountText
 import app.bd.Review
 import app.bd.ReviewSummary
 import app.bd.Reviews
@@ -76,6 +80,9 @@ fun ReviewSummaryCard(summary: ReviewSummary, modifier: Modifier = Modifier) {
                 }
             }
             if (summary.histogram.any { it.count > 0 }) {
+                // Room for the longest count, at the customer's text size.
+                val scale = LocalDensity.current.fontScale
+                val countWidth = (8 * summary.histogram.maxOf { "${it.count}".length }.coerceAtLeast(3)).dp * scale
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (bar in summary.histogram) {
                         Row(
@@ -85,7 +92,7 @@ fun ReviewSummaryCard(summary: ReviewSummary, modifier: Modifier = Modifier) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("${bar.stars} ★", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(32.dp))
+                            Text("${bar.stars} ★", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(32.dp * scale))
                             LinearProgressIndicator(
                                 progress = { bar.share.toFloat() },
                                 modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)),
@@ -96,7 +103,7 @@ fun ReviewSummaryCard(summary: ReviewSummary, modifier: Modifier = Modifier) {
                                 "${bar.count}",
                                 style = MaterialTheme.typography.bodySmall,
                                 textAlign = TextAlign.End,
-                                modifier = Modifier.width(28.dp),
+                                modifier = Modifier.width(countWidth),
                             )
                         }
                     }
@@ -158,16 +165,18 @@ fun ReviewCard(review: Review, modifier: Modifier = Modifier) {
 
 /**
  * Write a review: signed out, Sign in to write a review; signed in, the
- * stars, a title and the review, sent to BD as the signed-in customer.
+ * stars, a title and the review, sent to BD as the signed-in customer. With a
+ * [jobId] it's about one of their jobs, and starts at 5 stars.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReviewWriter() {
+fun ReviewWriter(jobId: String? = null) {
     val app = LocalApp.current
     val client = app.client
     val token = app.sessionToken
     val scope = rememberCoroutineScope()
     var open by rememberSaveable { mutableStateOf(false) }
-    var rating by rememberSaveable { mutableIntStateOf(0) }
+    var rating by rememberSaveable { mutableIntStateOf(if (jobId == null) 0 else 5) }
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -176,7 +185,7 @@ fun ReviewWriter() {
 
     fun send(signedIn: String) {
         client ?: return
-        val check = Reviews.check(rating, title, body)
+        val check = Reviews.check(rating, title, body, jobId)
         val review = check.review ?: run {
             problem = check.error
             return
@@ -195,8 +204,9 @@ fun ReviewWriter() {
     }
 
     when {
-        sent -> Text(Reviews.SENT, color = Color(0xFF2E7D32))
+        sent -> Text(if (jobId == null) Reviews.SENT else AccountText.REVIEW_SENT, color = okColor())
         token == null || client == null -> OutlinedButton(onClick = { app.showTab(Tab.Account) }) { Text("Sign in to write a review") }
+        !open && jobId != null -> OutlinedButton(onClick = { open = true }) { Text("Leave a review") }
         !open -> Button(onClick = { open = true }) { Text("Write a review") }
         else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Your rating", style = MaterialTheme.typography.labelLarge)
@@ -237,7 +247,7 @@ fun ReviewWriter() {
                 modifier = Modifier.fillMaxWidth(),
             )
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { send(token) }, enabled = !sending) { Text(if (sending) "Sending…" else "Send review") }
                 TextButton(onClick = { open = false }, enabled = !sending) { Text("Cancel") }
             }

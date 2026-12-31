@@ -1,0 +1,181 @@
+/// `/book/manage`: one booking, to move or cancel.
+///
+/// A booking has three secrets and each opens one thing: `manage` shows it,
+/// `reschedule` moves it, `cancel` cancels it. Booking here puts all three in an
+/// HttpOnly cookie. A link brings them too:
+///
+///     /book/manage?manage=...&reschedule=...&cancel=...
+///
+/// They go into the cookie and the address is cleaned. `token` is another name
+/// for `manage`. A link with that one alone shows the booking and sends changes
+/// to Business Dash's own page, which is where its emails link.
+namespace web
+
+pub const BOOKING_PATH: str = "/book/manage"
+priv const BOOKING_COOKIE: str = "bd_booking"
+/// Business Dash's links last 90 days.
+priv const BOOKING_SECONDS: u64 = 7_776_000
+
+pub struct Held3 { manage: str, reschedule: str, cancel: str }
+
+pub fn keep_booking(move r: http.Response, req: http.Request, held: Held3) -> http.Response {
+    let kept: Vec<str> = []
+    for t in [held.manage.clone(), held.reschedule.clone(), held.cancel.clone()] { kept.push(if token_ok(t) { t.clone() } else { "" }) }
+    set_cookie(move r, req, BOOKING_COOKIE, forms.joined(kept, "~"), BOOKING_PATH, BOOKING_SECONDS)
+}
+
+priv fn held_booking(req: http.Request) -> Held3 {
+    let parts: Vec<str> = []
+    for p in (cookie(req, BOOKING_COOKIE) ?? "").split("~") { if parts.len() < 3 { parts.push(if token_ok(p) { p.clone() } else { "" }) } }
+    while parts.len() < 3 { parts.push("") }
+    Held3 { manage: parts[0].clone(), reschedule: parts[1].clone(), cancel: parts[2].clone() }
+}
+
+pub fn manage_booking(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if posted(req) && !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let sent = Held3 { manage: query(req, "manage") ?? (query(req, "token") ?? ""), reschedule: query(req, "reschedule") ?? "", cancel: query(req, "cancel") ?? "" }
+    if sent.manage.len() + sent.reschedule.len() + sent.cancel.len() > 0 {
+        return keep_booking(redirect(BOOKING_PATH), req, sent).with_header("Referrer-Policy", "no-referrer")
+    }
+    let .Ok(c) = try bd.client() else {
+        return booking_page(200, html"<p class=\"notice\">Your booking appears here once this site is connected to Business Dash.</p>")
+    }
+    let held = held_booking(req)
+    if posted(req) { return change_booking(req, c, held) }
+    show_booking(req, c, held, 200, "")
+}
+
+priv fn booking_page(status: u16, content: html.Html) -> http.Response needs { bd.Site } {
+    // Not "no-referrer": with that, browsers send `Origin: null` and every button here is refused.
+    book_shell(status, "Your booking", content).with_header("Referrer-Policy", "same-origin")
+}
+
+priv fn no_booking(req: http.Request, status: u16, words: str) -> http.Response needs { bd.Site } {
+    clear_cookie(booking_page(status, html"""
+        <h1>Your booking</h1>
+        <p class="notice" role="status">${words}</p>
+        <p><a href="/book">Book a time</a></p>
+        """), req, BOOKING_COOKIE, BOOKING_PATH)
+}
+
+priv fn show_booking(req: http.Request, c: bd.Client, held: Held3, status: u16, problem: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    // Any of the three can show it; each must say which kind it is.
+    let ways: Vec<(str, str)> = [(held.manage.clone(), "manage"), (held.reschedule.clone(), "reschedule"), (held.cancel.clone(), "cancel")]
+    let found: js.Val = .Null
+    let refused: u16 = 0
+    for w in ways {
+        if w.0.len() == 0 || found.r().is_obj() { continue }
+        match (try bd.scheduling.booking(c, w.0, w.1)) {
+            .Ok(v) => { found = v.clone() }
+            .Err(e) => { refused = e.status(); if refused != 403 { std.sys.Stdio.eprintln(e.log_line()) } }
+        }
+    }
+    if !found.r().is_obj() {
+        if refused == 0 && held.manage.len() + held.reschedule.len() + held.cancel.len() == 0 {
+            return no_booking(req, 200, "Open the link you got when you booked to see your booking here.")
+        }
+        if refused == 403 || refused == 404 { return no_booking(req, 403, "That link has expired or isn't complete. Open the one in your newest email.") }
+        return booking_page(502, html"""
+            <h1>Your booking</h1>
+            <p class="notice">Your booking couldn't be loaded just now. Nothing has changed. Try again in a moment.</p>
+            """)
+    }
+    let b = found.k("booking")
+    let e = found.k("eventType")
+    let zone = zone_named(found.k("invitee").k("timezone").s()) ?? visitor_zone(req)
+    let at = txt.instant(b.k("startAt").s()) ?? 0
+    let state = b.k("status").s()
+    let over = at < now_secs()
+    let done = query(req, "done") ?? ""
+    let heading = match state { "canceled" => "Canceled", "pending" => "Requested", "no_show" => "Missed", _ => if over { "Your booking" } else { "Booked" } }
+    let line = match state {
+        "canceled" => "This booking is canceled."
+        "pending" => "We've received your request. We'll email you when it's accepted."
+        "no_show" => "This booking was missed."
+        _ => if over { "This booking has passed." } else if done == "moved" { "It's moved. The new time is on its way to you by email." } else { "You're on the calendar. The details are on their way to you by email." }
+    }
+    let join = reviews.web_url(b.k("conferenceLink").s())
+    let live = !over && (state == "confirmed" || state == "pending")
+    booking_page(status, html"""
+        <h1>${heading}</h1>
+        ${if problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\">${problem}</p>" } else { none() }}
+        <p role="status">${line}</p>
+        <div class="card">
+          <h2>${txt.or(e.k("name").s(), b.k("title").s())}</h2>
+          <p><strong>${zone.moment(at)}</strong> <span class="muted">(${zone.label()} time)</span></p>
+          <p class="muted">${event_facts(e)}</p>
+          <p class="muted">${found.k("invitee").k("name")} ${found.k("invitee").k("email")}</p>
+          ${if live { if join is .Some(url) { html"<p><a class=\"button\" href=\"${url}\" rel=\"noopener noreferrer\">Join the call</a></p>" } else { none() } } else { none() }}
+        </div>
+        ${if live { booking_changes(req, held, e, zone) } else { html"<p><a href=\"/book\">Book another time</a></p>" }}
+        """)
+}
+
+priv fn booking_changes(req: http.Request, held: Held3, e: js.Ref, zone: Zone) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if held.reschedule.len() == 0 && held.cancel.len() == 0 {
+        return html"<p>To move or cancel it, open <a href=\"${bd.Site.settings().host}/b/${held.manage}\">your booking on Business Dash</a>.</p>"
+    }
+    let slug = e.k("slug").s()
+    let moving = held.reschedule.len() > 0 && slug.len() > 0 && query(req, "move").is_some()
+    let move_part = if held.reschedule.len() == 0 || slug.len() == 0 { none() } else if !moving {
+        html"<p><a class=\"button\" href=\"/book/manage?move=1\">Move to another time</a></p>"
+    } else { move_times(slug, zone, week_start(zone, query(req, "week") ?? "")) }
+    let cancel_part = if held.cancel.len() == 0 { none() } else { html"""
+        <details>
+          <summary>Cancel this booking</summary>
+          <form method="post" action="/book/manage">
+            <p class="field"><label for="cancel-reason">Reason (optional)</label>
+              <textarea id="cancel-reason" name="reason" maxlength="500"></textarea></p>
+            <button name="action" value="cancel">Cancel my booking</button>
+          </form>
+        </details>
+        """ }
+    html"""
+        ${move_part}
+        ${cancel_part}
+        """
+}
+
+/// The open times again, each one a button that moves the booking there.
+priv fn move_times(slug: str, z: Zone, week: std.time.Date) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let found = week_openings(slug, z, week)
+    let failed = found.is_none()
+    let days = by_day(z, found ?? [])
+    html"""
+        <h2>Pick a new time</h2>
+        <p class="muted">Times are in ${z.label()} time. Your booking stays as it is until you press one.</p>
+        ${week_nav(z, week, "/book/manage?move=1&")}
+        ${if failed { html"<p class=\"notice\">The open times couldn't be loaded. Please try again in a minute.</p>" } else if days.len() == 0 { html"<p class=\"muted\">No open times this week. Try a later one.</p>" } else { html"""
+        <form class="days" method="post" action="/book/manage">
+          <input type="hidden" name="action" value="move">
+          ${html.each(days, { d => html"""
+          <section>
+            <h3>${d.0}</h3>
+            <ul class="times">${html.each(d.1, { at => html"<li><button class=\"time\" name=\"at\" value=\"${iso_at(at)}\">${z.clock(at)}</button></li>" })}</ul>
+          </section>
+          """ })}
+        </form>
+        """ }}
+        <p><a href="/book/manage">Keep my time</a></p>
+        """
+}
+
+priv fn change_booking(req: http.Request, c: bd.Client, held: Held3) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let action = post.text("action")
+    let r: Result<js.Val, bd.Error> = if action == "cancel" && held.cancel.len() > 0 {
+        try bd.scheduling.cancel(c, held.cancel, txt.some(txt.take(txt.trim(post.text("reason")), 500)))
+    } else if action == "move" && held.reschedule.len() > 0 {
+        let .Some(at) = txt.instant(post.text("at")) else { return show_booking(req, c, held, 422, "Pick a time.") }
+        try bd.scheduling.reschedule(c, held.reschedule, iso_at(at), .None)
+    } else { return show_booking(req, c, held, 422, "Nothing has changed. Open the link you got when you booked to change your booking.") }
+    match r {
+        .Ok(_) => redirect("$BOOKING_PATH?done=${if action == "move" { "moved" } else { "canceled" }}")
+        .Err(e) => {
+            if bd.scheduling.is_taken(e) { return show_booking(req, c, held, 409, "Somebody just took that time. Your booking hasn't moved. Pick another.") }
+            if e.status() == 403 { return no_booking(req, 403, "That link has expired. Open the one in your newest email.") }
+            std.sys.Stdio.eprintln("${e.log_line()}${if e.status() == 400 { ": ${e.message()}" } else { "" }}")
+            show_booking(req, c, held, 502, "That didn't go through. Your booking hasn't changed. Try again in a moment.")
+        }
+    }
+}

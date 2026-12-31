@@ -2,12 +2,17 @@
 import { BdSignIn } from "@businessdash/sdk/vue";
 import { computed } from "vue";
 // [bd:subscriptions]
+import { usePaywall } from "@businessdash/sdk/vue";
 import { ref } from "vue";
 // [/bd:subscriptions]
 import BdHeader from "~/components/bd/BdHeader.vue";
 import BdFooter from "~/components/bd/BdFooter.vue";
 import ReviewForm from "~/components/bd/ReviewForm.vue";
 import { formatMoney } from "~/composables/useCart";
+import { jobGroups, jobLine, jobName, jobsNotice } from "~/utils/account-work";
+// [bd:subscriptions]
+import { shortDate } from "~/utils/account-work";
+// [/bd:subscriptions]
 import type { PortalContext } from "../../server/api/bd/portal/context.get";
 
 /**
@@ -33,15 +38,17 @@ const next = computed(() => {
 
 const session = computed(() => data.value?.session ?? null);
 const work = computed(() => data.value?.work ?? null);
-const displayName = computed(() => {
-	const s = session.value;
-	if (!s) return "";
-	const name = [s.firstName, s.lastName].filter(Boolean).join(" ").trim();
-	return name || s.email || "there";
-});
+const notice = computed(() => jobsNotice(work.value));
+const groups = computed(() => jobGroups(work.value?.jobs ?? []));
 
 // [bd:subscriptions]
 const plan = computed(() => data.value?.plan ?? null);
+// One answer for the whole site, kept in the browser, and asked again when
+// the customer comes back from checkout.
+const access = usePaywall();
+const isMember = computed(
+	() => access.value?.allowed ?? plan.value?.hasAccess ?? false,
+);
 // What just happened wins over the stored status, which lags until the
 // payment provider confirms.
 const planChange = ref<{ cancelAtPeriodEnd: boolean; accessUntil: string | null } | null>(
@@ -54,11 +61,6 @@ const cancelPending = computed(
 const accessUntil = computed(
 	() => planChange.value?.accessUntil ?? plan.value?.expiresAt ?? null,
 );
-function formatDate(iso: string): string {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-		new Date(iso),
-	);
-}
 async function changePlan(intent: "cancel" | "resume") {
 	planError.value = null;
 	try {
@@ -112,7 +114,14 @@ useHead({ title: "My account — Your Business" });
 				<template v-else>
 					<div class="bd-section__lead">
 						<span class="bd-section__eyebrow">Account</span>
-						<h1 class="bd-section__title">Welcome, {{ displayName }}</h1>
+						<h1 class="bd-section__title">My account</h1>
+						<p class="bd-section__sub">
+							{{
+								session.firstName
+									? `Welcome back, ${session.firstName}.`
+									: "Your jobs, quotes, and invoices live here."
+							}}
+						</p>
 					</div>
 
 					<div class="bd-card account-summary">
@@ -125,11 +134,7 @@ useHead({ title: "My account — Your Business" });
 						</a>
 					</div>
 
-					<div v-if="work?.unlinked" class="bd-empty">
-						Your account isn't linked to a customer record yet. Once we connect
-						it, your jobs and invoices will show here.
-					</div>
-					<div v-else-if="work" class="account-work">
+					<div v-if="work && !work.unlinked" class="account-work">
 						<div class="bd-card account-stat">
 							<span class="account-stat__num">{{ work.summary.openJobCount }}</span>
 							<span class="account-stat__label">Open jobs</span>
@@ -166,7 +171,7 @@ useHead({ title: "My account — Your Business" });
 							<template v-else-if="cancelPending">
 								<p>
 									It won't renew. You keep everything{{
-										accessUntil ? ` until ${formatDate(accessUntil)}` : ""
+										accessUntil ? ` until ${shortDate(accessUntil)}` : ""
 									}}.
 								</p>
 								<button class="bd-btn" type="button" @click="changePlan('resume')">
@@ -175,7 +180,7 @@ useHead({ title: "My account — Your Business" });
 							</template>
 							<template v-else>
 								<p>
-									{{ accessUntil ? `Renews ${formatDate(accessUntil)}.` : "Renews automatically." }}
+									{{ accessUntil ? `Renews ${shortDate(accessUntil)}.` : "Renews automatically." }}
 								</p>
 								<button
 									class="bd-btn bd-btn--ghost"
@@ -188,13 +193,43 @@ useHead({ title: "My account — Your Business" });
 						</template>
 						<template v-else>
 							<p>You don't have a plan yet.</p>
-							<NuxtLink class="bd-btn" to="/subscriptions">See plans</NuxtLink>
 						</template>
+						<NuxtLink v-if="isMember" class="bd-btn bd-btn--ghost" to="/members">
+							Members
+						</NuxtLink>
+						<NuxtLink v-else class="bd-btn" to="/subscriptions">See plans</NuxtLink>
 						<p v-if="planError" class="plan-error">{{ planError }}</p>
 					</div>
 					<!-- [/bd:subscriptions] -->
 
-					<ReviewForm />
+					<div v-if="notice" class="bd-empty account__section">{{ notice }}</div>
+					<section
+						v-for="group in notice ? [] : groups"
+						:key="group.title"
+						class="account__section"
+					>
+						<h2 class="account__sectionTitle">{{ group.title }}</h2>
+						<ul class="account__list">
+							<li v-for="job in group.jobs" :key="job.id" class="bd-card account-job">
+								<div class="account-job__head">
+									<div>
+										<h3>{{ jobName(job) }}</h3>
+										<p class="account-job__meta">{{ jobLine(job) }}</p>
+									</div>
+									<span
+										class="bd-badge"
+										:class="{ 'bd-badge--active': !group.completed }"
+									>
+										{{ group.completed ? "Completed" : "In progress" }}
+									</span>
+								</div>
+								<details class="account-job__review">
+									<summary>★ Leave a review</summary>
+									<ReviewForm :job-id="job.id" />
+								</details>
+							</li>
+						</ul>
+					</section>
 
 					<p class="account-delete">
 						<a href="/api/bd-auth/delete-account">Delete my account</a>

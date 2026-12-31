@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+.vs/
+*.user
+.DS_Store
+
+# The app's settings, and the npm commands' secret key.
+/bd.env
+.env
+
+node_modules/

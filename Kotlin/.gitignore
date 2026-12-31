@@ -10,3 +10,8 @@ captures/
 /node_modules
 # Kotlin 2 writes its compiler sessions and error logs here.
 .kotlin/
+# Google Play: the upload key, its passwords and the service account's key.
+keystore.properties
+*.jks
+*.keystore
+play-service-account.json

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:businessdash_forms/businessdash_forms.dart';
 import 'package:businessdash_sdk/businessdash_sdk.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'ui/blog_page.dart';
 import 'ui/cart_page.dart';
 import 'ui/chat_page.dart';
 import 'ui/form_page.dart';
+import 'ui/logo_store.dart';
 import 'ui/quiz_page.dart';
 import 'ui/storefront_page.dart';
 
@@ -28,6 +30,8 @@ import 'ui/storefront_page.dart';
 ///       --dart-define=BD_FORM=contact   # optional: the Form tab's live form
 ///       --dart-define=BD_QUIZ=onboarding   # optional: the Quiz tab's practice quiz
 ///       --dart-define=BD_SITE_URL=https://…   # optional: a product's "Copy link"
+///       --dart-define=BD_OAUTH_PROVIDERS=google,apple,discord   # optional: sign-in buttons
+///       --dart-define=BD_PLAN_CHECKOUT=browser   # optional: sell plans (see below)
 const _host =
     String.fromEnvironment('BD_HOST', defaultValue: 'https://businessdash.us');
 const _siteId = String.fromEnvironment('BD_SITE_ID');
@@ -35,22 +39,75 @@ const _publishableKey = String.fromEnvironment('BD_PK');
 const _form = String.fromEnvironment('BD_FORM');
 const _quiz = String.fromEnvironment('BD_QUIZ');
 
-Future<void> main() async {
+/// Whether customers can buy a plan from the app: `browser` opens checkout in
+/// the browser, `off` doesn't sell them. Google Play and Apple limit selling
+/// digital plans outside their own billing. On iOS, `browser` suits a copy you
+/// hand out yourself, or one sold only in the US App Store. Check the store's
+/// current rules before you turn it on.
+const _planCheckout =
+    String.fromEnvironment('BD_PLAN_CHECKOUT', defaultValue: 'off');
+
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(_Start(_open()));
+}
+
+/// The business's logos, kept on the device and current with the dashboard.
+final _logos = BdLogoCache(store: logoStore());
+
+/// Null when unconfigured. Every screen falls back rather than crashing:
+/// `flutter run` on a fresh clone should still launch.
+final _client = (_siteId.isEmpty || _publishableKey.isEmpty)
+    ? null
+    : BdClient(
+        host: Uri.parse(_host),
+        publishableKey: _publishableKey,
+        siteId: _siteId,
+      );
+
+/// What this device kept from last time, and the logo the loading screen shows.
+Future<BdStarterApp> _open() async {
   SharedPreferences? prefs;
   try {
     prefs = await SharedPreferences.getInstance();
   } on Exception {
     // No storage: the cart and saved lists last until the app closes.
   }
-  runApp(BdStarterApp(
+  return BdStarterApp(
+      client: _client,
       visitorToken: _visitorToken(prefs),
       state: AppState(
         prefs: prefs,
+        client: _client,
+        planCheckout: PlanCheckout.parse(_planCheckout),
         // [bd:devicestore]
         deviceStore: BdDeviceStore.open(),
         // [/bd:devicestore]
-      )));
+      ));
+}
+
+/// The loading screen, from the first frame until [_open] is done.
+class _Start extends StatelessWidget {
+  const _Start(this.opening);
+
+  final Future<BdStarterApp> opening;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: opening,
+        builder: (context, opened) => BdLogos(
+          client: _client,
+          cache: _logos,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: BdLoadingScreen(
+              loading: !opened.hasData,
+              placeholder: Image.asset('assets/launch-logo.png'),
+              child: opened.data ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
 }
 
 /// A stable per-install id for the cart, kept on the device so a cart
@@ -76,26 +133,18 @@ class BdStarterApp extends StatelessWidget {
   final String visitorToken;
   final AppState state;
 
-  /// Tests pass a client of their own; the app builds one from the
-  /// dart-defines.
+  /// Null when unconfigured.
   final BdClient? client;
 
   @override
   Widget build(BuildContext context) {
-    // Null when unconfigured. Every screen falls back rather than crashing —
-    // `flutter run` on a fresh clone should still launch.
-    final client = this.client ??
-        ((_siteId.isEmpty || _publishableKey.isEmpty)
-            ? null
-            : BdClient(
-                host: Uri.parse(_host),
-                publishableKey: _publishableKey,
-                siteId: _siteId,
-              ));
-
     return MaterialApp(
       title: 'BD Flutter starter',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      darkTheme: ThemeData(
+          colorSchemeSeed: Colors.indigo,
+          brightness: Brightness.dark,
+          useMaterial3: true),
       // Above the navigator, so pushed screens (a product, a post) see them
       // too.
       builder: (context, child) => AppScope(
@@ -117,6 +166,23 @@ class _Home extends StatefulWidget {
 
 class _HomeState extends State<_Home> {
   bool _countedCart = false;
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Back from the browser, or after a while away: the customer may have a
+    // plan now.
+    _lifecycle = AppLifecycleListener(
+        onResume: () => AppScope.read(context).paywall.recheck());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -149,6 +215,9 @@ class _HomeState extends State<_Home> {
     final configured = BdScope.of(context).isConfigured;
     final app = AppScope.of(context);
     final inCart = app.cartCount;
+    // Seven tabs: the chosen one's name shows when it fits on one line.
+    final named = MediaQuery.sizeOf(context).width / AppTab.values.length >
+        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3).scale(52);
 
     return Scaffold(
       body: Column(
@@ -171,26 +240,34 @@ class _HomeState extends State<_Home> {
               ),
             ),
           Expanded(
-            child: MediaQuery.removePadding(
-                context: context,
-                removeTop: !configured,
-                child: _page(app.tab)),
+            // The Builder's context, not this one: the Scaffold has already
+            // made room for the keyboard, and the page would make it again.
+            child: Builder(
+              builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeTop: !configured,
+                  child: _page(app.tab)),
+            ),
           ),
         ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: app.tab.index,
-        // Seven tabs: names under the chosen one only, so none are cut.
-        labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+        labelBehavior: named
+            ? NavigationDestinationLabelBehavior.onlyShowSelected
+            : NavigationDestinationLabelBehavior.alwaysHide,
         onDestinationSelected: (index) => app.tab = AppTab.values[index],
         destinations: [
           const NavigationDestination(
               icon: Icon(Icons.storefront), label: 'Shop'),
           NavigationDestination(
-            icon: Badge.count(
-                count: inCart,
-                isLabelVisible: inCart > 0,
-                child: const Icon(Icons.shopping_cart)),
+            icon: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: Badge.count(
+                  count: inCart,
+                  isLabelVisible: inCart > 0,
+                  child: const Icon(Icons.shopping_cart)),
+            ),
             label: 'Cart',
           ),
           const NavigationDestination(icon: Icon(Icons.article), label: 'Blog'),

@@ -1,10 +1,25 @@
 <!-- [bd-file:blog] -->
 <script lang="ts">
-	/** The post's body. `html` must already be safe: the loader rebuilds it from an allowlist (`safePostHtml`, #lib/bd/blog.ts). */
-	let { html }: { html: string } = $props();
+	import { splitPostForms } from '@businessdash/sdk/blog';
+	import type { FormSchema } from '@businessdash/sdk/svelte';
+	import PostForm from './PostForm.svelte';
+
+	/**
+	 * The post's body, with its forms where the author put them. `html` must
+	 * already be safe: the loader rebuilds it from an allowlist (`safePostHtml`,
+	 * #lib/bd/blog.ts). `forms` are the forms' schemas by slug, from the loader.
+	 */
+	let { html, slug, forms }: { html: string; slug: string; forms: Record<string, FormSchema> } =
+		$props();
 </script>
 
-<div class="post__body">{@html html}</div>
+{#each splitPostForms(html) as part, index (index)}
+	{#if part.kind === 'html'}
+		<div class="post__body">{@html part.html}</div>
+	{:else if forms[part.slug]}
+		<PostForm schema={forms[part.slug]} slug={part.slug} post={slug} />
+	{/if}
+{/each}
 
 <style>
 	.post__body {

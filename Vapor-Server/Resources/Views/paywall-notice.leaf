@@ -1,0 +1,7 @@
+<!-- In place of what's kept for paying customers. Needs `access` (req.paywallAccess). -->
+<link rel="stylesheet" href="/bd-plans.css">
+<section class="bd-paywall">
+  <h2>#(access.notice.title)</h2>
+  <p>#(access.notice.body)</p>
+  #if(access.notice.action):<p><a class="button bd-paywall__action" href="#(access.href)">#(access.notice.action)</a></p>#endif
+</section>

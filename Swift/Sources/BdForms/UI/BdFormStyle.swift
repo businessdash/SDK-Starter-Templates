@@ -198,6 +198,9 @@ public struct BdFieldRenderers: Sendable {
 
 extension EnvironmentValues {
     @Entry public var bdFormStyle = BdFormStyle()
+    /// Whether the plain layout scrolls itself. Turn it off for a form inside
+    /// your own `ScrollView`.
+    @Entry public var bdFormScrolls = true
     @Entry public var bdFormStrings = BdFormStrings()
     @Entry public var bdFieldRenderers = BdFieldRenderers()
     /// Where element icons come from (`{base}/api/icons/{name}.svg`).

@@ -1,0 +1,87 @@
+/// The Front Desk chat: the business's assistant, and its staff when they join.
+///
+/// A chat is found again by its VISITOR TOKEN, a secret this server makes and
+/// keeps in the browser's cookie. `chat_start` opens (or picks up) the chat
+/// under it and gives its session id, and reading or writing needs both.
+///
+/// The thread and the assistant are separate at Business Dash: `say` files the
+/// visitor's message, `reply` asks the assistant, and `keep_reply` files what
+/// it said. While a person has the chat, don't call `reply`.
+namespace bd
+
+pub struct Chat { client: Client, visitor: str, session: str }
+
+/// `{ systemPrompt, knowledgeBase, frontDeskEnabled, emailCaptureMode, … }`.
+/// The first two are the business's own notes: never print them.
+pub fn chat_config(c: Client) -> js.Val needs { http.Client } fails { Error } { get(c, "chatbot/config", [], [])? }
+
+/// `{ frontDeskEnabled, staffAvailable, offline, estimateLabel }`: whether a
+/// person could answer now. Ask before offering one.
+pub fn chat_availability(c: Client) -> js.Val needs { http.Client } fails { Error } { get(c, "chatbot/availability", [], [])? }
+
+/// Opens the visitor's chat, or picks up the one that's still open. The email
+/// is kept only when the chat is new.
+pub fn chat_start(c: Client, visitor: str, email: Option<str>) -> Chat needs { http.Client } fails { Error } {
+    let made = post(c, "chatbot/persisted-session", js.obj().with_s("visitorToken", visitor).with_opt("visitorEmail", email), [])?
+    Chat { client: c.clone(), visitor: visitor.clone(), session: made.k("sessionId").s() }
+}
+
+priv fn Chat.body(c: Chat) -> js.Val { js.obj().with_s("sessionId", c.session).with_s("visitorToken", c.visitor) }
+
+/// `{ session: { status, placeInLine, stalled }, messages: [{ id, role,
+/// content, createdAt }] }`. `status` is bot, awaiting_human, assigned or
+/// closed; `role` is visitor, assistant_bot, staff or system.
+pub fn Chat.messages(c: Chat) -> js.Val needs { http.Client } fails { Error } {
+    get(c.client, "chatbot/messages", [pair("sessionId", c.session), pair("visitorToken", c.visitor)], [])?
+}
+
+/// Files the visitor's message, and gives the whole thread back.
+pub fn Chat.say(c: Chat, message: str) -> js.Val needs { http.Client } fails { Error } {
+    post(c.client, "chatbot/messages", c.body().with_s("content", message).with_s("role", "visitor"), [])?
+}
+
+/// Files the assistant's answer, so staff and the next page see it.
+pub fn Chat.keep_reply(c: Chat, message: str) -> js.Val needs { http.Client } fails { Error } {
+    post(c.client, "chatbot/messages", c.body().with_s("content", message).with_s("role", "assistant_bot"), [])?
+}
+
+/// The most messages one question to the assistant may carry.
+priv const MOST_TURNS: u64 = 40
+
+/// Asks the assistant for its next answer: `{ text, uiActions }`. `thread` is
+/// the `messages` of a thread. A `show_form` action names a form to offer.
+pub fn Chat.reply(c: Chat, thread: js.Ref) -> js.Val needs { http.Client } fails { Error } {
+    post(c.client, "chatbot/chat", js.obj().with("messages", turns(thread)), [])?
+}
+
+/// The newest messages as the assistant wants them, without the system lines.
+priv fn turns(thread: js.Ref) -> js.Val {
+    let kept: Vec<js.Val> = []
+    for m in thread.items() {
+        let role = m.k("role").s()
+        let text = m.k("content").s()
+        if role == "system" || role == "staff_note" || text.len() == 0 { continue }
+        kept.push(js.obj().with_s("role", if role == "visitor" { "user" } else { "assistant" }).with_s("content", txt.take(text, 16_000)))
+    }
+    let out = js.list()
+    let first = kept.len().saturating_sub(MOST_TURNS)
+    for i in first..kept.len() { out.push(kept[i].clone()) }
+    out
+}
+
+/// "Talk to a person": `{ status, placeInLine, estimateLabel }`. A request, not
+/// a transfer: staff may be away. Refused when the business's plan has no
+/// front desk. Asking twice keeps the same place in line.
+pub fn Chat.request_human(c: Chat) -> js.Val needs { http.Client } fails { Error } {
+    post(c.client, "chatbot/request-human", c.body(), [])?
+}
+
+test "the assistant gets the newest messages, and no system lines" {
+    let thread = js.list()
+    for i in 0..50 { thread.push(js.obj().with_s("role", if i % 2 == 0 { "visitor" } else { "staff" }).with_s("content", "m$i")) }
+    thread.push(js.obj().with_s("role", "system").with_s("content", "joined"))
+    let sent = turns(thread.r())
+    assert sent.r().len() == 40
+    assert sent.r().at(0).k("content").s() == "m10" && sent.r().at(0).k("role").s() == "user"
+    assert sent.r().at(39).k("content").s() == "m49" && sent.r().at(39).k("role").s() == "assistant"
+}

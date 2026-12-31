@@ -3,6 +3,7 @@ import 'package:businessdash_forms/businessdash_forms.dart';
 import 'package:flutter/material.dart';
 
 import '../forms/form_hooks.dart';
+import 'layout.dart';
 
 /// A BusinessDash form in native widgets.
 ///
@@ -34,23 +35,25 @@ class FormPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Form')),
-      body: isLive
-          ? BdForm(
-              form: form,
-              publishableKey: publishableKey,
-              host: host,
-              pickFiles: pickFiles,
-              openLink: openLink,
-              onSubmitted: submitted,
-            )
-          : BdForm.backend(
-              form: demoSchema.slug,
-              backend: DemoFormsBackend(),
-              host: host,
-              pickFiles: pickFiles,
-              openLink: openLink,
-              onSubmitted: submitted,
-            ),
+      body: PageWidth(
+        child: isLive
+            ? BdForm(
+                form: form,
+                publishableKey: publishableKey,
+                host: host,
+                pickFiles: pickFiles,
+                openLink: openLink,
+                onSubmitted: submitted,
+              )
+            : BdForm.backend(
+                form: demoSchema.slug,
+                backend: DemoFormsBackend(),
+                host: host,
+                pickFiles: pickFiles,
+                openLink: openLink,
+                onSubmitted: submitted,
+              ),
+      ),
     );
   }
 }

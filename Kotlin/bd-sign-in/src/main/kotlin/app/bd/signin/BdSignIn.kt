@@ -26,7 +26,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -134,6 +133,9 @@ private val StepSaver = Saver<Step, List<String>>(
  * Google uses the app's own Credential Manager sheet when [google] is given
  * and the business listed the app; every other provider (and Google without
  * it) opens in a Custom Tab and comes back through [BdSignInRedirectActivity].
+ * [oauthProviders] picks which of the providers BD offers the app shows
+ * ([BdOAuthProvider.parse] reads a setting); null shows them all, an empty
+ * list none.
  *
  * The business's colours and logo come from BD unless [brand] sets them; it
  * otherwise takes the app's Material theme. Each box is checked when the
@@ -157,11 +159,12 @@ public fun <S> BdSignIn(
     start: BdSignInStart = BdSignInStart.SignIn,
     strings: BdSignInStrings = BdSignInStrings(),
     google: (suspend () -> BdIdToken)? = null,
+    oauthProviders: List<BdOAuthProvider>? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
 ) {
     var options by remember { mutableStateOf(BdSignInOptions()) }
-    LaunchedEffect(backend) {
-        runCatching { backend.options() }.onSuccess { options = it }
+    LaunchedEffect(backend, oauthProviders) {
+        runCatching { backend.options() }.onSuccess { options = it.allowing(oauthProviders) }
     }
     // The brand's colour (the app's, else the business's from BD) stands in
     // for the theme's primary across the screen, with text that reads on it.
@@ -562,7 +565,8 @@ private fun <S> SignInScreen(
             // Links
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 @Composable
-                fun link(text: String, action: () -> Unit) = TextButton(onClick = action, enabled = !busy) { Text(text, color = linkColor) }
+                fun link(text: String, action: () -> Unit) =
+                    TextButton(onClick = action, enabled = !busy) { Text(text, color = linkColor, textAlign = TextAlign.Center) }
                 when (step) {
                     Step.SignIn -> if (options.password) {
                         link(strings.forgotPassword) { go(Step.Forgot) }
@@ -590,7 +594,16 @@ private fun <S> SignInScreen(
                         HorizontalDivider(Modifier.weight(1f))
                     }
                     for (provider in providers) {
-                        OutlinedButton(
+                        // Each in its brand's own look, all the same size: BdProviderButtons.kt.
+                        BdProviderButton(
+                            provider = provider,
+                            title = when (provider) {
+                                BdOAuthProvider.Apple -> strings.continueWithApple
+                                BdOAuthProvider.Google -> strings.continueWithGoogle
+                                BdOAuthProvider.GitHub -> strings.continueWithGitHub
+                                BdOAuthProvider.Discord -> strings.continueWithDiscord
+                            },
+                            enabled = !busy,
                             onClick = {
                                 if (provider == BdOAuthProvider.Google && options.google && google != null) {
                                     attempt {
@@ -601,21 +614,7 @@ private fun <S> SignInScreen(
                                     continueWith(provider)
                                 }
                             },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text(
-                                when (provider) {
-                                    BdOAuthProvider.Apple -> strings.continueWithApple
-                                    BdOAuthProvider.Google -> strings.continueWithGoogle
-                                    BdOAuthProvider.GitHub -> strings.continueWithGitHub
-                                    BdOAuthProvider.Discord -> strings.continueWithDiscord
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        )
                     }
                 }
             }

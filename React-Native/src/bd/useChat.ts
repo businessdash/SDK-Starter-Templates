@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { problemText } from '@/shop/problem'
+
 import { getBdDev } from './client'
 
 export type ChatMessage = {
@@ -52,7 +54,7 @@ export function useChat(visitorToken: string | null) {
       })
       .catch((caught: unknown) => {
         if (alive) {
-          setError(caught instanceof Error ? caught.message : 'Chat is unavailable.')
+          setError(problemText(caught, 'Chat is unavailable.'))
         }
       })
 
@@ -91,7 +93,7 @@ export function useChat(visitorToken: string | null) {
         } catch (caught) {
           // A blip is not a reason to close a chat screen — back off rather
           // than hammer a failing endpoint every four seconds.
-          setError(caught instanceof Error ? caught.message : 'Chat is unavailable.')
+          setError(problemText(caught, 'Chat is unavailable.'))
           await sleep(15000)
         }
       }

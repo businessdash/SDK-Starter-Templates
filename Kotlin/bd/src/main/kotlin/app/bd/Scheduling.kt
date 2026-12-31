@@ -64,12 +64,12 @@ public class SchedulingResource internal constructor(
 
     /** Read a booking with one of its signed tokens. */
     public suspend fun booking(token: String, type: String = "manage"): JsonElement =
-        client.get(path("bookings/${token.encodeURLPathPart()}"), mapOf("type" to type))
+        client.get(path("bookings/by-token/${token.encodeURLPathPart()}"), mapOf("type" to type))
 
     /** Move a booking — the INVITEE side, with their reschedule token. */
     public suspend fun reschedule(token: String, newStartAt: String, reason: String? = null): JsonElement =
         client.post(
-            path("bookings/${token.encodeURLPathPart()}"),
+            path("bookings/by-token/${token.encodeURLPathPart()}"),
             buildMap {
                 put("action", "reschedule")
                 put("newStartAt", newStartAt)
@@ -86,7 +86,7 @@ public class SchedulingResource internal constructor(
      */
     public suspend fun cancel(token: String, reason: String? = null): JsonElement =
         client.post(
-            path("bookings/${token.encodeURLPathPart()}"),
+            path("bookings/by-token/${token.encodeURLPathPart()}"),
             buildMap {
                 put("action", "cancel")
                 reason?.let { put("reason", it) }

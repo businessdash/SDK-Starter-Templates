@@ -51,7 +51,7 @@
 <style>
 	.cart-row {
 		display: grid;
-		grid-template-columns: auto 1fr auto auto;
+		grid-template-columns: auto minmax(0, 1fr) auto auto;
 		align-items: center;
 		gap: 1rem;
 		padding-bottom: 1rem;
@@ -64,6 +64,9 @@
 		border-radius: 0.5rem;
 	}
 	.cart-row__main {
+		grid-column: 2;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		display: flex;
 		flex-direction: column;
 		gap: 0.15rem;
@@ -89,5 +92,23 @@
 		font-weight: 700;
 		min-width: 5rem;
 		text-align: right;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.cart-row__remove {
+			min-height: 2.75rem;
+		}
+	}
+	@media (max-width: 640px) {
+		/* The name gets the full width, its controls go below. */
+		.cart-row {
+			display: flex;
+			flex-wrap: wrap;
+		}
+		.cart-row__main {
+			flex: 1 1 10rem;
+		}
+		.cart-row__subtotal {
+			margin-left: auto;
+		}
 	}
 </style>

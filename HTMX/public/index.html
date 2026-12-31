@@ -27,6 +27,7 @@
 			integrity="sha384-SsScJKzATF/w6suEEdLbgYGsYFLzeKfOA6PY+/C5ZPxOSuA+ARquqtz/BZz9JWU8"
 			crossorigin="anonymous"
 		></script>
+		<script type="module" src="/shop/logo-element.js"></script>
 	</head>
 	<body>
 		<!--
@@ -58,7 +59,7 @@
 			const cfg = window.__BD_ANALYTICS__;
 			if (cfg && cfg.siteId && cfg.baseUrl && cfg.apiKey) {
 				const { initBdAnalytics } = await import(
-					"https://esm.sh/@businessdash/sdk@1.0.1/analytics-core"
+					"https://esm.sh/@businessdash/sdk@1.2.0/analytics-core"
 				);
 				initBdAnalytics({
 					siteId: cfg.siteId,

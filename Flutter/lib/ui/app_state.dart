@@ -125,10 +125,19 @@ class SavedList {
 class AppState extends ChangeNotifier {
   AppState({
     SharedPreferences? prefs,
+    BdClient? client,
+    this.planCheckout = PlanCheckout.off,
     // [bd:devicestore]
     this.deviceStore,
     // [/bd:devicestore]
   }) {
+    paywall = PaywallStore(
+      (name) async =>
+          await client?.paywall(name, sessionToken,
+              organizationId: organizationId) ??
+          const PaywallAccess.blocked(PaywallBlock.unavailable),
+      onChange: notifyListeners,
+    );
     wishlist = SavedList._('bd.wishlist', 60, prefs, notifyListeners);
     compare = SavedList._('bd.compare', 4, prefs, notifyListeners);
     recentlyViewed =
@@ -142,6 +151,26 @@ class AppState extends ChangeNotifier {
   final BdDeviceStore? deviceStore;
   // [/bd:devicestore]
 
+  /// Whether a plan can be bought from this app (`BD_PLAN_CHECKOUT`).
+  final PlanCheckout planCheckout;
+
+  /// What this customer may open, one answer for the whole app. It decides
+  /// what to draw and nothing more: the app is in the customer's hands, so
+  /// load private content from a server that checks too.
+  late final PaywallStore paywall;
+
+  /// Goes up when a payment for a plan comes through, so screens read the plan
+  /// again.
+  int _plansBought = 0;
+  int get plansBought => _plansBought;
+
+  void planBought() {
+    _plansBought++;
+    _planChange = null;
+    paywall.recheck();
+    notifyListeners();
+  }
+
   late final SavedList wishlist;
 
   /// The compare table fits four.
@@ -151,6 +180,7 @@ class AppState extends ChangeNotifier {
   AppTab _tab = AppTab.shop;
   AppTab get tab => _tab;
   set tab(AppTab value) {
+    _afterSignIn = null;
     if (value == _tab) return;
     _tab = value;
     notifyListeners();
@@ -172,7 +202,20 @@ class AppState extends ChangeNotifier {
       unawaited(deviceStore?.forget(previous));
     }
     // [/bd:devicestore]
+    _planChange = null;
     _session = value;
+    paywall.clear();
+    notifyListeners();
+  }
+
+  /// What the signed-in customer last did to their plan. Kept here because the
+  /// Account tab is rebuilt each time it's opened, and BD's stored status lags
+  /// until the payment provider confirms.
+  PlanChange? _planChange;
+  PlanChange? get planChange => _planChange;
+  set planChange(PlanChange? value) {
+    if (value == _planChange) return;
+    _planChange = value;
     notifyListeners();
   }
 
@@ -195,6 +238,21 @@ class AppState extends ChangeNotifier {
   void showTab(BuildContext context, AppTab tab) {
     Navigator.of(context).popUntil((route) => route.isFirst);
     this.tab = tab;
+  }
+
+  WidgetBuilder? _afterSignIn;
+
+  /// Show sign-in, then come back to [page].
+  void signInFor(BuildContext context, WidgetBuilder page) {
+    showTab(context, AppTab.account);
+    _afterSignIn = page;
+  }
+
+  /// The page someone signed in for, once.
+  WidgetBuilder? takeAfterSignIn() {
+    final page = _afterSignIn;
+    _afterSignIn = null;
+    return page;
   }
 
   int _cartCount = 0;

@@ -1,0 +1,14 @@
+<!-- One of the customer's jobs, `job`, with a review of it. -->
+<li class="card">
+  <div class="account-head">
+    <div>
+      <h3>#(job.name)</h3>
+      <p class="muted">#(job.line)</p>
+    </div>
+    <span class="account-badge#if(!job.completed): account-badge-on#endif">#(job.badge)</span>
+  </div>
+  <details#if(job.form.error): open#endif>
+    <summary>★ Leave a review</summary>
+    #with(job.form):#extend("account/review-form")#endwith
+  </details>
+</li>

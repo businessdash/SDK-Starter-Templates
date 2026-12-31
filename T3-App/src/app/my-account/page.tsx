@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { changePlanAction } from "@/app/_actions/plans"; // [bd-line:subscriptions]
 import { SignOutLink } from "@/app/_components/bd/AuthButtons";
 import { BdFooter } from "@/app/_components/bd/Footer";
+import { MembersLink } from "@/app/_components/bd/plans/MembersLink"; // [bd-line:subscriptions]
 import { ReviewForm } from "@/app/_components/bd/ReviewForm";
 import { SignInScreen } from "@/app/_components/bd/SignInScreen";
 import {
@@ -28,6 +29,8 @@ function formatDate(iso: string | null): string | null {
 		year: "numeric",
 		month: "short",
 		day: "numeric",
+		// Job dates are midnight UTC: anywhere west of it they'd show a day early.
+		timeZone: "UTC",
 	});
 }
 
@@ -135,7 +138,16 @@ export default async function MyAccountPage({
 }
 
 async function AccountWork() {
-	const work = await getCustomerWork();
+	let work: Awaited<ReturnType<typeof getCustomerWork>>;
+	try {
+		work = await getCustomerWork();
+	} catch {
+		return (
+			<div className="bd-empty">
+				We couldn&apos;t load your jobs just now. Please try again in a minute.
+			</div>
+		);
+	}
 	const jobs = work?.jobs ?? [];
 	const current = jobs.filter((j) => !j.statusCompletedAt);
 	const former = jobs.filter((j) => j.statusCompletedAt);
@@ -241,13 +253,11 @@ async function PlanSection({ result }: { result?: string }) {
 						)}
 					</>
 				) : (
-					<>
-						<p className="account-job__meta">You don&apos;t have a plan yet.</p>
-						<a className="bd-btn" href="/store/subscriptions">
-							See plans
-						</a>
-					</>
+					<p className="account-job__meta">You don&apos;t have a plan yet.</p>
 				)}
+				<p className="account-job__review">
+					<MembersLink hasPlan={plan?.hasAccess ?? false} />
+				</p>
 				{result === "error" ? (
 					<p className="account-job__meta">
 						We couldn&apos;t change your plan. Please try again.

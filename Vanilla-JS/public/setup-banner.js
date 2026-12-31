@@ -53,7 +53,7 @@ export function mountSetupBanner(root = document.body) {
 					target: "_blank",
 					rel: "noreferrer",
 					style:
-						"flex-shrink:0;border-radius:0.5rem;border:1px solid var(--accent,#6033b8);background:rgba(96,51,184,0.18);padding:0.4rem 0.8rem;color:#ddd6fe;font-weight:600;text-decoration:none;",
+						"flex-shrink:0;border-radius:0.5rem;border:1px solid var(--accent,#6033b8);background:rgba(96,51,184,0.18);padding:0.65rem 0.8rem;color:#ddd6fe;font-weight:600;text-decoration:none;",
 				},
 				["Open setup wizard ↗"],
 			),
@@ -63,7 +63,7 @@ export function mountSetupBanner(root = document.body) {
 					type: "button",
 					"aria-label": "Dismiss",
 					style:
-						"flex-shrink:0;border:none;background:transparent;color:rgba(255,255,255,0.6);cursor:pointer;font-size:1.1rem;line-height:1;padding:0.25rem;",
+						"flex-shrink:0;border:none;background:transparent;color:rgba(255,255,255,0.6);cursor:pointer;font-size:1.1rem;line-height:1;min-width:2.75rem;min-height:2.75rem;",
 					onClick: () => {
 						try {
 							localStorage.setItem(DISMISS_KEY, "1");

@@ -66,22 +66,3 @@ final class ChatViewModel: ScreenViewModel {
         _ = try? await feed.send(text)
     }
 }
-
-/// The customer's portal work feed.
-@MainActor
-@Observable
-final class AccountViewModel: ScreenViewModel {
-    var bd: BdEnvironment?
-
-    /// Null before the first load — distinct from `.loading`, because a
-    /// signed-out customer has nothing to load rather than something pending.
-    private(set) var state: LoadState<CustomerWorkBundle>?
-
-    func loadWork() async {
-        guard let portal = bd?.portal else {
-            state = nil
-            return
-        }
-        state = await LoadState { try await portal.work() }
-    }
-}

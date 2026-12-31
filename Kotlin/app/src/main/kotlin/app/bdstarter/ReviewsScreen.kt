@@ -94,7 +94,7 @@ fun ReviewsScreen() {
             return@Scaffold
         }
         val shown = reviews
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize().pageWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
             item(key = "summary") { ReviewSummaryCard(Reviews.summarize(totals, fallbackTotal = total)) }
             if (sources.size > 1 || source != null) {
                 item(key = "sources") { ReviewSourceFilter(sources, source) { source = it } }

@@ -1,8 +1,9 @@
 /**
- * Server-rendered feature pages + HTMX fragments (subscriptions / reviews /
+ * Server-rendered feature pages + HTMX fragments (reviews /
  * updates / my-account / services / todos). Each renderer returns an HTML
  * string; "load more" and form posts return fragments the browser swaps in.
- * The store and the cart are in ./store-pages, the blog in ./blog-pages.
+ * The store and the cart are in ./store-pages, the plans in ./plans-pages, the
+ * blog in ./blog-pages.
  *
  * Response shapes are read defensively — the SDK keeps several surfaces
  * loose/passthrough at 0.9.5.
@@ -15,58 +16,20 @@ import {
 } from "../bd.data-model.config";
 import { getBd, getBdDataModel, getSession, portalFor } from "./bd";
 import { cached } from "./cache";
+import { type AccountJob, jobGroups, jobLine, jobName, jobsNotice, REVIEW_FAILED, REVIEW_THANKS } from "./account-work";
+// [bd:subscriptions]
+import { shortDate } from "./account-work";
+// [/bd:subscriptions]
 import { html, raw, render, type Raw } from "./html";
 import { signInSection } from "./sign-in";
 import {
 	SESSION_COOKIE,
 	errBlock,
 	getCookie,
-	// [bd:subscriptions]
-	money,
-	// [/bd:subscriptions]
 	page,
 } from "./layout";
-// [bd:subscriptions]
-import { STORE_NAV_MODULES, storeNav } from "./store-nav";
-// [/bd:subscriptions]
 
 const NOT_CONFIGURED = new Error("BD not configured");
-
-// [bd:subscriptions]
-// ── subscriptions ──────────────────────────────────────────────────
-
-export async function subscriptionsPage(origin: string, visitorToken: string | null): Promise<string> {
-	const bd = getBd();
-	let body: Raw;
-	if (!bd) body = errBlock(NOT_CONFIGURED);
-	else {
-		try {
-			const res = (await bd.subscriptions.list()) as any;
-			const items = res?.items ?? [];
-			body = items.length
-				? html`<div class="plan-grid">${items.map(
-						(p: any) => html`<div class="plan-card">
-							${p.imageUrl ? html`<img class="plan-card__img" src="${p.imageUrl}" alt="${p.name}" />` : ""}
-							<h3 class="plan-card__name">${p.name ?? "Plan"}</h3>
-							${p.description ? html`<p class="plan-card__desc">${p.description}</p>` : ""}
-							<div class="plan-card__price">${money(p.amountCents, p.currency)}<span class="plan-card__interval"> / ${p.interval ?? "month"}</span></div>
-						</div>`,
-					)}</div>`
-				: html`<p class="muted">No subscription plans yet.</p>`;
-		} catch (err) {
-			body = errBlock(err);
-		}
-	}
-	return page({
-		origin,
-		title: "Plans",
-		description: "Subscription plans.",
-		modules: STORE_NAV_MODULES,
-		subnav: await storeNav(visitorToken),
-		body: html`<header class="page__head"><h1 class="page__title">Plans</h1></header>${body}`,
-	});
-}
-// [/bd:subscriptions]
 
 // ── updates ────────────────────────────────────────────────────────
 
@@ -122,6 +85,17 @@ function updateCard(u: any): Raw {
 function cap(s: any): string {
 	const str = String(s);
 	return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+/** Any address the site doesn't have. */
+export async function notFoundPage(origin: string): Promise<string> {
+	return page({
+		origin,
+		title: "Page not found",
+		body: html`<h1 class="page__title">Page not found</h1>
+			<p class="page__sub">There is nothing at this address.</p>
+			<p><a class="btn" href="/">Back to the home page</a></p>`,
+	});
 }
 
 // ── parallel pages (programmatic SEO) ──────────────────────────────
@@ -199,54 +173,153 @@ export async function myAccountPage(url: URL, sessionCookie: string | null): Pro
 		// /api/bd-auth, which sets the session cookie. See src/sign-in.ts.
 		return signInPage(origin, await signInSection(origin, url));
 	} else {
-		let work: any = {};
-		try {
-			work = await portalFor(session).getWork();
-		} catch {
-			work = {};
-		}
-		const jobs = work?.jobs ?? work?.items ?? [];
+		const portal = portalFor(session);
+		// Null when they can't be read: the page says so, and shows the rest.
+		const work = await portal.getWork().catch(() => null);
+		const notice = jobsNotice(work);
 		const u = session.user;
+		let plan: Raw = raw("");
+		// [bd:subscriptions]
+		const held = await portal
+			.getSubscription()
+			.then((r) => r.subscription)
+			.catch(() => null);
+		plan = planSection(held, url.searchParams.get("plan"));
+		// [/bd:subscriptions]
 		body = html`<header class="page__head"><h1 class="page__title">My account</h1></header>
 			<div class="account-head">
-				<p>Signed in as <strong>${u.firstName || u.email || "customer"}</strong></p>
+				<p>${u.firstName ? `Welcome back, ${u.firstName}.` : "Your jobs, quotes, and invoices live here."}</p>
 				<a class="btn btn--ghost btn--sm" href="/api/bd-auth/sign-out">Sign out</a>
 			</div>
-			<h2 class="section-title">Your work</h2>
-			${jobs.length
-				? html`<ul class="job-list">${jobs.map(
-						(j: any) => html`<li class="job-row"><span class="job-row__name">${j.name ?? j.title ?? j.jobName ?? "Job"}</span>${j.status ? html`<span class="job-row__status">${j.status}</span>` : ""}</li>`,
-					)}</ul>`
-				: html`<p class="muted">${work?.unlinked ? "Your account isn't linked to any jobs yet." : "No jobs on file yet."}</p>`}
-			<section class="review-form">
-				<h2 class="section-title">Leave a review</h2>
-				<form hx-post="/account/review" hx-target="#review-msg" hx-swap="innerHTML">
-					<div class="rf__row">
-						<select class="rf__rating" name="rating" aria-label="Rating">
-							<option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option>
-						</select>
-					</div>
-					<textarea class="rf__text" name="body" rows="4" placeholder="Tell us about your experience…"></textarea>
-					<button class="btn btn--primary" type="submit">Submit review</button>
-				</form>
-				<p id="review-msg" class="rf__msg"></p>
-			</section>
+			${plan}
+			${notice ? html`<div class="bd-empty account__section">${notice}</div>` : jobGroups(work?.jobs ?? []).map(jobSection)}
 			<p class="muted"><a href="/api/bd-auth/delete-account">Delete my account</a></p>`;
 	}
 	return page({ origin, title: "My account", body });
 }
 
-export async function submitReviewFragment(req: Request): Promise<string> {
+/** Current or past jobs, each with its review form. */
+function jobSection(group: ReturnType<typeof jobGroups<AccountJob>>[number]): Raw {
+	return html`<section class="account__section">
+		<h2 class="account__sectionTitle">${group.title}</h2>
+		<ul class="account__list">${group.jobs.map(
+			(job) => html`<li class="bd-card account-job">
+				<div class="account-job__head">
+					<div>
+						<h3>${jobName(job)}</h3>
+						<p class="account-job__meta">${jobLine(job)}</p>
+					</div>
+					<span class="bd-badge ${group.completed ? "" : "bd-badge--active"}">${group.completed ? "Completed" : "In progress"}</span>
+				</div>
+				<details class="account-job__review">
+					<summary>★ Leave a review</summary>
+					<form class="account-job__form" id="review-${job.id}" hx-post="/account/review" hx-target="find .account-job__error" hx-swap="innerHTML" hx-disabled-elt="find button">
+						<input type="hidden" name="jobId" value="${job.id}" />
+						<label><span class="bd-label">Rating</span>
+							<select class="bd-select" name="rating">${[5, 4, 3, 2, 1].map((n) => html`<option value="${n}">${"★".repeat(n)} (${n})</option>`)}</select>
+						</label>
+						<label><span class="bd-label">Title (optional)</span>
+							<input class="bd-input" name="title" maxlength="200" />
+						</label>
+						<label><span class="bd-label">Your review</span>
+							<textarea class="bd-textarea" name="body" maxlength="5000" required></textarea>
+						</label>
+						<button class="bd-btn" type="submit">Submit review</button>
+						<p class="account-job__error"></p>
+					</form>
+				</details>
+			</li>`,
+		)}</ul>
+	</section>`;
+}
+
+// [bd:subscriptions]
+type Plan = Awaited<ReturnType<ReturnType<typeof portalFor>["getSubscription"]>>["subscription"];
+
+/**
+ * Their plan, with Cancel, or Keep my plan while a cancel is pending. `result`
+ * is what the last change did; it wins over the stored status, which lags
+ * until the payment provider confirms.
+ */
+function planSection(plan: Plan, result: string | null): Raw {
+	const cancelPending = result === "cancelled" ? true : result === "resumed" ? false : (plan?.cancelledButActive ?? false);
+	const until = shortDate(plan?.expiresAt);
+	let body: Raw;
+	if (!plan?.hasAccess) {
+		body = html`<p class="account-job__meta">You don't have a plan yet.</p>
+			<a class="bd-btn" href="/subscriptions">See plans</a>`;
+	} else {
+		const line =
+			plan.type === "lifetime"
+				? "Yours for good. Nothing renews."
+				: cancelPending
+					? `It won't renew. You keep everything${until ? ` until ${until}` : ""}.`
+					: until
+						? `Renews ${until}.`
+						: "Renews automatically.";
+		body = html`<div class="account-job__head">
+				<h3>${plan.plan?.name ?? "Subscription"}</h3>
+				<span class="bd-badge ${cancelPending ? "" : "bd-badge--active"}">${cancelPending ? "Cancelled" : "Active"}</span>
+			</div>
+			<p class="account-job__meta">${line}</p>
+			${plan.type === "lifetime" ? "" : html`<form method="post" action="/account/plan">
+				<input type="hidden" name="intent" value="${cancelPending ? "resume" : "cancel"}" />
+				<button class="bd-btn ${cancelPending ? "" : "bd-btn--ghost"}" type="submit">${cancelPending ? "Keep my plan" : "Cancel plan"}</button>
+			</form>`}
+			<p><a class="btn" href="/members">Members page</a></p>`;
+	}
+	return html`<section class="account__section">
+		<h2 class="account__sectionTitle">Your plan</h2>
+		<div class="bd-card account-job">${body}
+			${result === "error" ? html`<p class="account-job__error">We couldn't change your plan. Please try again.</p>` : ""}
+		</div>
+	</section>`;
+}
+
+/** POST /account/plan: cancel at the end of the paid period, or take that back. */
+export async function changePlan(req: Request): Promise<Response> {
 	const session = await getSession(getCookie(req, SESSION_COOKIE));
-	if (!session) return "Please sign in first.";
+	const intent = (await req.formData()).get("intent");
+	let result = "error";
+	if (session && (intent === "cancel" || intent === "resume")) {
+		try {
+			const portal = portalFor(session);
+			await (intent === "cancel" ? portal.cancelSubscription() : portal.resumeSubscription());
+			result = intent === "cancel" ? "cancelled" : "resumed";
+		} catch {
+			result = "error";
+		}
+	}
+	return new Response(null, { status: 303, headers: { Location: `/my-account?plan=${result}`, "Cache-Control": "no-store" } });
+}
+// [/bd:subscriptions]
+
+const REVIEW_HEADERS = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+const JOB_ID = /^[0-9a-f-]{36}$/i;
+
+/** POST /account/review: thanks in place of the form, or a problem under it. */
+export async function submitReviewFragment(req: Request): Promise<Response> {
+	const problem = (message: string) => new Response(render(html`${message}`), { headers: REVIEW_HEADERS });
+	const session = await getSession(getCookie(req, SESSION_COOKIE));
+	if (!session) return problem("Please sign in first.");
 	const form = await req.formData();
 	const text = String(form.get("body") ?? "").trim();
-	if (!text) return "Please write a short review first.";
+	if (!text) return problem("Please write a few words.");
 	try {
-		const res = (await portalFor(session).submitReview({ rating: Number(form.get("rating") ?? 5), body: text })) as any;
-		return res?.status === "pending" ? "Thanks! Your review is pending moderation." : "Thanks for your review!";
-	} catch (err) {
-		return `Couldn't submit: ${err instanceof Error ? err.message : String(err)}`;
+		const title = String(form.get("title") ?? "").trim();
+		const jobId = String(form.get("jobId") ?? "");
+		await portalFor(session).submitReview({
+			rating: Number(form.get("rating") ?? 5),
+			body: text,
+			...(title ? { title } : {}),
+			...(jobId ? { jobId } : {}),
+		});
+		// The thanks takes the form's place.
+		return new Response(render(html`<p class="account-job__sent">${REVIEW_THANKS}</p>`), {
+			headers: { ...REVIEW_HEADERS, ...(JOB_ID.test(jobId) ? { "HX-Retarget": `#review-${jobId}`, "HX-Reswap": "outerHTML" } : {}) },
+		});
+	} catch {
+		return problem(REVIEW_FAILED);
 	}
 }
 

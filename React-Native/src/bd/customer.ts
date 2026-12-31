@@ -15,6 +15,7 @@ export type Customer = {
   userId: string
   organizationId: string
   email: string | null
+  firstName: string | null
 }
 
 export async function getCustomer(): Promise<Customer | null> {
@@ -24,7 +25,13 @@ export async function getCustomer(): Promise<Customer | null> {
   try {
     const me = await bd.auth.me({ sessionToken: token })
     return me
-      ? { token, userId: me.user.id, organizationId: me.organizationId, email: me.user.email ?? null }
+      ? {
+          token,
+          userId: me.user.id,
+          organizationId: me.organizationId,
+          email: me.user.email ?? null,
+          firstName: me.user.firstName ?? null,
+        }
       : null
   } catch {
     return null

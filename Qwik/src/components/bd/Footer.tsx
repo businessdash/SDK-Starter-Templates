@@ -17,7 +17,7 @@ export const Footer = component$(() => {
 					© {new Date().getFullYear()} Your Business. All rights reserved.
 				</div>
 				<div>
-					Built with
+					Built with{" "}
 					<a href="https://github.com/businessdash/platform">
 						@businessdash/sdk
 					</a>

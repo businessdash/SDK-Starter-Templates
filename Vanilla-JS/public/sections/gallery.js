@@ -26,8 +26,10 @@ export async function renderGallery(target) {
 	try {
 		items = await bd.gallery.list({ limit: 12, fields: FIELDS });
 	} catch (err) {
-		const message = err instanceof Error ? err.message : "Unknown error";
-		target.append(empty(`Couldn't load gallery: ${message}`));
+		console.error("[bd] gallery failed", err);
+		target.lastChild.replaceWith(
+			empty("We couldn't load the gallery. Please try again in a minute."),
+		);
 		return;
 	}
 

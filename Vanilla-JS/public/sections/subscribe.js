@@ -126,7 +126,7 @@ export async function renderSubscribe(target, opts = {}) {
 
 	// Live: browser-safe publishable client (no backend). Lazy-import the SDK so
 	// the placeholder path stays zero-dependency.
-	const { createBdClient } = await import("@businessdash/sdk");
+	const { createBdClient } = await import("/_sdk/client.js");
 	const client = createBdClient({
 		apiKey: cfg.pk,
 		siteId: cfg.siteId,

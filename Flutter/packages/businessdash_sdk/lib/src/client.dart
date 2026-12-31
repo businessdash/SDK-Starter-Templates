@@ -134,6 +134,8 @@ class BdClient {
       ..headers.addAll({
         'Authorization': 'Bearer $_apiKey',
         'Accept': 'application/json',
+        // Tells Business Dash this is the app, not an old JavaScript SDK.
+        'X-BD-Client': 'dart/1',
         if (body != null) 'Content-Type': 'application/json',
         ...headers,
       });

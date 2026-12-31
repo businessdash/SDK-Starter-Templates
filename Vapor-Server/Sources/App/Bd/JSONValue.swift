@@ -65,6 +65,6 @@ enum JSONValue: Content, Equatable {
     var arrayValue: [JSONValue]? { if case .array(let v) = self { return v }; return nil }
     var intValue: Int? { if case .number(let v) = self, v.isFinite { return Int(v) }; return nil }
 
-    /// `bundle.string("sections", "hero", "headline") ?? "A business, in a box."`
+    /// `bundle.string("sections", "hero", "data", "headline") ?? "A business, in a box."`
     func string(_ path: String...) -> String? { self[path]?.stringValue }
 }

@@ -8,6 +8,7 @@ import {
 	getTenantSession,
 } from "@businessdash/sdk";
 import { createGenericRevalidateHandler } from "@businessdash/sdk/adapters/revalidate";
+import { blocked, type PaywallAccess } from "@businessdash/sdk/paywall"; // [bd-line:subscriptions]
 
 import { invalidateTags } from "./cache";
 
@@ -104,9 +105,14 @@ export const authHandler =
 		? createAuthHandler({
 				baseUrl: packageBase,
 				apiKey,
+				// For the logo in the header (`branding`).
+				siteId,
 				...(callbackUrl ? { callbackUrl } : {}),
 				defaultReturnTo: "/my-account",
 				signOutReturnTo: "/",
+				// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+				// Unset or empty: email and password only.
+				oauthProviders: process.env["BD_OAUTH_PROVIDERS"] ?? "",
 			})
 		: null;
 
@@ -134,6 +140,34 @@ export function portalFor(session: CustomerSession) {
 	const client = createBdApiClient({ apiKey: apiKey as string, baseUrl: packageBase as string });
 	return client.customerPortal(session.organizationId).withSession(session.token);
 }
+
+// [bd:subscriptions]
+/**
+ * Whether this visitor may see something kept for paying customers: a plan's
+ * key or an unlock's name, or `null` for any plan. If not, `href` is where to
+ * send them: to sign in and back to `returnTo`, or to the plans. A yes is kept
+ * for five minutes; a no is asked again every time.
+ */
+export async function checkPaywall(
+	cookieValue: string | null,
+	name: string | null,
+	returnTo: string,
+): Promise<PaywallAccess> {
+	if (!apiKey || !packageBase) return blocked("sign_in", { returnTo });
+	return createBdApiClient({ apiKey, baseUrl: packageBase }).paywall(name, cookieValue ?? "", { returnTo });
+}
+
+/** The page where the signed-in customer pays for one of a plan's prices. */
+export async function startPlanCheckout(
+	session: CustomerSession,
+	planId: string,
+	options: { priceId: string; successUrl: string; cancelUrl: string },
+): Promise<string> {
+	const client = createBdApiClient({ apiKey: apiKey as string, baseUrl: packageBase as string });
+	const { stripeUrl } = await client.subscriptions.withSession(session.token).startCheckout(planId, options);
+	return stripeUrl;
+}
+// [/bd:subscriptions]
 
 // ── revalidation webhook ───────────────────────────────────────────
 

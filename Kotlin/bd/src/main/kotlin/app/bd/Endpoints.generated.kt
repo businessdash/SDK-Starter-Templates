@@ -412,6 +412,15 @@ public class SubscriptionsEndpoints internal constructor(private val api: BdApi)
         api.send(HttpMethod.Get, "subscriptions", query = mapOf("include" to "prices"), headers = listOf())
 
     /**
+     * The App Store products the business's app sells its plans as, each with
+     * the plan and price it stands for.
+     *
+     * `GET app-store/products`
+     */
+    public suspend fun listAppStoreProducts(query: Map<String, String?> = emptyMap()): JsonElement =
+        api.send(HttpMethod.Get, "app-store/products", query = query, headers = listOf())
+
+    /**
      * One plan that's for sale, with every way to pay (see `listPlans`).
      *
      * `GET subscriptions/{id}`
@@ -835,6 +844,61 @@ public class VoiceEndpoints internal constructor(private val api: BdApi) {
         api.send(HttpMethod.Post, "voice/transcriptions", body = body, headers = listOf())
 }
 
+/** `recurringGifts` in the JS SDK. */
+public val BdApi.recurringGifts: RecurringGiftsEndpoints get() = RecurringGiftsEndpoints(this)
+
+public class RecurringGiftsEndpoints internal constructor(private val api: BdApi) {
+    /**
+     * The donor's monthly gifts with this org, live ones first.
+     *
+     * `GET donations/recurring`
+     */
+    public suspend fun list(): JsonElement =
+        api.send(HttpMethod.Get, "donations/recurring", headers = listOf(BdApiHeader.AuthSession, BdApiHeader.DonorToken))
+
+    /**
+     * Email the donor a private link to manage their gifts, valid 24 hours.
+     *
+     * `POST donations/recurring/manage-link`
+     */
+    public suspend fun requestManageLink(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "donations/recurring/manage-link", body = body, headers = listOf())
+
+    /**
+     * Pause a gift: `1`, `2` or `3` skips that many months and restarts on its
+     * own (BusinessDash emails the donor a few days before); `null` pauses
+     * until `resume`.
+     *
+     * `POST donations/recurring/{giftId}/pause`
+     */
+    public suspend fun pause(giftId: String, body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "donations/recurring/${api.segment(giftId)}/pause", body = body, headers = listOf(BdApiHeader.AuthSession, BdApiHeader.DonorToken))
+
+    /**
+     * Restart a paused gift now; the next one goes out on its usual day.
+     *
+     * `POST donations/recurring/{giftId}/resume`
+     */
+    public suspend fun resume(giftId: String): JsonElement =
+        api.send(HttpMethod.Post, "donations/recurring/${api.segment(giftId)}/resume", headers = listOf(BdApiHeader.AuthSession, BdApiHeader.DonorToken))
+
+    /**
+     * Change the monthly amount (the gift, before any covered fee).
+     *
+     * `POST donations/recurring/{giftId}/amount`
+     */
+    public suspend fun changeAmount(giftId: String, body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "donations/recurring/${api.segment(giftId)}/amount", body = body, headers = listOf(BdApiHeader.AuthSession, BdApiHeader.DonorToken))
+
+    /**
+     * End a gift now: nothing more is charged.
+     *
+     * `POST donations/recurring/{giftId}/end`
+     */
+    public suspend fun end(giftId: String): JsonElement =
+        api.send(HttpMethod.Post, "donations/recurring/${api.segment(giftId)}/end", headers = listOf(BdApiHeader.AuthSession, BdApiHeader.DonorToken))
+}
+
 /** `chatbot` in the JS SDK. */
 public val BdApi.chatbot: ChatbotEndpoints get() = ChatbotEndpoints(this)
 
@@ -848,7 +912,7 @@ public class ChatbotEndpoints internal constructor(private val api: BdApi) {
         api.send(HttpMethod.Post, "chatbot/session", headers = listOf())
 
     /**
-     * Reads the org's persisted chatbot config (system prompt, KB, model).
+     * Reads the org's persisted chatbot config.
      *
      * `GET chatbot/config`
      */
@@ -1306,6 +1370,33 @@ public class CustomerPortalEndpoints internal constructor(private val api: BdApi
         api.send(HttpMethod.Get, "customer-portal/unlocks", headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
 
     /**
+     * Whether this customer may see something kept for paying customers: an
+     * unlock or a plan by `name`, or any plan with `null`.
+     *
+     * `GET customer-portal/paywall`
+     */
+    public suspend fun checkPaywall(query: Map<String, String?> = emptyMap()): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/paywall", query = query, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * What the business's app needs right before it starts an App Store
+     * purchase.
+     *
+     * `GET customer-portal/app-store`
+     */
+    public suspend fun getAppStore(query: Map<String, String?> = emptyMap()): JsonElement =
+        api.send(HttpMethod.Get, "customer-portal/app-store", query = query, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
+     * Gives the customer the plan they bought in the app, from StoreKit's
+     * signed transaction.
+     *
+     * `POST customer-portal/app-store/purchases`
+     */
+    public suspend fun recordAppStorePurchase(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "customer-portal/app-store/purchases", body = body, headers = listOf(BdApiHeader.Session, BdApiHeader.PortalOrg))
+
+    /**
      * Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
      * answers what `getUnlocks()` does, the unlock now open and the trial in
      * `trials`.
@@ -1636,6 +1727,24 @@ public class CustomerAuthEndpoints internal constructor(private val api: BdApi) 
      */
     public suspend fun deleteAccount(): JsonElement =
         api.send(HttpMethod.Post, "auth/customer/delete-account", headers = listOf(BdApiHeader.AuthSession))
+
+    /**
+     * The signed-in person's alerts: rows added to collections the business
+     * chose to tell them about (a collection's alerts, "In your app"), newest
+     * first.
+     *
+     * `GET auth/customer/alerts`
+     */
+    public suspend fun alerts(query: Map<String, String?> = emptyMap()): JsonElement =
+        api.send(HttpMethod.Get, "auth/customer/alerts", query = query, headers = listOf(BdApiHeader.AuthSession))
+
+    /**
+     * Marks the person's alerts read: these `ids`, or `all`.
+     *
+     * `POST auth/customer/alerts/read`
+     */
+    public suspend fun markAlertsRead(body: JsonObject = JsonObject(emptyMap())): JsonElement =
+        api.send(HttpMethod.Post, "auth/customer/alerts/read", body = body, headers = listOf(BdApiHeader.AuthSession))
 }
 
 /** `auth` in the JS SDK. */

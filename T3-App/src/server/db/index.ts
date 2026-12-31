@@ -1,3 +1,4 @@
+// [bd-file:drizzle]
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 

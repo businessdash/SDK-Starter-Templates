@@ -1,0 +1,51 @@
+---
+// [bd-file:subscriptions]
+/** A plan with every way to pay for it. */
+import type { PlanPage, PlanView } from "@businessdash/sdk/plans";
+import PlanPrice from "./PlanPrice.astro";
+
+interface Props {
+	page: PlanPage;
+	plan: PlanView;
+}
+
+const { page, plan } = Astro.props;
+---
+
+<article class:list={["bd-plan", { "bd-plan--featured": plan.isFeatured }]}>
+	{plan.imageUrl ? <img class="bd-plan__image" src={plan.imageUrl} alt="" /> : null}
+	<div class="bd-plan__head">
+		<h2 class="bd-plan__name">{plan.name}</h2>
+		{plan.isFeatured ? <span class="bd-plan__tag">Recommended</span> : null}
+	</div>
+	{plan.tagline ? <p>{plan.tagline}</p> : null}
+	{
+		plan.price ? (
+			<PlanPrice page={page} plan={plan} price={plan.price} label={`Choose ${plan.name}`}>
+				{plan.perPerson ? <p>{plan.perPerson}</p> : null}
+				{plan.trial ? <p>{plan.trial}</p> : null}
+			</PlanPrice>
+		) : null
+	}
+	{plan.description ? <p>{plan.description}</p> : null}
+	{
+		plan.features.length > 0 ? (
+			<ul class="bd-plan__features">
+				{plan.features.map((feature) => (
+					<li class:list={[{ "is-coming": feature.comingSoon }]}>
+						{feature.text}{" "}
+						{feature.comingSoon ? <span class="bd-plan__tag">Coming soon</span> : null}
+					</li>
+				))}
+			</ul>
+		) : null
+	}
+	{
+		plan.otherPrices.map((price) => (
+			<div class="bd-plan__other">
+				<p>{price.label}</p>
+				<PlanPrice page={page} plan={plan} price={price} label={`Choose ${price.label}`} />
+			</div>
+		))
+	}
+</article>

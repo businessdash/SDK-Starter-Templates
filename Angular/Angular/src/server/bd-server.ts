@@ -31,6 +31,11 @@ import {
 	type BdClient,
 	type GetMarketingPageBundleResponse,
 } from "@businessdash/sdk";
+// [bd:subscriptions]
+import { BdApiError } from "@businessdash/sdk";
+import { blocked, type PaywallAccess } from "@businessdash/sdk/paywall";
+import { type PlanPage, planPage } from "@businessdash/sdk/plans";
+// [/bd:subscriptions]
 
 // ── Env ────────────────────────────────────────────────────────────
 
@@ -40,6 +45,8 @@ export type BdEnv = {
 	baseUrl: string;
 	revalidationSecret?: string;
 	authCallbackUrl?: string;
+	/** BD_OAUTH_PROVIDERS: the sign-in screen's "Continue with …" buttons. */
+	oauthProviders?: string;
 };
 
 /** The auth-session cookie the SDK's auth handler sets (httpOnly). */
@@ -76,6 +83,7 @@ export function getBdEnv(): BdEnv | null {
 		baseUrl: normaliseBaseUrl(rawBase),
 		revalidationSecret: process.env["BD_REVALIDATION_SECRET"] || undefined,
 		authCallbackUrl: process.env["BD_AUTH_CALLBACK_URL"] || undefined,
+		oauthProviders: process.env["BD_OAUTH_PROVIDERS"] ?? "",
 	};
 	return envCache;
 }
@@ -279,18 +287,65 @@ export function portalForSession(organizationId: string, sessionToken: string) {
 
 // [bd:subscriptions]
 /**
- * The subscriptions client acting for the signed-in customer. A plan
- * belongs to a person, and BD refuses a plan checkout without the
- * customer's session, so the session rides on every call as a header.
+ * Everything the plans page shows, prices already written out. Until a plan is
+ * published, or while the site has no keys, it holds made-up plans marked
+ * `isSample`. Null when the call failed, so an outage never shows made-up
+ * prices to customers.
  */
-export function subscriptionsForSession(sessionToken: string) {
+export async function loadPlans(period: string | null): Promise<PlanPage | null> {
+	const bd = getBd();
+	if (!bd) return planPage([], { period });
+	const out = await runGuarded(() => bd.subscriptions.listPlans());
+	return out.ok ? planPage(out.data.items, { period }) : null;
+}
+
+/**
+ * Whether the signed-in customer has a plan or unlock, and where to send them
+ * if not. `null` is any plan; otherwise name one ("pro").
+ *
+ * A yes is remembered for five minutes and a no never is, so someone who has
+ * just paid gets in on the next page.
+ */
+export async function customerPaywall(
+	sessionToken: string | null,
+	name: string | null,
+	returnTo: string,
+): Promise<PaywallAccess> {
+	const env = getBdEnv();
+	if (!env) return blocked("unavailable", { returnTo });
+	return createBdApiClient({ baseUrl: env.baseUrl, apiKey: env.apiKey }).paywall(
+		name,
+		sessionToken,
+		{ returnTo },
+	);
+}
+
+/**
+ * Start a Stripe checkout for one of a plan's prices, as the signed-in
+ * customer: a Stripe URL, or why not in words for the customer. Null when
+ * their session has ended, so they can sign in again.
+ */
+export async function startPlanCheckout(
+	sessionToken: string,
+	planId: string,
+	input: { priceId?: string; successUrl: string; cancelUrl: string },
+): Promise<{ url: string } | { error: string } | null> {
 	const env = getBdEnv();
 	if (!env) return null;
-	return createBdApiClient({
-		baseUrl: env.baseUrl,
-		apiKey: env.apiKey,
-		defaultHeaders: { "X-BD-Session-Token": sessionToken },
-	}).subscriptions;
+	try {
+		const res = await createBdApiClient({ baseUrl: env.baseUrl, apiKey: env.apiKey })
+			.subscriptions.withSession(sessionToken)
+			.startCheckout(planId, input);
+		return { url: res.stripeUrl };
+	} catch (err) {
+		if (err instanceof BdApiError && err.status === 401) return null;
+		return {
+			error:
+				err instanceof BdApiError && err.code === "already_subscribed"
+					? err.message
+					: "We couldn't open the checkout. Please try again in a minute.",
+		};
+	}
 }
 // [/bd:subscriptions]
 

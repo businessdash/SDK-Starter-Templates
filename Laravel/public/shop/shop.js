@@ -98,7 +98,7 @@ export function toProductView(product) {
             id: text(option.id),
             titleId: text(option.crossVariantTitleId),
             value: text(option.value),
-            price: num(option.price) ?? 0,
+            price: option.pricingBehavior === "note" ? 0 : (num(option.price) ?? 0),
             stock: num(option.stock),
             available: option.isLive !== false && num(option.stock) !== 0,
         })),
@@ -175,7 +175,7 @@ export function priceFor(view, variantId, chosen) {
         return usual;
     return { ...usual, amount: view.priceRelease.priceCents / 100, from: false };
 }
-/** The price without a price release: the variant's own, or its options'. */
+/** The usual price, as checkout charges it: the variant's plus its options'. */
 function usualPrice(view, variantId, chosen) {
     const variant = view.variants.find((v) => v.id === variantId);
     if (!variant?.available) {
@@ -191,7 +191,7 @@ function usualPrice(view, variantId, chosen) {
             const open = group.values.filter((value) => value.available);
             return open.length ? Math.min(...open.map((value) => value.price)) : 0;
         });
-        return { amount: lowest.reduce((a, b) => a + b, 0), from: true, stock: null, ready: false };
+        return { amount: lowest.reduce((a, b) => a + b, variant.price ?? 0), from: true, stock: null, ready: false };
     }
     if (picks.some((pick) => !pick?.available)) {
         return { amount: null, from: false, stock: 0, ready: false };
@@ -200,7 +200,7 @@ function usualPrice(view, variantId, chosen) {
         .map((pick) => view.optionValues.find((v) => v.id === pick?.id)?.stock ?? null)
         .filter((stock) => stock !== null);
     return {
-        amount: picks.reduce((sum, pick) => sum + (pick?.price ?? 0), 0),
+        amount: picks.reduce((sum, pick) => sum + (pick?.price ?? 0), variant.price ?? 0),
         from: false,
         stock: stocks.length ? Math.min(...stocks) : null,
         ready: true,

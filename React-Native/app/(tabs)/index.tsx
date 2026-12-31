@@ -25,7 +25,7 @@ import { useSavedList, wishlist } from '@/shop/saved'
  * same parts (`listProductsWithMeta`).
  */
 export default function ShopScreen() {
-  const { width } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
   const [typed, setTyped] = useState('')
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<StoreFilters>(NO_STORE_FILTERS)
@@ -88,20 +88,27 @@ export default function ShopScreen() {
   const narrowed =
     !!search || !!filters.categoryId || !!filters.priceMin || !!filters.priceMax || filters.minRating !== null
   const sheetCount = (filters.priceMin || filters.priceMax ? 1 : 0) + (filters.minRating !== null ? 1 : 0)
-  const cardWidth = Math.floor((Math.min(width, 900) - 16 * 2 - 12) / 2)
+  // Two across on a phone, more on a tablet, and fewer when the text is large.
+  const room = width - 16 * 2 + 12
+  const columns = Math.max(fontScale > 1.3 ? 1 : 2, Math.min(6, Math.floor(room / (220 * fontScale + 12))))
+  const cardWidth = Math.floor(room / columns) - 12
   const categories = extras.status === 'loaded' ? extras.value.categories : []
 
   return (
     <View style={styles.screen}>
       {!isConfigured && <SetupBanner />}
       {current === null ? (
-        <LoadState state={listing}>{() => null}</LoadState>
+        <View style={{ flex: 1 }}>
+          <LoadState state={listing}>{() => null}</LoadState>
+        </View>
       ) : (
         <FlatList
           data={products}
           keyExtractor={(item) => item.id}
-          numColumns={2}
-          columnWrapperStyle={{ gap: 12 }}
+          // A list can't change its columns once drawn.
+          key={columns}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={

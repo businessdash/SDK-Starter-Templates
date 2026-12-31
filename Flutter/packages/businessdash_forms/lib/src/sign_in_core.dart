@@ -35,6 +35,18 @@ enum BdOAuthProvider {
     }
     return null;
   }
+
+  /// The providers an app chose, from a setting such as
+  /// `--dart-define=BD_OAUTH_PROVIDERS=google,apple,discord`: names separated
+  /// by commas or spaces, any case. Null, empty or `none` is none: email and
+  /// password only. Unknown names are dropped; the order is the screen's own.
+  static List<BdOAuthProvider> parse(String? raw) {
+    final named = (raw ?? '').toLowerCase().split(RegExp(r'[\s,]+')).toSet();
+    return [
+      for (final p in values)
+        if (named.contains(p.wire)) p
+    ];
+  }
 }
 
 /// What the business offers on its sign-in screen (`auth/customer/options`).
@@ -76,6 +88,21 @@ class BdSignInOptions {
 
   /// The business's logo (https), shown when the app gives none.
   final String? logoUrl;
+
+  /// Only the "Continue with …" providers in [allowed]. Null changes nothing.
+  BdSignInOptions allowing(List<BdOAuthProvider>? allowed) => allowed == null
+      ? this
+      : BdSignInOptions(
+          name: name,
+          password: password,
+          oauth: [
+            for (final p in oauth)
+              if (allowed.contains(p)) p
+          ],
+          primaryColor: primaryColor,
+          secondaryColor: secondaryColor,
+          logoUrl: logoUrl,
+        );
 }
 
 /// A code is on its way (or would be, for an email with no account).
@@ -257,6 +284,8 @@ class BdBusinessDashSignInBackend implements BdSignInBackend {
     final headers = {
       'Authorization': 'Bearer $_key',
       'Accept': 'application/json',
+      // Tells Business Dash this is the app, not an old JavaScript SDK.
+      'X-BD-Client': 'dart-sign-in/2',
       if (body != null) 'Content-Type': 'application/json',
     };
     http.Response response;
@@ -721,6 +750,7 @@ class BdSignInController extends ChangeNotifier {
     this.strings = const BdSignInStrings(),
     this.authenticate,
     this.callbackScheme,
+    this.oauthProviders,
   }) : _step = start == BdSignInStart.createAccount
             ? const BdSignInStepCreate()
             : const BdSignInStepSignIn();
@@ -737,6 +767,10 @@ class BdSignInController extends ChangeNotifier {
 
   /// The app's URL scheme; provider sign-ins come back to `{scheme}://bd-oauth`.
   final String? callbackScheme;
+
+  /// Which of the providers BD offers to show ([BdOAuthProvider.parse] reads
+  /// a setting). Null: all of them; empty: none.
+  final List<BdOAuthProvider>? oauthProviders;
 
   BdSignInStep _step;
   final Map<BdSignInBox, String> _values = {
@@ -952,7 +986,7 @@ class BdSignInController extends ChangeNotifier {
   /// Loads the business's name, colours and providers from BD.
   Future<void> load() async {
     try {
-      _options = await backend.options();
+      _options = (await backend.options()).allowing(oauthProviders);
       _emit();
     } catch (_) {
       // Keep the defaults: email and password, no providers.

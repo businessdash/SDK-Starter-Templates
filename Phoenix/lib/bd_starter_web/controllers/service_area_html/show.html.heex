@@ -1,4 +1,9 @@
 <article>
-  <h1>{@page["heading"] || "#{String.capitalize(@service)} in #{String.capitalize(@area)}"}</h1>
-  <div>{raw(@page["html"] || @page["body"] || "")}</div>
+  <h1>{@page["heading"] || "#{readable(@service)} in #{readable(@area)}"}</h1>
+  <%!-- The body is the page's section as set up in bd.config.ts: a heading and items, or HTML. --%>
+  <div :if={html = written(@page)}>{raw(PostHtml.safe(html))}</div>
+  <section :for={item <- items(@page)}>
+    <h2 :if={name = item["type"] || item["title"]}>{name}</h2>
+    <p :if={item["description"]}>{item["description"]}</p>
+  </section>
 </article>

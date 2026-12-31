@@ -7,6 +7,7 @@ import type {
 } from "@businessdash/sdk/contracts";
 // [bd:subscriptions]
 import type { CustomerSubscriptionResponse } from "@businessdash/sdk/contracts";
+import { blocked, type PaywallAccess } from "@businessdash/sdk/paywall";
 // [/bd:subscriptions]
 
 import { getBdEnv } from "./bd";
@@ -110,25 +111,46 @@ export async function submitCustomerReview(
 
 // [bd:subscriptions]
 /**
- * Start a Stripe subscription checkout for the signed-in customer. Returns
- * null when nobody is signed in: a plan belongs to a person, and BD refuses a
- * plan checkout without the customer's session.
+ * Whether this visitor may see something kept for paying customers: a plan's
+ * key or an unlock's name, or `null` for any plan. If not, `href` is where to
+ * send them: to sign in and back to `returnTo`, or to the plans. A yes is kept
+ * for five minutes; a no is asked again every time.
+ */
+export async function checkPaywall(
+	cookies: AstroCookies,
+	name: string | null,
+	returnTo: string,
+): Promise<PaywallAccess> {
+	const options = { returnTo, plansPath: "/store/subscriptions" };
+	const env = getBdEnv();
+	const token = cookies.get(SESSION_COOKIE)?.value;
+	if (!env || !token) return blocked("sign_in", options);
+	return createBdApiClient({
+		apiKey: env.apiKey,
+		baseUrl: env.baseUrl,
+	}).paywall(name, token, options);
+}
+
+/**
+ * Start a Stripe checkout for one of a plan's prices, as the signed-in
+ * customer. Returns null when nobody is signed in: a plan belongs to a person,
+ * and BD refuses a plan checkout without the customer's session.
  */
 export async function startPlanCheckout(
 	cookies: AstroCookies,
 	planId: string,
-	urls: { successUrl: string; cancelUrl: string },
+	options: { priceId: string; successUrl: string; cancelUrl: string },
 ): Promise<{ url: string } | null> {
 	const session = await getCustomerSession(cookies);
 	const env = getBdEnv();
 	if (!session || !env) return null;
-	// The session rides as a header, so the checkout is the customer's own.
 	const client = createBdApiClient({
 		apiKey: env.apiKey,
 		baseUrl: env.baseUrl,
-		defaultHeaders: { "X-BD-Session-Token": session.token },
 	});
-	const res = await client.subscriptions.startCheckout(planId, urls);
+	const res = await client.subscriptions
+		.withSession(session.token)
+		.startCheckout(planId, options);
 	return { url: res.stripeUrl };
 }
 

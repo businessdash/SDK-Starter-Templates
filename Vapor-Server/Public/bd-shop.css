@@ -7,7 +7,7 @@
 /* ── Product list ──────────────────────────────────────────────── */
 .store-layout {
 	display: grid;
-	grid-template-columns: 1fr;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 2rem;
 }
 @media (min-width: 900px) {
@@ -55,6 +55,7 @@
 	color: var(--text-muted);
 	font-size: 0.9rem;
 	transition: color 0.12s ease;
+	overflow-wrap: anywhere;
 }
 .store-facet__item--row,
 .store-facet__rating {
@@ -82,6 +83,9 @@
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
+}
+.store-price .bd-input {
+	min-width: 0;
 }
 .store-price__sep {
 	color: var(--text-muted);
@@ -112,6 +116,7 @@
 	justify-content: space-between;
 	gap: 1rem;
 	margin-bottom: 1.5rem;
+	flex-wrap: wrap;
 }
 .store-sort {
 	display: flex;
@@ -156,6 +161,7 @@
 	flex-direction: column;
 	color: inherit;
 	border-bottom: none;
+	min-width: 0;
 }
 .product-card__save {
 	position: absolute;
@@ -188,6 +194,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.35rem;
+	max-width: calc(100% - 7.5rem);
 }
 .product-card__badge--sale {
 	background: var(--danger-bg);
@@ -195,6 +202,8 @@
 	border-color: var(--danger);
 }
 .product-card__body {
+	min-width: 0;
+	overflow-wrap: anywhere;
 	padding: 1.25rem 1.5rem;
 	display: flex;
 	flex-direction: column;
@@ -219,6 +228,7 @@
 	align-items: baseline;
 	gap: 0.5rem;
 	padding-top: 0.25rem;
+	flex-wrap: wrap;
 }
 .product-card__amount {
 	color: var(--accent);
@@ -245,6 +255,10 @@
 	gap: 0.5rem;
 	font-size: 0.88rem;
 	color: var(--text-muted);
+}
+.crumbs span {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .crumbs a {
 	border-bottom: none;
@@ -331,6 +345,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: 1.25rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .product-detail__info h1 {
 	font-size: clamp(1.6rem, 3vw, 2.1rem);
@@ -379,6 +395,7 @@
 	margin: 0;
 	padding: 0;
 	border: none;
+	min-width: 0;
 }
 .choice__picked {
 	margin-left: 0.4rem;
@@ -403,6 +420,7 @@
 	font: inherit;
 	font-size: 0.9rem;
 	cursor: pointer;
+	max-width: 100%;
 }
 .choice__value small {
 	color: var(--text-muted);
@@ -506,6 +524,7 @@
 	margin: 0 0 1.5rem;
 	padding-left: 1.2rem;
 	color: var(--text);
+	overflow-wrap: anywhere;
 }
 .specs {
 	width: 100%;
@@ -526,6 +545,9 @@
 	border-top: 1px solid var(--border);
 	text-align: left;
 	vertical-align: top;
+}
+.specs td {
+	overflow-wrap: anywhere;
 }
 .specs th {
 	width: 40%;
@@ -565,17 +587,17 @@
 
 .addon-grid {
 	display: grid;
-	grid-template-columns: 1fr;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.85rem;
 }
 @media (min-width: 600px) {
 	.addon-grid {
-		grid-template-columns: repeat(2, 1fr);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
 @media (min-width: 900px) {
 	.addon-grid {
-		grid-template-columns: repeat(3, 1fr);
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 }
 .addon-card {
@@ -625,9 +647,7 @@
 	font-weight: 600;
 	color: var(--title);
 	font-size: 0.92rem;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
 }
 .addon-card__price {
 	color: var(--accent);
@@ -653,11 +673,14 @@
 	display: flex;
 	align-items: center;
 	gap: 0.6rem;
+	flex-wrap: wrap;
 }
 .review__name {
 	font-weight: 600;
 	color: var(--title);
 	font-size: 0.9rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .review__title {
 	margin-top: 0.4rem;
@@ -683,6 +706,8 @@
 	flex-direction: column;
 	gap: 0.75rem;
 	padding: 0.9rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .wishlist__link {
 	display: flex;
@@ -729,6 +754,14 @@
 	text-align: left;
 	vertical-align: top;
 }
+.compare td,
+.compare thead th {
+	min-width: 9rem;
+	overflow-wrap: anywhere;
+}
+.compare td .bd-btn {
+	white-space: nowrap;
+}
 .compare thead th {
 	border-top: none;
 }
@@ -740,7 +773,6 @@
 .compare tbody th small {
 	display: block;
 	font-size: 0.75rem;
-	opacity: 0.8;
 }
 .compare__product {
 	display: flex;
@@ -749,6 +781,7 @@
 	color: var(--title);
 	font-weight: 700;
 	border-bottom: none;
+	overflow-wrap: anywhere;
 }
 .compare__product img {
 	width: 100%;
@@ -845,6 +878,7 @@
 	height: 100%;
 	padding: 0.75rem;
 	border-bottom: none;
+	overflow-wrap: anywhere;
 }
 .product-rail__card img,
 .product-rail__noimg {
@@ -891,6 +925,7 @@
 	margin: 0;
 	padding: 0;
 	list-style: none;
+	min-width: 0;
 }
 .compare-bar__items li {
 	display: flex;
@@ -902,6 +937,13 @@
 	background: var(--card);
 	font-size: 0.82rem;
 	color: var(--title);
+	min-width: 0;
+}
+.compare-bar__items span {
+	max-width: 14rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .compare-bar__items img {
 	width: 1.6rem;
@@ -939,4 +981,83 @@ bd-recently-viewed {
 
 :is(bd-gallery, bd-product-form, bd-share) [hidden] {
 	display: none !important;
+}
+
+/* Over a photo, the page's colour goes behind the see-through tints, so the
+   text stays readable on any picture. */
+.product-card__badges > * {
+	background:
+		linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg, #fff);
+}
+.product-card__badges > .product-card__badge--sale {
+	background:
+		linear-gradient(var(--danger-bg), var(--danger-bg)), var(--bg, #fff);
+}
+.product-card__save .save-buttons__btn {
+	background: linear-gradient(var(--card), var(--card)), var(--bg, #fff);
+}
+.product-card__save .save-buttons__btn--on {
+	background:
+		linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg, #fff);
+}
+.gallery__step,
+.compare-bar {
+	background:
+		linear-gradient(var(--glass-card), var(--glass-card)), var(--bg, #fff);
+}
+
+/* Phones and tablets: every control is big enough for a thumb, and inputs are
+   16px, or an iPhone zooms the page when one is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+	.store-facet__item,
+	.crumbs a,
+	.product-detail__rating {
+		display: inline-flex;
+		align-items: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.store-price .bd-input,
+	.store-sort .bd-select {
+		min-height: 2.75rem;
+		font-size: 1rem;
+	}
+	.store-clear,
+	.store-price__apply,
+	.choice__value,
+	.share,
+	.save-buttons__btn,
+	.addon-card__add,
+	.compare__remove {
+		min-height: 2.75rem;
+	}
+	.choice__value {
+		justify-content: center;
+	}
+	.gallery__step,
+	.qty button,
+	.save-buttons--compact .save-buttons__btn,
+	.compare-bar__items button {
+		width: 2.75rem;
+		height: 2.75rem;
+	}
+	.crumbs {
+		align-items: center;
+	}
+}
+@media (max-width: 640px) {
+	.product-detail__info {
+		padding: 1.25rem;
+	}
+	/* One row to swipe, so the bar never covers half the screen. */
+	.compare-bar__items {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+	.compare-bar__items li {
+		flex: none;
+	}
+	.compare-bar__items span {
+		max-width: 9rem;
+	}
 }

@@ -1,0 +1,17 @@
+/// The development server: `blood run`, on any system.
+///
+/// It talks to Business Dash over `tls.Unaudited`, Blood's own TLS, which no
+/// outside party has checked. Use `server/main.blood`, which uses OpenSSL, for
+/// a site real people visit.
+namespace app
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited } {
+        std.sys.Stdio.eprintln("Development server: its encryption (tls.Unaudited) has not been audited. Use the Docker image, which uses OpenSSL, in production.")
+        let settings = web.read_settings()
+        let port = web.read_port()
+        provide { http.Client.Reactor(web.client_config(settings)), bd.SiteLive(settings), web.DeskLive(web.read_sample("form"), web.read_sample("quiz")), web.Pages } {
+            web.serve(http.LOOPBACK, port)?
+        }
+    }
+}

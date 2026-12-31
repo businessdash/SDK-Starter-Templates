@@ -1,39 +1,70 @@
+<%!--
+  The plans, worked out in BdStarter.Bd.Plans. Monthly / Yearly is a pair of
+  links and every buy button posts, so the page works without JavaScript.
+--%>
 <h1>Plans</h1>
+<p class="muted">Pick the one that suits you. You can change or cancel it from your account.</p>
 
-<p :if={@status == "success"} class="notice">Thanks, you're subscribed.</p>
-<p :if={@status == "cancelled"} class="muted">Checkout cancelled. Nothing was charged.</p>
+<p :if={@status == "success"} class="notice" role="status">
+  Thank you. Your plan will show on <a href={~p"/my-account"}>your account</a> in a moment.
+</p>
+<p :if={@status == "cancelled"} class="notice" role="status">
+  You left before paying, so nothing was charged.
+</p>
 
-<ul :if={@plans != []} class="grid">
-  <li :for={plan <- @plans} class="card">
-    <img :if={plan["imageUrl"]} src={plan["imageUrl"]} alt="" loading="lazy" />
-    <h2>{plan["name"]}</h2>
-    <p :if={plan["description"]}>{plan["description"]}</p>
-    <p :if={plan["trialDays"]} class="muted">
-      {plan["trialDays"]}-day free trial for new subscribers
-    </p>
-    <form method="post" action={~p"/subscriptions/#{plan["id"]}/checkout"}>
-      <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
-      <%!-- One choice per price, and one per bonus a price comes with, so a
-           bonus can only be picked with the price that offers it. --%>
-      <%= for price <- plan["prices"] || [] do %>
-        <label class="choice">
-          <input type="radio" name="choice" value={price["id"]} checked={price["isDefault"]} />
-          {price["label"]}: {cents(price["amountCents"])}{per(price)}
-          <span :if={price["promotion"]} class="muted">
-            {price["promotion"]["description"]}
-          </span>
-        </label>
-        <label :for={bonus <- price["bonuses"] || []} class="choice">
-          <input type="radio" name="choice" value={"#{price["id"]}|#{bonus["priceId"]}"} />
-          {price["label"]} + {months(bonus["freeMonths"])} of {bonus["planName"]} free
-        </label>
-      <% end %>
-      <label>
-        Coupon code <input type="text" name="couponCode" autocomplete="off" />
-      </label>
-      <button type="submit">Subscribe</button>
-    </form>
-  </li>
-</ul>
+<p :if={is_nil(@page)} class="notice notice-error" role="alert">
+  We couldn't load the plans just now. Please try again in a minute.
+</p>
 
-<p :if={@plans == []} class="muted">No plans published yet.</p>
+<%= if @page do %>
+  <p :if={@page.is_sample} class="plans-note">
+    These are sample plans. Publish yours in Business Dash under Store, then Plans, and they appear here.
+  </p>
+
+  <nav :if={@page.periods != []} class="plans-switch" aria-label="How often you pay">
+    <a
+      :for={period <- @page.periods}
+      href={~p"/subscriptions?billing=#{period.id}"}
+      aria-current={period.selected && "true"}
+    >{period.label}</a>
+  </nav>
+
+  <ul class="plans-list">
+    <.plan_card
+      :for={plan <- @page.plans}
+      plan={plan}
+      period={@page.period}
+      sample={@page.is_sample}
+    />
+  </ul>
+
+  <section
+    :if={@page.comparison != [] and Enum.count(@page.plans, &(&1.features != [])) > 1}
+    class="plans-compare"
+  >
+    <h2 id="compare-plans">Compare plans</h2>
+    <div class="plans-compare__scroll" role="region" aria-labelledby="compare-plans" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <td></td>
+            <th :for={plan <- @page.plans} scope="col">{plan.name}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={row <- @page.comparison}>
+            <th scope="row">{row.text}</th>
+            <td :for={{plan, included} <- Enum.zip(@page.plans, row.included)}>
+              <%= if %{text: row.text, coming_soon: true} in plan.features do %>
+                <span class="plan-tag">Coming soon</span>
+              <% else %>
+                <span aria-hidden="true">{if included, do: "✓", else: "–"}</span>
+                <span class="plans-unseen">{if included, do: "Yes", else: "No"}</span>
+              <% end %>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+<% end %>

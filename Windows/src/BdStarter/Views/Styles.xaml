@@ -1,0 +1,209 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:v="clr-namespace:BdStarter.Views"
+                    xmlns:bd="clr-namespace:BusinessDash.Wpf;assembly=BusinessDash.Wpf">
+  <!-- The colours are Windows' own (the Fluent theme's), so light, dark, high contrast and the
+       person's accent colour all follow. Change the looks every screen shares here. -->
+  <v:ShowIfConverter x:Key="ShowIf" />
+  <v:GutterConverter x:Key="Gutter" />
+
+  <Style x:Key="Heading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="0,24,0,8" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+  </Style>
+
+  <Style x:Key="Strong" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="Body" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="LineHeight" Value="21" />
+  </Style>
+
+  <Style x:Key="Quiet" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+  </Style>
+
+  <!-- Used with v:Say.Text, which hides it while there's nothing to say. -->
+  <Style x:Key="Problem" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="0,8,0,0" />
+    <Setter Property="Visibility" Value="Collapsed" />
+    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+  </Style>
+
+  <Style x:Key="Good" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="0,8,0,0" />
+    <Setter Property="Visibility" Value="Collapsed" />
+    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+  </Style>
+
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+  </Style>
+
+  <Style x:Key="Badge" TargetType="Border">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+  </Style>
+
+  <!-- What every screen scrolls in. -->
+  <Style x:Key="Page" TargetType="ScrollViewer">
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+    <!-- Takes the keyboard, so the arrows and Page Down scroll a screen that's all text. -->
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+    <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+    <Setter Property="Padding" Value="{Binding App.Layout.Gutter, Converter={StaticResource Gutter}, ConverterParameter='8,32'}" />
+  </Style>
+
+  <!-- A screen that's a long list (PageItems): only the rows in sight are made. -->
+  <Style x:Key="PageList" TargetType="ItemsControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+    <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+    <Setter Property="ItemsPanel">
+      <Setter.Value>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ItemsControl">
+          <ScrollViewer Style="{StaticResource Page}" CanContentScroll="True">
+            <ItemsPresenter />
+          </ScrollViewer>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A button that is its content: a product's picture and name, a post in the list. -->
+  <Style x:Key="PlainButton" TargetType="Button">
+    <!-- A style of its own leaves out the theme's, so the text colour comes from here; else it's black in dark mode. -->
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="NavItem" TargetType="RadioButton">
+    <!-- A style of its own leaves out the theme's, so the text colour comes from here; else it's black in dark mode. -->
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="Margin" Value="0,2" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Box" Background="Transparent" CornerRadius="6" Padding="4,0,4,0" MinHeight="44">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition />
+              </Grid.ColumnDefinitions>
+              <Border x:Name="Mark" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Visibility="Hidden"
+                      Background="{DynamicResource AccentFillColorDefaultBrush}" />
+              <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A section in the navigation. Its name shows when there's room. -->
+  <DataTemplate x:Key="Section">
+    <RadioButton Style="{StaticResource NavItem}" IsChecked="{Binding Selected, Mode=OneWay}"
+                 Command="{Binding DataContext.ShowTabCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                 CommandParameter="{Binding Tab}" AutomationProperties.Name="{Binding Spoken}" ToolTip="{Binding Label}">
+      <Grid HorizontalAlignment="Left">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="24" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <bd:BdIcon Svg="{Binding Icon}" Size="20" />
+        <Border CornerRadius="7" MinWidth="14" Padding="3,0" Margin="0,-8,-6,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="{Binding HasBadge, Converter={StaticResource ShowIf}}">
+          <TextBlock Text="{Binding Badge}" FontSize="10" HorizontalAlignment="Center"
+                     Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Border>
+        <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="14,0,0,0" VerticalAlignment="Center"
+                   Visibility="{Binding DataContext.Layout.ShowsLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource ShowIf}}" />
+      </Grid>
+    </RadioButton>
+  </DataTemplate>
+
+  <!-- A ChoiceGroup: a row of buttons with one picked. -->
+  <DataTemplate x:Key="Choices">
+    <ItemsControl ItemsSource="{Binding Items}" Focusable="False" AutomationProperties.Name="{Binding Title}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <ToggleButton MinHeight="32" IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding Available}" Margin="0,0,8,8"
+                        AutomationProperties.Name="{Binding Spoken}">
+            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+          </ToggleButton>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </DataTemplate>
+
+  <DataTemplate x:Key="ChoicesWithHeading">
+    <StackPanel Margin="0,8,0,0">
+      <TextBlock Text="{Binding Heading}" Style="{StaticResource Strong}" Margin="0,0,0,8" />
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Choices}" Focusable="False" />
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- A StarsView. -->
+  <DataTemplate x:Key="Stars">
+    <bd:BdStars Rating="{Binding Rating}" TextElement.Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                AutomationProperties.Name="{Binding Spoken}" />
+  </DataTemplate>
+</ResourceDictionary>

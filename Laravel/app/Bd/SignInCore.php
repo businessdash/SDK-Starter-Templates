@@ -16,6 +16,33 @@ final class SignInCore
     /** The "Continue with …" providers, in the order the screen shows them. */
     public const PROVIDERS = ['apple', 'google', 'github', 'discord'];
 
+    /**
+     * The providers a setting names (`BD_OAUTH_PROVIDERS=google,apple,discord`):
+     * commas or spaces, any case. Null, empty or `none` is none: email and
+     * password only. Unknown names are dropped; the order is the screen's own.
+     * `parseOAuthProviders` in the SDK.
+     *
+     * @return list<string>
+     */
+    public static function parseProviders(?string $raw): array
+    {
+        $named = preg_split('/[\s,]+/', strtolower((string) $raw), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_values(array_filter(self::PROVIDERS, fn ($id) => in_array($id, $named, true)));
+    }
+
+    /**
+     * The providers this site offers (config `bd.oauth_providers`).
+     *
+     * @return list<string>
+     */
+    public static function chosenProviders(): array
+    {
+        $raw = config('bd.oauth_providers');
+
+        return self::parseProviders(is_string($raw) ? $raw : null);
+    }
+
     /** DEFAULT_SIGN_IN_STRINGS */
     public const WORDS = [
         'signInTitle' => 'Sign in to {name}',

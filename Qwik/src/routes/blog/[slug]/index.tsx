@@ -1,4 +1,6 @@
 // [bd-file:blog]
+import { splitPostForms } from "@businessdash/sdk/blog";
+import type { FormSchema } from "@businessdash/sdk/forms";
 import { component$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead, Link, routeLoader$ } from "@builder.io/qwik-city";
 
@@ -43,6 +45,16 @@ export const usePost = routeLoader$(async ({ params, cookie, status }) => {
 			.catch(() => []),
 	]);
 	const { post, access } = result;
+	const html = safePostHtml(post.content);
+	// The forms in the post, read here so they're drawn with the page.
+	const forms: Record<string, FormSchema> = {};
+	await Promise.all(
+		splitPostForms(html).map(async (part) => {
+			if (part.kind !== "form" || !bd) return;
+			const schema = await bd.forms.schema(part.slug).catch(() => null);
+			if (schema) forms[part.slug] = schema;
+		}),
+	);
 	return {
 		found: true as const,
 		signedIn: !!session,
@@ -59,7 +71,8 @@ export const usePost = routeLoader$(async ({ params, cookie, status }) => {
 			ctaHref: post.ctaHref,
 			ctaDescription: post.ctaDescription,
 		},
-		html: safePostHtml(post.content),
+		html,
+		forms,
 		minutes: readingMinutes(post.content),
 		paywalled: access === "paywall",
 		likes: likes ?? { liked: false, likesCount: post.likes },
@@ -127,7 +140,7 @@ export default component$(() => {
 						<MembersOnly signInHref={signInHref} />
 					) : (
 						// Rebuilt from an allowlist in the loader: see src/lib/shop/blog.ts.
-						<PostBody html={v.html} />
+						<PostBody forms={v.forms} html={v.html} slug={v.post.slug} />
 					)}
 					{v.post.ctaHref && v.post.ctaLabel ? (
 						<PostCta

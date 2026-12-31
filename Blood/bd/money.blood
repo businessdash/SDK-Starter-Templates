@@ -1,0 +1,44 @@
+/// Two functions on purpose, because the API is not uniform and guessing
+/// wrong is a 100x error either way:
+///
+/// * `cents` for product, plan, checkout and invoice totals: whole cents.
+/// * `amount` for the cart's `unitPrice` and `subtotal`: already decimal.
+namespace money
+
+pub fn cents(value: Option<i64>, currency: str) -> str {
+    if value is .Some(v) { format(v.to_f64() / 100.0, currency) } else { "" }
+}
+
+pub fn amount(value: Option<f64>, currency: str) -> str {
+    if value is .Some(v) { format(v, currency) } else { "" }
+}
+
+priv fn format(value: f64, currency: str) -> str {
+    let code = if currency.len() == 0 { "USD" } else { currency.upper() }
+    let whole = code == "JPY" || code == "KRW" || code == "VND" || code == "CLP"
+    let digits = std.text.fmt_f64_fixed(value.abs(), if whole { 0 } else { 2 })
+    let head = digits.clone()
+    let tail = ""
+    if (try digits.split_once(".")) is .Ok(p) { head = p.before.clone(); tail = ".${p.after}" }
+    let grouped = ""
+    for i in 0..head.len() {
+        if i > 0 && (head.len() - i) % 3 == 0 { grouped.push(",") }
+        grouped.push(txt.ascii(head.byte(i)))
+    }
+    let symbol = match code {
+        "USD" => "$$", "EUR" => "€", "GBP" => "£", "JPY" => "¥", "CAD" => "CA$$", "AUD" => "A$$"
+        "NZD" => "NZ$$", "MXN" => "MX$$", "INR" => "₹", "BRL" => "R$$", "ILS" => "₪", "KRW" => "₩"
+        _ => "$code\u{A0}"
+    }
+    let zero = digits.trim_bytes({ b => b == '0' || b == '.' }).len() == 0
+    "${if value < 0.0 && !zero { "-" } else { "" }}$symbol$grouped$tail"
+}
+
+test "money" {
+    assert cents(.Some(123450), "USD") == "$$1,234.50"
+    assert cents(.Some(-500), "usd") == "-$$5.00"
+    assert cents(.None, "USD") == ""
+    assert amount(.Some(19.99), "EUR") == "€19.99"
+    assert amount(.Some(1000000.0), "") == "$$1,000,000.00"
+    assert amount(.Some(12.0), "CHF") == "CHF\u{A0}12.00"
+}

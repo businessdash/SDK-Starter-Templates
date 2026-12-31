@@ -88,6 +88,7 @@
 	}
 	.review__head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.6rem;
 	}
@@ -112,5 +113,8 @@
 		color: var(--text-muted);
 		font-size: 0.92rem;
 		line-height: 1.55;
+	}
+	.review {
+		overflow-wrap: anywhere;
 	}
 </style>

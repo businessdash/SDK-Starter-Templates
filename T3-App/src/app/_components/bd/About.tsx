@@ -1,12 +1,12 @@
 import { Subscribe } from "./Subscribe";
 
-export function About({ body }: { body: string }) {
+export function About({ body, heading }: { body: string; heading?: string }) {
 	return (
 		<section className="bd-section bd-section--narrow" id="about">
 			<div className="bd-section__lead">
 				<span className="bd-section__eyebrow">About</span>
 				<h2 className="bd-section__title">
-					Built around how you actually work.
+					{heading ?? "Built around how you actually work."}
 				</h2>
 			</div>
 			<p

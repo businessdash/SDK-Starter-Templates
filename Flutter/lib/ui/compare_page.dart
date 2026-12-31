@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app_state.dart';
 import 'bd_scope.dart';
+import 'layout.dart';
 import 'shop_parts.dart';
 
 typedef _Column = ({ProductView view, ProductReviewPage? reviews});
@@ -59,14 +60,18 @@ class _ComparePageState extends State<ComparePage> {
       appBar: AppBar(title: const Text('Compare')),
       body: compare.items.isEmpty
           ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  Text('Nothing to compare',
-                      style: theme.textTheme.titleMedium),
-                  const Text('Tap ⇄ on up to four products.'),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Text('Nothing to compare',
+                        style: theme.textTheme.titleMedium),
+                    const Text('Tap ⇄ on up to four products.',
+                        textAlign: TextAlign.center),
+                  ],
+                ),
               ),
             )
           : FutureBuilder<List<_Column>>(
@@ -84,7 +89,8 @@ class _ComparePageState extends State<ComparePage> {
                       child: Text("Couldn't load these products."));
                 }
                 return ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: pageInsets(context, const EdgeInsets.all(16),
+                      maxWidth: 760),
                   children: [
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -149,11 +155,15 @@ class _ComparePageState extends State<ComparePage> {
       for (final label in labels) (label, (column) => spec(column, label)),
     ];
 
-    const width = 150.0;
+    // Larger text gets wider columns.
+    final scaler = MediaQuery.textScalerOf(context);
+    final width = scaler.scale(150).clamp(150.0, 220.0);
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.hintColor);
     return Table(
-      defaultColumnWidth: const FixedColumnWidth(width),
-      columnWidths: const {0: FixedColumnWidth(96)},
+      defaultColumnWidth: FixedColumnWidth(width),
+      columnWidths: {
+        0: FixedColumnWidth(scaler.scale(96).clamp(96.0, 150.0))
+      },
       border: TableBorder(
           horizontalInside:
               BorderSide(color: theme.colorScheme.outlineVariant)),
@@ -182,9 +192,7 @@ class _ComparePageState extends State<ComparePage> {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall),
                     TextButton(
-                      style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact),
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
                       onPressed: () => compare.remove(column.view.id),
                       child: const Text('Remove'),
                     ),

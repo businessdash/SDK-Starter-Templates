@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,10 +33,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import app.bd.BdLogoKind
 import app.bd.ProductCategory
 import app.bd.ProductListing
 import app.bd.ReviewTotals
+import app.bd.brand.BdLogo
 import app.bd.categories
 import app.bd.productListing
 import app.bd.reviewTotals
@@ -107,11 +112,16 @@ fun StoreScreen(modifier: Modifier = Modifier) {
         modifier = modifier,
         topBar = {
             TopAppBar(
+                // The business's logo, once there's one (:bd-brand keeps it current).
+                navigationIcon = {
+                    BdLogo(BdLogoKind.App, client, Modifier.padding(start = 12.dp).size(32.dp).clip(RoundedCornerShape(8.dp)))
+                },
                 title = { Text("Shop") },
                 actions = {
+                    TextButton(onClick = { app.open(Route.Plans) }) { Text("Plans") }
                     val saved = app.wishlist.items.size
                     IconButton(onClick = { app.open(Route.Wishlist) }) {
-                        BadgedBox(badge = { if (saved > 0) Badge { Text("$saved") } }) {
+                        BadgedBox(badge = { if (saved > 0) CountBadge(saved) }) {
                             Icon(
                                 Icons.Filled.FavoriteBorder,
                                 contentDescription = if (saved == 0) "Wishlist" else "Wishlist, $saved saved",
@@ -135,7 +145,8 @@ fun StoreScreen(modifier: Modifier = Modifier) {
             }
             listing == null -> Loading(Modifier.padding(padding))
             else -> BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
-                val columns = ceil(maxWidth / 240.dp).toInt().coerceIn(2, 6)
+                // One across when the text is large.
+                val columns = ceil(maxWidth / (240.dp * LocalDensity.current.fontScale)).toInt().coerceIn(1, 6)
                 val counts = listing.categoryCounts
                 val counted = categories.filter { (counts[it.id] ?: 0) > 0 || it.id == categoryId }
                 val products = listing.items

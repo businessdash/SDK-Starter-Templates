@@ -29,8 +29,10 @@
  *   GET  /api/bd/store/products/:id/addons    companion cross-sell rail
  * [/bd:store]
  * [bd:subscriptions]
- *   GET  /api/bd/subscriptions     recurring offerings list
- *   POST /api/bd/subscriptions/:id/checkout  → { url } Stripe, or { signIn }
+ *   GET  /api/bd/subscriptions     the plans page (?billing=year)
+ *   POST /api/bd/subscriptions/:id/checkout  → { url } Stripe, { signIn } or { error }
+ *   GET  /members                  sends anyone without a plan elsewhere
+ *   GET  /api/bd/members           the members page's content, or { href }
  *   POST /api/bd/portal/plan       cancel the plan, or take the cancel back
  * [/bd:subscriptions]
  * [bd:store]
@@ -94,7 +96,8 @@ import {
 import { VISITOR_COOKIE, VISITOR_MAX_AGE_SECONDS } from "./bd-server";
 // [/bd:store]
 // [bd:subscriptions]
-import { subscriptionsForSession } from "./bd-server";
+import { customerPaywall, loadPlans, startPlanCheckout } from "./bd-server";
+import { membersPage } from "./members";
 // [/bd:subscriptions]
 // [bd:blog]
 import { readingMinutes, safePostHtml } from "../app/shop/blog";
@@ -598,48 +601,51 @@ export function mountBdApi(app: Express): void {
 	// [/bd:store]
 
 	// [bd:subscriptions]
-	// ---- Subscriptions ----------------------------------------------
+	// ---- Plans ------------------------------------------------------
+	/** The plans page, on the way to pay the customer was looking at. */
+	const plansHref = (period: unknown) =>
+		period === "year" ? "/subscriptions?billing=year" : "/subscriptions";
+
 	app.get("/api/bd/subscriptions", async (req, res) => {
-		const bd = getBd();
-		if (!bd) {
-			res.json({ items: [], configured: false });
-			return;
-		}
-		const env = getBdEnv()!;
-		const [out, session] = await Promise.all([
-			runGuarded(() =>
-				cached(`subs:${env.siteId}`, ["bd:catalog"], () =>
-					bd.subscriptions.list(),
-				),
-			),
-			readSession(readCookie(req, SESSION_COOKIE)),
+		const [page, session] = await Promise.all([
+			loadPlans(req.query["billing"] === "year" ? "year" : null),
+			readSession(readCookie(req, SESSION_COOKIE)).catch(() => null),
 		]);
-		// Subscribing needs a signed-in customer; anyone else signs in first.
-		const signedIn = session !== null;
-		res.json(out.ok ? { ...out.data, configured: true, signedIn } : { items: [], signedIn });
+		// Choosing a plan needs a signed-in customer; anyone else signs in first.
+		res.json({ page, signedIn: session !== null });
 	});
 
+	// BD checks the plan and the price; no amount is taken from the browser.
 	app.post("/api/bd/subscriptions/:id/checkout", async (req, res) => {
-		const session = await readSession(readCookie(req, SESSION_COOKIE));
-		if (!session) {
-			res.json({ signIn: "/my-account?next=/subscriptions" });
-			return;
-		}
-		const subscriptions = subscriptionsForSession(session.token);
-		if (!subscriptions) {
-			res.status(503).json({ error: "unconfigured" });
-			return;
-		}
+		const session = await readSession(readCookie(req, SESSION_COOKIE)).catch(() => null);
+		const plans = plansHref(req.body?.period);
 		const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "http";
 		const origin = `${proto}://${req.headers.host ?? "localhost"}`;
-		const out = await runGuarded(() =>
-			subscriptions.startCheckout(req.params["id"] ?? "", {
-				successUrl: `${origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
-				cancelUrl: `${origin}/subscriptions`,
-			}),
-		);
-		if (out.ok) res.json({ url: out.data.stripeUrl });
-		else res.status(400).json({ error: out.reason });
+		const priceId: unknown = req.body?.priceId;
+		const out = session
+			? await startPlanCheckout(session.token, req.params["id"] ?? "", {
+					priceId: typeof priceId === "string" ? priceId : undefined,
+					successUrl: `${origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
+					cancelUrl: `${origin}${plans}`,
+				})
+			: null;
+		res.json(out ?? { signIn: `/my-account?next=${encodeURIComponent(plans)}` });
+	});
+
+	// ---- Members ----------------------------------------------------
+	// The page's address and its content each ask first, so the content only
+	// leaves the server for a customer with a plan. To ask for one plan instead
+	// of any, name it in place of `null`.
+	app.get("/members", async (req, res, next) => {
+		const access = await customerPaywall(readCookie(req, SESSION_COOKIE), null, "/members");
+		if (access.allowed) next();
+		else res.redirect(access.href);
+	});
+
+	app.get("/api/bd/members", async (req, res) => {
+		const access = await customerPaywall(readCookie(req, SESSION_COOKIE), null, "/members");
+		res.set("Cache-Control", "private, no-store");
+		res.json(access.allowed ? membersPage : { href: access.href });
 	});
 
 	app.post("/api/bd/portal/plan", async (req, res) => {
@@ -1278,10 +1284,15 @@ export function mountBdApi(app: Express): void {
 		const auth = createAuthHandler({
 			baseUrl: env.baseUrl,
 			apiKey: env.apiKey,
+			// For the logo in the header (`branding`).
+			siteId: env.siteId,
 			...(env.authCallbackUrl ? { callbackUrl: env.authCallbackUrl } : {}),
 			basePath: "/api/bd-auth",
 			defaultReturnTo: "/my-account",
 			signOutReturnTo: "/",
+			// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+			// Unset or empty: email and password only.
+			oauthProviders: env.oauthProviders ?? "",
 		});
 		const authBridge = (handler: (r: Request) => Promise<Response>) =>
 			async (req: ExRequest, res: ExResponse) => {

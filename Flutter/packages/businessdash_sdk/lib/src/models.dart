@@ -603,6 +603,15 @@ class SubscriptionPlan {
     required this.name,
     this.amountCents,
     this.interval,
+    this.description,
+    this.imageUrl,
+    this.trialDays,
+    this.prices = const [],
+    this.tagline,
+    this.highlights = const [],
+    this.features = const [],
+    this.isFeatured = false,
+    this.perUnit,
   });
 
   final String id;
@@ -613,6 +622,29 @@ class SubscriptionPlan {
 
   /// `day` | `week` | `month` | `year`.
   final String? interval;
+  final String? description;
+  final String? imageUrl;
+
+  /// Free days before the first charge.
+  final int? trialDays;
+
+  /// Every way to pay: monthly, annual, one-time.
+  final List<SubscriptionPlanPrice> prices;
+
+  /// One short line under the name.
+  final String? tagline;
+
+  /// The few facts to show first.
+  final List<String> highlights;
+
+  /// What the plan includes, line by line.
+  final List<SubscriptionPlanFeature> features;
+
+  /// The plan the business wants noticed.
+  final bool isFeatured;
+
+  /// A price per person, on a plan that charges by the person.
+  final SubscriptionPlanPerUnit? perUnit;
 
   factory SubscriptionPlan.fromJson(Map<String, dynamic> json) =>
       SubscriptionPlan(
@@ -620,6 +652,110 @@ class SubscriptionPlan {
         name: json['name'] as String? ?? '',
         amountCents: (json['amountCents'] as num?)?.toInt(),
         interval: json['interval'] as String?,
+        description: json['description'] as String?,
+        imageUrl: json['imageUrl'] as String?,
+        trialDays: (json['trialDays'] as num?)?.toInt(),
+        prices: _list(json['prices'], SubscriptionPlanPrice.fromJson),
+        tagline: json['tagline'] as String?,
+        highlights: [...?(json['highlights'] as List?)?.whereType<String>()],
+        features: _list(json['features'], SubscriptionPlanFeature.fromJson),
+        isFeatured: json['isFeatured'] == true,
+        perUnit: switch (json['perUnit']) {
+          final Map<String, dynamic> unit =>
+            SubscriptionPlanPerUnit.fromJson(unit),
+          _ => null,
+        },
+      );
+}
+
+/// One line of what a plan includes.
+class SubscriptionPlanFeature {
+  const SubscriptionPlanFeature(this.text, {this.comingSoon = false});
+
+  final String text;
+
+  /// Listed on the plan and not available yet.
+  final bool comingSoon;
+
+  factory SubscriptionPlanFeature.fromJson(Map<String, dynamic> json) =>
+      SubscriptionPlanFeature(json['text'] as String? ?? '',
+          comingSoon: json['comingSoon'] == true);
+}
+
+/// What a plan charges for each person.
+class SubscriptionPlanPerUnit {
+  const SubscriptionPlanPerUnit(
+      {required this.name,
+      required this.amountCents,
+      this.minimum = 1,
+      this.basis = 'each'});
+
+  /// What one is called: "rep", "employee".
+  final String name;
+  final int amountCents;
+
+  /// The fewest a buyer may hold.
+  final int minimum;
+
+  /// `each`: the plan's price is for one person. `added`: on top of it.
+  final String basis;
+
+  factory SubscriptionPlanPerUnit.fromJson(Map<String, dynamic> json) =>
+      SubscriptionPlanPerUnit(
+        name: json['name'] as String,
+        amountCents: (json['amountCents'] as num).toInt(),
+        minimum: (json['minimum'] as num?)?.toInt() ?? 1,
+        basis: json['basis'] as String? ?? 'each',
+      );
+}
+
+/// One way to pay for a plan.
+class SubscriptionPlanPrice {
+  const SubscriptionPlanPrice({
+    required this.id,
+    required this.label,
+    required this.amountCents,
+    this.kind = 'recurring',
+    this.interval,
+    this.intervalCount = 1,
+    this.currency = 'USD',
+    this.isDefault = false,
+    this.promotion,
+  });
+
+  /// Pass as `priceId` to `startPlanCheckout`.
+  final String id;
+
+  /// "Monthly", "Annual", "Lifetime", or the business's own label.
+  final String label;
+
+  /// `recurring` repeats; `one_time` is paid once and kept.
+  final String kind;
+
+  /// Null for a one-time price.
+  final String? interval;
+  final int intervalCount;
+  final int amountCents;
+  final String currency;
+  final bool isDefault;
+
+  /// "50% off for 3 months, then $20.00/month", applied with no code.
+  final String? promotion;
+
+  factory SubscriptionPlanPrice.fromJson(Map<String, dynamic> json) =>
+      SubscriptionPlanPrice(
+        id: json['id'] as String,
+        label: json['label'] as String? ?? '',
+        amountCents: (json['amountCents'] as num).toInt(),
+        kind: json['kind'] as String? ?? 'recurring',
+        interval: json['interval'] as String?,
+        intervalCount: (json['intervalCount'] as num?)?.toInt() ?? 1,
+        currency: json['currency'] as String? ?? 'USD',
+        isDefault: json['isDefault'] == true,
+        promotion: switch (json['promotion']) {
+          {'description': final String text} => text,
+          _ => null,
+        },
       );
 }
 

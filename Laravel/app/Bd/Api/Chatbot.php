@@ -24,7 +24,7 @@ final class Chatbot
     }
 
     /**
-     * Reads the org's persisted chatbot config (system prompt, KB, model).
+     * Reads the org's persisted chatbot config.
      *
      * `GET chatbot/config`
      * @return array<mixed>

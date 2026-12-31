@@ -412,6 +412,14 @@ public struct SubscriptionsEndpoints: Sendable {
         try await api.send("GET", "subscriptions", query: ["include": "prices"], headers: [])
     }
 
+    /// The App Store products the business's app sells its plans as, each with
+    /// the plan and price it stands for.
+    ///
+    /// `GET app-store/products`
+    public func listAppStoreProducts(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send("GET", "app-store/products", query: query, headers: [])
+    }
+
     /// One plan that's for sale, with every way to pay (see `listPlans`).
     ///
     /// `GET subscriptions/{id}`
@@ -844,6 +852,59 @@ public struct VoiceEndpoints: Sendable {
 }
 
 extension BdAPI {
+    /// `recurringGifts` in the JS SDK.
+    public var recurringGifts: RecurringGiftsEndpoints { RecurringGiftsEndpoints(api: self) }
+}
+
+public struct RecurringGiftsEndpoints: Sendable {
+    let api: BdAPI
+
+    /// The donor's monthly gifts with this org, live ones first.
+    ///
+    /// `GET donations/recurring`
+    public func list() async throws -> JSONValue {
+        try await api.send("GET", "donations/recurring", headers: [.authSession, .donorToken])
+    }
+
+    /// Email the donor a private link to manage their gifts, valid 24 hours.
+    ///
+    /// `POST donations/recurring/manage-link`
+    public func requestManageLink(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "donations/recurring/manage-link", body: body, headers: [])
+    }
+
+    /// Pause a gift: `1`, `2` or `3` skips that many months and restarts on its
+    /// own (BusinessDash emails the donor a few days before); `null` pauses
+    /// until `resume`.
+    ///
+    /// `POST donations/recurring/{giftId}/pause`
+    public func pause(giftId: String, body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "donations/recurring/\(BdClient.escape(giftId))/pause", body: body, headers: [.authSession, .donorToken])
+    }
+
+    /// Restart a paused gift now; the next one goes out on its usual day.
+    ///
+    /// `POST donations/recurring/{giftId}/resume`
+    public func resume(giftId: String) async throws -> JSONValue {
+        try await api.send("POST", "donations/recurring/\(BdClient.escape(giftId))/resume", headers: [.authSession, .donorToken])
+    }
+
+    /// Change the monthly amount (the gift, before any covered fee).
+    ///
+    /// `POST donations/recurring/{giftId}/amount`
+    public func changeAmount(giftId: String, body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "donations/recurring/\(BdClient.escape(giftId))/amount", body: body, headers: [.authSession, .donorToken])
+    }
+
+    /// End a gift now: nothing more is charged.
+    ///
+    /// `POST donations/recurring/{giftId}/end`
+    public func end(giftId: String) async throws -> JSONValue {
+        try await api.send("POST", "donations/recurring/\(BdClient.escape(giftId))/end", headers: [.authSession, .donorToken])
+    }
+}
+
+extension BdAPI {
     /// `chatbot` in the JS SDK.
     public var chatbot: ChatbotEndpoints { ChatbotEndpoints(api: self) }
 }
@@ -858,7 +919,7 @@ public struct ChatbotEndpoints: Sendable {
         try await api.send("POST", "chatbot/session", headers: [])
     }
 
-    /// Reads the org's persisted chatbot config (system prompt, KB, model).
+    /// Reads the org's persisted chatbot config.
     ///
     /// `GET chatbot/config`
     public func getConfig() async throws -> JSONValue {
@@ -1265,6 +1326,30 @@ public struct CustomerPortalEndpoints: Sendable {
         try await api.send("GET", "customer-portal/unlocks", headers: [.session, .portalOrg])
     }
 
+    /// Whether this customer may see something kept for paying customers: an
+    /// unlock or a plan by `name`, or any plan with `null`.
+    ///
+    /// `GET customer-portal/paywall`
+    public func checkPaywall(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send("GET", "customer-portal/paywall", query: query, headers: [.session, .portalOrg])
+    }
+
+    /// What the business's app needs right before it starts an App Store
+    /// purchase.
+    ///
+    /// `GET customer-portal/app-store`
+    public func getAppStore(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send("GET", "customer-portal/app-store", query: query, headers: [.session, .portalOrg])
+    }
+
+    /// Gives the customer the plan they bought in the app, from StoreKit's
+    /// signed transaction.
+    ///
+    /// `POST customer-portal/app-store/purchases`
+    public func recordAppStorePurchase(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "customer-portal/app-store/purchases", body: body, headers: [.session, .portalOrg])
+    }
+
     /// Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
     /// answers what `getUnlocks()` does, the unlock now open and the trial in
     /// `trials`.
@@ -1562,6 +1647,22 @@ public struct CustomerAuthEndpoints: Sendable {
     /// `POST auth/customer/delete-account`
     public func deleteAccount() async throws -> JSONValue {
         try await api.send("POST", "auth/customer/delete-account", headers: [.authSession])
+    }
+
+    /// The signed-in person's alerts: rows added to collections the business
+    /// chose to tell them about (a collection's alerts, "In your app"), newest
+    /// first.
+    ///
+    /// `GET auth/customer/alerts`
+    public func alerts(query: [String: String?] = [:]) async throws -> JSONValue {
+        try await api.send("GET", "auth/customer/alerts", query: query, headers: [.authSession])
+    }
+
+    /// Marks the person's alerts read: these `ids`, or `all`.
+    ///
+    /// `POST auth/customer/alerts/read`
+    public func markAlertsRead(body: JSONValue = .object([:])) async throws -> JSONValue {
+        try await api.send("POST", "auth/customer/alerts/read", body: body, headers: [.authSession])
     }
 }
 

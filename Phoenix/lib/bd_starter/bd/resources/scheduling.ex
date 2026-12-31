@@ -60,14 +60,14 @@ defmodule BdStarter.Bd.Resources.Scheduling do
 
   @doc "Read a booking with one of its signed tokens."
   def booking(client, site_id, token, type \\ "manage"),
-    do: Client.get(client, path(site_id, "bookings/#{enc(token)}"), type: type)
+    do: Client.get(client, path(site_id, "bookings/by-token/#{enc(token)}"), type: type)
 
   @doc "Move a booking — the INVITEE side, with their reschedule token."
   def reschedule(client, site_id, token, new_start_at, reason \\ nil),
     do:
       Client.post(
         client,
-        path(site_id, "bookings/#{enc(token)}"),
+        path(site_id, "bookings/by-token/#{enc(token)}"),
         compact(%{"action" => "reschedule", "newStartAt" => new_start_at, "reason" => reason})
       )
 
@@ -82,7 +82,7 @@ defmodule BdStarter.Bd.Resources.Scheduling do
     do:
       Client.post(
         client,
-        path(site_id, "bookings/#{enc(token)}"),
+        path(site_id, "bookings/by-token/#{enc(token)}"),
         compact(%{"action" => "cancel", "reason" => reason})
       )
 

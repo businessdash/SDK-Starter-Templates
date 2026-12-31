@@ -1,4 +1,11 @@
-import { BD_PACKAGE_API_BASE_URL, BD_API_KEY, BD_AUTH_CALLBACK_URL } from '$app/env/private';
+import {
+	BD_PACKAGE_API_BASE_URL,
+	BD_API_KEY,
+	BD_SITE_ID,
+	BD_AUTH_CALLBACK_URL,
+	BD_OAUTH_PROVIDERS
+} from '$app/env/private';
+import { PUBLIC_BD_SITE_ID } from '$app/env/public';
 
 import { createAuthHandler } from '@businessdash/sdk';
 
@@ -37,10 +44,18 @@ const handler =
 		? createAuthHandler({
 				baseUrl: normalizeBaseUrl(rawBaseUrl),
 				apiKey,
+				// For the logo in the header (`branding`).
+				siteId: PUBLIC_BD_SITE_ID ?? BD_SITE_ID,
 				...(callbackUrl ? { callbackUrl } : {}),
 				basePath: '/api/bd-auth',
 				defaultReturnTo: '/my-account',
 				signOutReturnTo: '/',
+				// [bd:subscriptions]
+				paywall: { plansPath: '/store/subscriptions' },
+				// [/bd:subscriptions]
+				// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+				// Unset or empty: email and password only.
+				oauthProviders: BD_OAUTH_PROVIDERS ?? '',
 				cookieName: 'bd_session'
 			})
 		: null;

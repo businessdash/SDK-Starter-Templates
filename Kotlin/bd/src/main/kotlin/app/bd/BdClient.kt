@@ -130,6 +130,9 @@ public class BdClient(
                 this.method = method
                 header("Authorization", "Bearer $apiKey")
                 header("Accept", "application/json")
+                // Says what this is, so Business Dash can tell the app from an old
+                // JavaScript SDK when it checks for security updates.
+                header("X-BD-Client", "kotlin/1")
                 origin?.let { header("Origin", it) }
                 headers.forEach { (name, value) -> header(name, value) }
 

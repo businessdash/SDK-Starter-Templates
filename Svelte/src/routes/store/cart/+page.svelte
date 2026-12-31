@@ -121,4 +121,9 @@
 		flex-direction: column;
 		gap: 1rem;
 	}
+	@media (max-width: 640px) {
+		.cart {
+			padding: 1.25rem;
+		}
+	}
 </style>

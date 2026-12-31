@@ -77,7 +77,8 @@ defmodule BdStarter.Shop do
             id: text(option["id"]),
             title_id: text(option["crossVariantTitleId"]),
             value: text(option["value"]),
-            price: num(option["price"]) || 0,
+            price:
+              if(option["pricingBehavior"] == "note", do: 0, else: num(option["price"]) || 0),
             stock: num(option["stock"]),
             available: option["isLive"] != false and not zero?(option["stock"])
           }
@@ -170,7 +171,7 @@ defmodule BdStarter.Shop do
     end
   end
 
-  # The price without a price release: the variant's own, or its options'.
+  # The usual price, as checkout charges it: the variant's plus its options'.
   defp usual_price(view, variant_id, chosen) do
     variant = Enum.find(view.variants, &(&1.id == variant_id))
     groups = if variant && variant.available, do: option_groups_for(view, variant_id), else: []
@@ -194,7 +195,7 @@ defmodule BdStarter.Shop do
             end
           end)
 
-        %{amount: Enum.sum(lowest), from: true, stock: nil, ready: false}
+        %{amount: (variant.price || 0) + Enum.sum(lowest), from: true, stock: nil, ready: false}
 
       not Enum.all?(picks, & &1.available) ->
         %{amount: nil, from: false, stock: 0, ready: false}
@@ -203,7 +204,7 @@ defmodule BdStarter.Shop do
         stocks = picks |> Enum.map(& &1.stock) |> Enum.reject(&is_nil/1)
 
         %{
-          amount: picks |> Enum.map(& &1.price) |> Enum.sum(),
+          amount: (variant.price || 0) + (picks |> Enum.map(& &1.price) |> Enum.sum()),
           from: false,
           stock: if(stocks == [], do: nil, else: Enum.min(stocks)),
           ready: true

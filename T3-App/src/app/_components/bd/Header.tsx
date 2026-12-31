@@ -1,3 +1,4 @@
+import { BdLogo } from "@businessdash/sdk/react";
 import { HeaderAuth } from "@/app/_components/bd/AuthButtons";
 
 export function BdHeader() {
@@ -5,7 +6,7 @@ export function BdHeader() {
 		<header className="app-header">
 			<div className="app-header__inner">
 				<a className="app-header__brand" href="/">
-					Your Business
+					<BdLogo height={32}>Your Business</BdLogo>
 				</a>
 				{/* The links start with "/" so they work from every page. */}
 				<nav>
@@ -15,6 +16,7 @@ export function BdHeader() {
 					<a href="/#booking">Book</a>
 					{/* [/bd:booking] */}
 					<a href="/reviews">Reviews</a>
+					<a href="/updates">Updates</a>
 					{/* [bd:store] */}
 					<a href="/store">Store</a>
 					{/* [/bd:store] */}

@@ -73,7 +73,7 @@
 }
 @media (max-width: 560px) {
 	.reviews-summary {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 	}
 }
 
@@ -104,6 +104,7 @@
 /* ── The reviews ───────────────────────────────────────────────── */
 .review-wall {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 1rem;
 	margin: 0;
 	padding: 0;
@@ -111,6 +112,7 @@
 }
 .review-card {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.75rem;
 	padding: 1.25rem 1.5rem;
 	border: 1px solid var(--border);
@@ -121,6 +123,7 @@
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
+	min-width: 0;
 }
 .review-card__avatar {
 	display: grid;
@@ -138,6 +141,7 @@
 	margin: 0;
 	color: var(--title);
 	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 .review-card__meta {
 	margin: 0;
@@ -148,6 +152,10 @@
 	margin: 0;
 	color: var(--text);
 	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+.review-card__head > div {
+	min-width: 0;
 }
 .review-card__photos {
 	display: flex;
@@ -235,4 +243,22 @@
 	margin: 0;
 	color: var(--success);
 	font-weight: 600;
+}
+
+/* Phones and tablets: links and stars are big enough for a thumb. */
+@media (max-width: 640px), (pointer: coarse) {
+	.reviews-filter a,
+	.review-card__link {
+		display: inline-flex;
+		align-items: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.review-writer__star {
+		width: 2.75rem;
+		height: 2.75rem;
+	}
+	.reviews-filter a {
+		justify-content: center;
+	}
 }

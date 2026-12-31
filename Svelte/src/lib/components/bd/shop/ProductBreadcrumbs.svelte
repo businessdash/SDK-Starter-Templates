@@ -27,4 +27,19 @@
 	.crumbs a {
 		border-bottom: none;
 	}
+	.crumbs span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.crumbs a {
+			display: inline-flex;
+			align-items: center;
+			min-width: 2.75rem;
+			min-height: 2.75rem;
+		}
+		.crumbs {
+			align-items: center;
+		}
+	}
 </style>

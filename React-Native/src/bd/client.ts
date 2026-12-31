@@ -100,4 +100,7 @@ export function getBdDev(): BdApiClient | null {
 
 export const SITE_ID = siteId ?? null
 
+/** The app's publishable key, for the parts that make their own calls. */
+export const PUBLISHABLE_KEY = publishableKey ?? null
+
 export const isConfigured = Boolean(siteId && publishableKey)

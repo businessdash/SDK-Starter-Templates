@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from "@angular/core";
 import { RouterLink } from "@angular/router";
+import { shortDate } from "../lib/account-work";
 import { BdService } from "../lib/bd.service";
 
 /**
@@ -23,7 +24,7 @@ import { BdService } from "../lib/bd.service";
 								<strong>{{ u.title }}</strong>
 							}
 							@if (u.postedAt) {
-								<span class="muted">{{ u.postedAt }}</span>
+								<span class="muted"> · {{ date(u.postedAt) }}</span>
 							}
 							<p>{{ u.body }}</p>
 							@if (u.link) {
@@ -39,6 +40,7 @@ import { BdService } from "../lib/bd.service";
 })
 export class UpdatesPage implements OnInit {
 	readonly svc = inject(BdService);
+	readonly date = shortDate;
 	ngOnInit() {
 		void this.svc.loadHome();
 	}

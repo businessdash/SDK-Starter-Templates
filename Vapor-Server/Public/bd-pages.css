@@ -13,8 +13,8 @@
 	--card: var(--bg);
 	--surface: var(--bg);
 	--glass-card: var(--bg);
-	--bg-soft: color-mix(in srgb, var(--fg) 5%, var(--bg));
-	--accent-bg: color-mix(in srgb, var(--accent) 12%, var(--bg));
+	--bg-soft: color-mix(in srgb, var(--fg) 3%, var(--bg));
+	--accent-bg: color-mix(in srgb, var(--accent) 7%, var(--bg));
 	--accent-border: color-mix(in srgb, var(--accent) 45%, transparent);
 	--accent-strong: color-mix(in srgb, var(--accent) 82%, var(--fg));
 	--danger: #c5221f;
@@ -23,6 +23,14 @@
 	--success-bg: color-mix(in srgb, #188038 12%, var(--bg));
 	--card-neu-shadow: color-mix(in srgb, var(--fg) 10%, transparent);
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Red and green light enough to read on the dark page. */
+@media (prefers-color-scheme: dark) {
+	:root {
+		--danger: #ff8a80;
+		--success: #5bcb85;
+	}
 }
 
 /* The page body. styles.css gives every <button>, <input> and heading its
@@ -73,7 +81,7 @@ main.bd-page {
 	gap: 0.4em;
 	padding: 0.625rem 1.25rem;
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 	border: 1px solid var(--accent);
 	border-radius: 9999px;
 	font-weight: 600;
@@ -238,7 +246,42 @@ a.store-facet__rating {
 	padding: 0 0.4rem;
 	border-radius: 9999px;
 	background: var(--accent);
-	color: white;
+	color: var(--on-accent);
 	font-size: 0.75rem;
 	font-weight: 700;
+}
+
+/* Phones and tablets: every link and button is big enough for a thumb. */
+@media (max-width: 640px), (pointer: coarse) {
+	.store-nav a {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.bd-btn,
+	.bd-page .bd-input,
+	.bd-page .bd-select {
+		min-height: 2.75rem;
+	}
+}
+
+/* Phones and tablets, touch or mouse: a field you type in is never under 16px,
+   or Safari on an iPhone or iPad zooms the page when it's tapped. 1em keeps a
+   field that sits in bigger text at that size. */
+@media (max-width: 1024px), (any-pointer: coarse) {
+	:where(.bd-page)
+		:is(
+			input:where(:not([type]), [type="text"], [type="search"], [type="email"]),
+			input:where([type="tel"], [type="url"], [type="password"]),
+			input:where([type="number"], [type="date"], [type="time"]),
+			input:where([type="datetime-local"], [type="month"], [type="week"]),
+			select,
+			textarea
+		),
+	.bd-page :is(select, textarea):is(.bd-select, .bd-textarea, .bd-input),
+	.bd-page input.bd-input:where(:not([type="file"])) {
+		font-size: max(1rem, 1em);
+	}
 }

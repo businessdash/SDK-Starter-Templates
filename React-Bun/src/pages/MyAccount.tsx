@@ -2,6 +2,11 @@ import { BdSignIn } from "@businessdash/sdk/react";
 import { useState } from "react";
 import { bd } from "../lib/bd";
 import type { Loose } from "../lib/bd";
+import { type AccountJob, jobGroups, jobLine, jobName, jobsNotice, REVIEW_FAILED, REVIEW_THANKS } from "../lib/account-work";
+// [bd:subscriptions]
+import { MembersLink } from "../components/plans/MembersLink";
+import { shortDate } from "../lib/account-work";
+// [/bd:subscriptions]
 // [bd:subscriptions]
 import type { CustomerPlan } from "../lib/bd";
 // [/bd:subscriptions]
@@ -16,28 +21,6 @@ function signInReturn(): string {
 
 export function MyAccount() {
 	const { data, error, loading } = useApi(() => bd.portal.work());
-	const [rating, setRating] = useState("5");
-	const [body, setBody] = useState("");
-	const [msg, setMsg] = useState("");
-	const [submitting, setSubmitting] = useState(false);
-
-	const submit = async () => {
-		if (!body.trim()) {
-			setMsg("Please write a short review first.");
-			return;
-		}
-		setSubmitting(true);
-		setMsg("Submitting…");
-		try {
-			const res: Loose = await bd.portal.submitReview({ rating: Number(rating), body: body.trim() });
-			setMsg(res?.status === "pending" ? "Thanks! Your review is pending moderation." : "Thanks for your review!");
-			setBody("");
-		} catch (e) {
-			setMsg(e instanceof Error ? e.message : "Couldn't submit your review.");
-		} finally {
-			setSubmitting(false);
-		}
-	};
 
 	if (loading)
 		return (
@@ -76,59 +59,49 @@ export function MyAccount() {
 	}
 
 	const u: Loose = data.user ?? {};
-	const work: Loose = data.work ?? {};
-	const jobs: Loose[] = work.jobs ?? work.items ?? [];
+	const work = (data.work ?? null) as { unlinked: boolean; jobs: AccountJob[] } | null;
+	const notice = jobsNotice(work);
 
 	return (
 		<main className="page">
 			<PageHead title="My account" />
 			<div className="account-head">
-				<p>
-					Signed in as <strong>{u.firstName || u.email || "customer"}</strong>
-				</p>
+				<p>{u.firstName ? `Welcome back, ${u.firstName}.` : "Your jobs, quotes, and invoices live here."}</p>
 				<a className="btn btn--ghost btn--sm" href="/api/bd-auth/sign-out">
 					Sign out
 				</a>
 			</div>
-			<h2 className="section-title">Your work</h2>
-			{jobs.length === 0 ? (
-				<p className="muted">{work.unlinked ? "Your account isn't linked to any jobs yet." : "No jobs on file yet."}</p>
-			) : (
-				<ul className="job-list">
-					{jobs.map((j, i) => (
-						<li key={j.id ?? i} className="job-row">
-							<span className="job-row__name">{j.name ?? j.title ?? j.jobName ?? "Job"}</span>
-							{j.status ? <span className="job-row__status">{String(j.status)}</span> : null}
-						</li>
-					))}
-				</ul>
-			)}
 			{/* [bd:subscriptions] */}
 			<PlanCard plan={data.plan ?? null} />
 			{/* [/bd:subscriptions] */}
-			<section className="review-form">
-				<h2 className="section-title">Leave a review</h2>
-				<div className="rf__row">
-					<select className="rf__rating" aria-label="Rating" value={rating} onChange={(e) => setRating(e.target.value)}>
-						{[5, 4, 3, 2, 1].map((n) => (
-							<option key={n} value={String(n)}>
-								{n} ★
-							</option>
+			{notice ? (
+				<div className="bd-empty account__section">{notice}</div>
+			) : (
+				jobGroups(work?.jobs ?? []).map((group) => (
+				<section className="account__section" key={group.title}>
+					<h2 className="account__sectionTitle">{group.title}</h2>
+					<ul className="account__list">
+						{group.jobs.map((job) => (
+							<li className="bd-card account-job" key={job.id}>
+								<div className="account-job__head">
+									<div>
+										<h3>{jobName(job)}</h3>
+										<p className="account-job__meta">{jobLine(job)}</p>
+									</div>
+									<span className={`bd-badge ${group.completed ? "" : "bd-badge--active"}`}>
+										{group.completed ? "Completed" : "In progress"}
+									</span>
+								</div>
+								<details className="account-job__review">
+									<summary>★ Leave a review</summary>
+									<ReviewForm jobId={job.id} />
+								</details>
+							</li>
 						))}
-					</select>
-				</div>
-				<textarea
-					className="rf__text"
-					rows={4}
-					placeholder="Tell us about your experience…"
-					value={body}
-					onChange={(e) => setBody(e.target.value)}
-				/>
-				<button className="btn btn--primary" type="button" disabled={submitting} onClick={submit}>
-					Submit review
-				</button>
-				<p className="rf__msg">{msg}</p>
-			</section>
+					</ul>
+				</section>
+			))
+			)}
 			<p className="muted">
 				<a href="/api/bd-auth/delete-account">Delete my account</a>
 			</p>
@@ -136,10 +109,57 @@ export function MyAccount() {
 	);
 }
 
-// [bd:subscriptions]
-function formatDate(iso: string): string {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(new Date(iso));
+/** The review form in a job's card. */
+function ReviewForm({ jobId }: { jobId: string }) {
+	const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+
+	const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		const form = new FormData(event.currentTarget);
+		setState("sending");
+		try {
+			await bd.portal.submitReview({
+				rating: Number(form.get("rating")),
+				title: String(form.get("title") ?? "").trim() || undefined,
+				body: String(form.get("body") ?? "").trim(),
+				jobId,
+			});
+			setState("sent");
+		} catch {
+			setState("failed");
+		}
+	};
+
+	if (state === "sent") return <p className="account-job__sent">{REVIEW_THANKS}</p>;
+	return (
+		<form className="account-job__form" onSubmit={submit}>
+			<label>
+				<span className="bd-label">Rating</span>
+				<select className="bd-select" name="rating">
+					{[5, 4, 3, 2, 1].map((n) => (
+						<option key={n} value={n}>
+							{"★".repeat(n)} ({n})
+						</option>
+					))}
+				</select>
+			</label>
+			<label>
+				<span className="bd-label">Title (optional)</span>
+				<input className="bd-input" maxLength={200} name="title" />
+			</label>
+			<label>
+				<span className="bd-label">Your review</span>
+				<textarea className="bd-textarea" maxLength={5000} name="body" required />
+			</label>
+			<button className="bd-btn" disabled={state === "sending"} type="submit">
+				{state === "sending" ? "Submitting…" : "Submit review"}
+			</button>
+			{state === "failed" ? <p className="account-job__error">{REVIEW_FAILED}</p> : null}
+		</form>
+	);
 }
+
+// [bd:subscriptions]
 
 /** The customer's plan, with Cancel, or Keep my plan while a cancel is pending. */
 function PlanCard({ plan }: { plan: CustomerPlan | null }) {
@@ -177,9 +197,9 @@ function PlanCard({ plan }: { plan: CustomerPlan | null }) {
 						<>
 							<p className="muted">
 								{cancelPending
-									? `It won't renew. You keep everything${until ? ` until ${formatDate(until)}` : ""}.`
+									? `It won't renew. You keep everything${until ? ` until ${shortDate(until)}` : ""}.`
 									: until
-										? `Renews ${formatDate(until)}.`
+										? `Renews ${shortDate(until)}.`
 										: "Renews automatically."}
 							</p>
 							<button
@@ -194,13 +214,11 @@ function PlanCard({ plan }: { plan: CustomerPlan | null }) {
 					)}
 				</>
 			) : (
-				<>
-					<p className="muted">You don't have a plan yet.</p>
-					<a className="btn btn--primary" href="/subscriptions">
-						See plans
-					</a>
-				</>
+				<p className="muted">You don't have a plan yet.</p>
 			)}
+			<p className="account-plan__more">
+				<MembersLink hasPlan={plan?.hasAccess ?? false} />
+			</p>
 			{failure ? <p className="rf__msg">{failure}</p> : null}
 		</section>
 	);

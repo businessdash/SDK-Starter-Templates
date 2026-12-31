@@ -173,6 +173,11 @@ trait Groups
         return new Voice($this);
     }
 
+    public function recurringGifts(): RecurringGifts
+    {
+        return new RecurringGifts($this);
+    }
+
     public function partner(): Partner
     {
         return new Partner($this);

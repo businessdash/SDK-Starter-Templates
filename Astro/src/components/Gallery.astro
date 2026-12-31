@@ -18,7 +18,7 @@ type GalleryItem = {
 };
 
 let items: GalleryItem[] = [];
-let error: string | null = null;
+let failed = false;
 
 if (bd) {
 	try {
@@ -27,7 +27,8 @@ if (bd) {
 			fields: FIELDS,
 		})) as GalleryItem[];
 	} catch (err) {
-		error = err instanceof Error ? err.message : "Unknown error";
+		console.error("[bd] gallery failed", err);
+		failed = true;
 	}
 }
 ---
@@ -42,8 +43,10 @@ if (bd) {
 		</p>
 	</div>
 	{
-		error ? (
-			<div class="bd-empty">Couldn't load gallery: {error}</div>
+		failed ? (
+			<div class="bd-empty">
+				We couldn't load the gallery. Please try again in a minute.
+			</div>
 		) : items.length === 0 ? (
 			<div class="bd-empty">
 				No gallery items yet. Add a few in BD and they'll appear here.

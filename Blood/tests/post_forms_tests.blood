@@ -1,0 +1,47 @@
+/// Replays `post-forms-parity.json`: a post's safe HTML, and where the SDK's
+/// `splitPostForms` cuts it. The Laravel, Phoenix, Vapor and Rust starters
+/// replay the same file.
+namespace post_forms
+
+priv fn fixture(name: str) -> js.Val needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("tests/fixtures/$name.json") ?? ""
+    js.parse(text) ?? .Null
+}
+
+/// The parts as the fixture writes them.
+priv fn as_json(parts: [Part]) -> js.Val {
+    let out = js.list()
+    for p in parts {
+        match p {
+            .Html(h) => out.push(js.obj().with_s("kind", "html").with_s("html", h))
+            .Form { slug, name, url } => out.push(js.obj().with_s("kind", "form").with_s("slug", slug).with_s("name", name)
+                .with("url", if url.len() > 0 { js.str_of(url) } else { .Null }))
+        }
+    }
+    out
+}
+
+test "a post is cut where the SDK cuts it, case by case" {
+    provide { std.sys.SystemFs } {
+        let file = fixture("post-forms-parity")
+        let ran: u64 = 0
+        let wrong: Vec<str> = []
+        for c in file.k("cases").items() {
+            let got = as_json(split(c.k("input").s()))
+            if !js.same(got.r(), c.k("parts"), 0.0) { wrong.push("in:   ${c.k("input").s()}\ngot:  ${got.json()}\nwant: ${c.k("parts").own().json()}") }
+            ran += 1
+        }
+        let report = std.text.join(wrong, "\n")
+        assert report == ""
+        assert ran == file.k("cases").len()
+        assert ran >= 16
+    }
+}
+
+test "a slug that isn't a whole escape is no form" {
+    let marker = "<div class=\"bd-form-embed bd-form--50%\"><a href=\"https://x.test/f\">Go</a></div>"
+    let parts = split(marker)
+    assert parts.len() == 1
+    assert parts[0] is .Html(_)
+    for s in ["<", "<div", "<div class=\"", "</div>", "<div class='bd-form-embed bd-form--x'>", "<a <div>", "é<div>"] { let _ = split(s) }
+}

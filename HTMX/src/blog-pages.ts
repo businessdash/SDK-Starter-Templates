@@ -153,7 +153,7 @@ export async function blogPostPage(url: URL, slug: string, sessionCookie: string
 					${postMeta(post, readingMinutes(post.content))}
 				</header>
 				${post.imageUrl ? html`<img alt="" class="post__cover" referrerpolicy="no-referrer" src="${post.imageUrl}" />` : ""}
-				${paywalled ? membersOnly(signInHref) : postBody(post.content)}
+				${paywalled ? membersOnly(signInHref) : await postBody(post.content, post.slug)}
 				${postCta(post)}
 				${postTags(post.tags)}
 				${likeButton({ likes: likes ?? { liked: false, likesCount: post.likes }, signedIn, likeUrl: `${here}/like`, signInHref })}

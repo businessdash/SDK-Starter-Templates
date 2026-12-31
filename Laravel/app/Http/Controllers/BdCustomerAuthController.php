@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Bd\Client;
 use App\Bd\CustomerAuth;
+use App\Bd\SignInCore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,7 +32,7 @@ use Illuminate\Http\Request;
  */
 class BdCustomerAuthController extends Controller
 {
-    private const PROVIDERS = ['apple', 'google', 'github', 'discord'];
+    private const PROVIDERS = SignInCore::PROVIDERS;
 
     private const PKCE_COOKIE = 'bd_oauth_pkce';
 
@@ -66,9 +67,22 @@ class BdCustomerAuthController extends Controller
             if (! is_array($body) || array_is_list($body) && $body !== []) {
                 return $this->problem(400, 'invalid_json', 'Check the form and try again.');
             }
+            if ($path === 'id-token' && ! in_array($body['provider'] ?? null, SignInCore::chosenProviders(), true)) {
+                return $this->problem(400, 'provider_off', 'That sign-in isn\'t offered here. Use your email instead.');
+            }
         }
 
         $answer = CustomerAuth::forward($client, $path, $body);
+        if ($path === 'options' && $answer->isAnswered()) {
+            // Only the providers BD_OAUTH_PROVIDERS chose.
+            $chosen = SignInCore::chosenProviders();
+            $options = $answer->body;
+            $options['oauth'] = array_values(array_filter((array) ($options['oauth'] ?? []), fn ($id) => in_array($id, $chosen, true)));
+            $options['apple'] = ($options['apple'] ?? false) === true && in_array('apple', $chosen, true);
+            $options['google'] = ($options['google'] ?? false) === true && in_array('google', $chosen, true);
+
+            return response()->json($options)->header('Cache-Control', 'no-store');
+        }
         if (! $answer->isSignedIn()) {
             // The business's options, a code on its way, or BD's own refusal.
             return $answer->isAnswered()
@@ -140,7 +154,8 @@ class BdCustomerAuthController extends Controller
                 ->withCookie(CustomerAuth::sessionCookie($request, $session['sessionToken'], $session['expiresAt']));
         }
 
-        if (! in_array($rest, self::PROVIDERS, true)) {
+        // Only the providers BD_OAUTH_PROVIDERS chose.
+        if (! in_array($rest, self::PROVIDERS, true) || ! in_array($rest, SignInCore::chosenProviders(), true)) {
             return $this->problem(404, 'not_found', 'Not found.');
         }
 

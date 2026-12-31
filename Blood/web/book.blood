@@ -1,0 +1,410 @@
+/// `/book` lists what can be booked and `/book/<slug>` books it: a week of open
+/// times by day in the visitor's own time zone, then their details and the
+/// event's own questions.
+///
+/// A time is a link, so the week, the choice and the back button work without
+/// JavaScript. When somebody else takes the time first, the page comes back
+/// with everything typed still there and the times that are left.
+namespace web
+
+priv const DAY: i64 = 86_400
+/// How far ahead a week link goes. The business's own limit is usually nearer.
+priv const FURTHEST_DAYS: i64 = 365
+/// A week of five-minute times is more than anyone reads.
+priv const MOST_TIMES: u64 = 400
+
+priv const SAMPLE_EVENTS: str = """
+    {"items":[{"slug":"intro-call","name":"Intro call","description":"A sample. Connect Business Dash and your event types appear here.","durationMinutes":30,"locationType":"phone"},{"slug":"site-visit","name":"Site visit","description":"Another sample.","durationMinutes":60,"locationType":"in_person","requiresApproval":true}]}
+    """
+priv const SAMPLE_QUESTIONS: str = """
+    [{"id":"q1","label":"What would you like to talk about?","fieldType":"textarea","isRequired":false}]
+    """
+
+priv fn book_shell(status: u16, title: str, content: html.Html) -> http.Response needs { bd.Site } {
+    let p = page(title, html"<div id=\"booking\">${content}</div>")
+    p.head = stylesheets(["bd-give-book.css"])
+    p.scripts = module("booking.js")
+    private_page(status, p)
+}
+
+// ── the list ─────────────────────────────────────────────────────────────
+
+pub fn book(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let connected = bd.configured()
+    let found: Option<js.Val> = if connected {
+        bd.read("scheduling:event-types", ["bd:scheduling"], { c => bd.heard(try bd.scheduling.event_types(c)) })
+    } else { js.parse(SAMPLE_EVENTS) }
+    let answered = found.is_some()
+    let all = found ?? .Null
+    let list = all.k("items").or(all.k("eventTypes")).items()
+    book_shell(200, "Book a time", html"""
+        <h1>Book a time</h1>
+        ${if !answered { html"<p class=\"notice\">Booking isn't available just now. Please try again in a minute.</p>" } else if list.len() == 0 { html"<p class=\"muted\">There is nothing to book here yet.</p>" } else { html"""
+        <ul class="grid">${html.each(list, { e => event_card(e) })}</ul>
+        """ }}
+        """)
+}
+
+priv fn event_card(e: js.Ref) -> html.Html {
+    html"""
+        <li class="card">
+          <h2><a href="/book/${bd.esc(e.k("slug").s())}">${e.k("name")}</a></h2>
+          <p class="muted">${event_facts(e)}</p>
+          <p>${e.k("description")}</p>
+        </li>
+        """
+}
+
+/// "30 minutes · Google Meet"
+pub fn event_facts(e: js.Ref) -> str {
+    let parts: Vec<str> = []
+    let n = e.k("durationMinutes").count()
+    if n > 0 { parts.push("$n ${if n == 1 { "minute" } else { "minutes" }}") }
+    let place = match e.k("locationType").s() {
+        "zoom" => "Zoom", "google_meet" => "Google Meet", "teams" => "Microsoft Teams", "bd_video" => "Video call"
+        "phone" => "Phone call", "in_person" => "In person", _ => ""
+    }
+    if place.len() > 0 { parts.push(place.clone()) }
+    if e.k("requiresApproval").yes() { parts.push("We confirm each request") }
+    forms.joined(parts, " · ")
+}
+
+// ── one event ────────────────────────────────────────────────────────────
+
+/// What is being drawn, or was just posted.
+priv struct Booking {
+    slug: str
+    event: js.Val
+    questions: js.Val
+    zone: Zone
+    /// The chosen time, in seconds since 1970.
+    at: Option<i64> = .None
+    /// The first day of the week shown.
+    week: std.time.Date
+    values: js.Val
+    problem: str = ""
+    /// The chosen time has gone: offer the others inside the form.
+    retake: bool = false
+}
+
+/// The event and its questions, or the status to answer with.
+priv fn event_of(slug: str) -> Result<js.Val, u16> needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Ok(c) = try bd.client() else {
+        let all = js.parse(SAMPLE_EVENTS) ?? .Null
+        let picked = all.k("items").at(0).own()
+        for e in all.k("items").items() { if e.k("slug").s() == slug { picked = e.own() } }
+        return .Ok(js.obj().with("eventType", move picked).with("questions", js.parse(SAMPLE_QUESTIONS) ?? .Null))
+    }
+    let key = "scheduling:event:${bd.esc(slug)}"
+    if bd.Site.cached(key, std.sys.Clock.now()) is .Some(v) { return .Ok(v) }
+    match (try bd.scheduling.event_type(c, slug)) {
+        .Ok(v) => {
+            let now = std.sys.Clock.now()
+            bd.Site.keep(key, ["bd:scheduling"], v, now.saturating_add(bd.Site.settings().cache_ttl_ms.saturating_mul(1_000_000)), now)
+            .Ok(v.clone())
+        }
+        .Err(e) => { if e.status() != 404 { std.sys.Stdio.eprintln(e.log_line()) }; .Err(if e.status() == 404 { 404 } else { 503 }) }
+    }
+}
+
+pub fn now_secs() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+/// The day the week starts on: the one asked for, never before today there and
+/// never past the furthest.
+pub fn week_start(z: Zone, asked: str) -> std.time.Date needs { std.sys.Clock } {
+    let today = std.time.days_from_civil(z.at(now_secs()).date)
+    let wanted = today
+    if (try std.time.parse_date(asked)) is .Ok(d) { wanted = std.time.days_from_civil(d) }
+    std.time.add_days(std.time.Date { year: 1970, month: 1, day: 1 }, std.num.clamp<i64>(wanted, today, today + FURTHEST_DAYS))
+}
+
+pub fn book_event(req: http.Request, slug: str) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if posted(req) && !from_this_site(req) { return refuse(403, "That form came from another site.") }
+    let found = match event_of(slug) {
+        .Ok(v) => v.clone()
+        .Err(404) => return not_found()
+        .Err(_) => return book_shell(503, "Book a time", html"""
+            <h1>Book a time</h1>
+            <p class="notice">Booking isn't available just now. Please try again in a minute.</p>
+            """)
+    }
+    if posted(req) { return book_post(req, slug, found) }
+    let zone = visitor_zone(req)
+    let b = Booking {
+        slug: slug.clone(), event: found.k("eventType").own(), questions: found.k("questions").own()
+        week: week_start(zone, query(req, "week") ?? ""), at: txt.instant(query(req, "at") ?? ""), values: js.obj(), zone
+    }
+    if b.at is .Some(at) { if at < now_secs() { b.at = .None; b.problem = "That time has passed. Pick another." } }
+    keep_zone(draw_booking(200, b), req, b.zone)
+}
+
+priv fn draw_booking(status: u16, b: Booking) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let e = b.event.r()
+    let title = "Book: ${e.k("name").s()}"
+    let step = if b.at.is_some() || b.retake { details(b) } else { week_times(b) }
+    book_shell(status, title, html"""
+        <p><a href="/book">All bookings</a></p>
+        <h1>${e.k("name")}</h1>
+        <p class="muted">${event_facts(e)}</p>
+        <p>${e.k("description")}</p>
+        ${if b.problem.len() > 0 { html"<p class=\"notice notice-error\" role=\"alert\">${b.problem}</p>" } else { none() }}
+        ${step}
+        """)
+}
+
+// ── open times ───────────────────────────────────────────────────────────
+
+/// The open times in the week from `week`, or none when they can't be read.
+pub fn week_openings(slug: str, z: Zone, week: std.time.Date) -> Option<Vec<i64>> needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let now = now_secs()
+    let from = z.midnight(week)
+    let to = z.midnight(std.time.add_days(week, 7))
+    let out: Vec<i64> = []
+    let .Ok(c) = try bd.client() else {
+        // The sample: weekday mornings.
+        for i: i64 in 0..7 {
+            let d = std.time.add_days(week, i)
+            let name = std.time.weekday_short(std.time.weekday(d))
+            if name == "Sat" || name == "Sun" { continue }
+            for half: i64 in 18..24 { let at = z.midnight(d) + half * 1800; if at > now { out.push(at) } }
+        }
+        return .Some(out)
+    }
+    let start = std.num.max<i64>(from, now)
+    let .Some(found) = bd.heard(try bd.scheduling.slots(c, slug, iso_at(start), iso_at(to))) else { return .None }
+    for s in found.k("slots").items() {
+        if out.len() >= MOST_TIMES { break }
+        if txt.instant(bd.scheduling.slot_start(s)) is .Some(at) { if at >= start && at < to { out.push(at) } }
+    }
+    out.sort()
+    .Some(out)
+}
+
+/// The list cut into days: "Friday, March 5" and its times.
+pub fn by_day(z: Zone, list: [i64]) -> Vec<(str, Vec<i64>)> {
+    let out: Vec<(str, Vec<i64>)> = []
+    let day = ""
+    let held: Vec<i64> = []
+    for at in list {
+        let name = z.day_words(at)
+        if name != day {
+            if held.len() > 0 { out.push((day.clone(), held.clone())) }
+            held = []
+            day = name.clone()
+        }
+        held.push(at)
+    }
+    if held.len() > 0 { out.push((day, held)) }
+    out
+}
+
+/// "Earlier" and "Later" around a week. `page` ends where `week=` goes.
+pub fn week_nav(z: Zone, week: std.time.Date, page: str) -> html.Html needs { std.sys.Clock } {
+    let today = z.at(now_secs()).date
+    let ahead = std.time.days_from_civil(week) - std.time.days_from_civil(today)
+    let first = z.midnight(week) + DAY / 2
+    let last = z.midnight(std.time.add_days(week, 6)) + DAY / 2
+    html"""
+        <nav class="week" aria-label="Weeks" hx-boost="true" hx-target="#booking" hx-select="#booking" hx-swap="outerHTML show:no-scroll">
+          ${if ahead > 0 { html"<a rel=\"prev\" href=\"${page}week=${std.time.format_date(std.time.add_days(week, -7))}\">Earlier</a>" } else { html"<span class=\"muted\">Earlier</span>" }}
+          <strong>${z.day_words(first)} to ${z.day_words(last)}</strong>
+          ${if ahead < FURTHEST_DAYS { html"<a rel=\"next\" href=\"${page}week=${std.time.format_date(std.time.add_days(week, 7))}\">Later</a>" } else { html"<span class=\"muted\">Later</span>" }}
+        </nav>
+        """
+}
+
+priv fn week_times(b: Booking) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let week = std.time.format_date(b.week)
+    let here = "/book/${bd.esc(b.slug)}"
+    let found = week_openings(b.slug, b.zone, b.week)
+    let failed = found.is_none()
+    let days = by_day(b.zone, found ?? [])
+    html"""
+        <h2>Pick a time</h2>
+        ${zone_menu(b.zone, here, [bd.pair("week", week)])}
+        ${week_nav(b.zone, b.week, "$here?")}
+        ${if failed { html"<p class=\"notice\">The open times couldn't be loaded. Please try again in a minute.</p>" } else if days.len() == 0 { html"<p class=\"muted\">No open times this week. Try a later one.</p>" } else { html"""
+        <div class="days" hx-boost="true" hx-target="#booking" hx-select="#booking" hx-swap="outerHTML show:#booking:top">${html.each(days, { d => html"""
+          <section>
+            <h3>${d.0}</h3>
+            <ul class="times">${html.each(d.1, { at => html"<li><a class=\"time\" href=\"${here}?week=${week}&at=${bd.esc(iso_at(at))}\">${b.zone.clock(at)}</a></li>" })}</ul>
+          </section>
+          """ })}</div>
+        """ }}
+        """
+}
+
+// ── the visitor's details ────────────────────────────────────────────────
+
+priv fn details(b: Booking) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let here = "/book/${bd.esc(b.slug)}"
+    let week = std.time.format_date(b.week)
+    let v = b.values.r()
+    let when = if b.at is .Some(at) { html"""
+        <p class="chosen"><strong>${b.zone.moment(at)}</strong> <span class="muted">(${b.zone.label()} time)</span> <a href="${here}?week=${week}">Change</a></p>
+        <input type="hidden" name="at" value="${iso_at(at)}">
+        """ } else { other_times(b, here, week) }
+    let approval = b.event.k("requiresApproval").yes()
+    let questions = b.questions.r().items()
+    html"""
+        <h2>Your details</h2>
+        <form method="post" action="${here}">
+          <input type="hidden" name="week" value="${week}">
+          <input type="hidden" name="tz" value="${b.zone.name}">
+          ${when}
+          <p class="field"><label for="book-name">Your name</label>
+            <input id="book-name" name="name" autocomplete="name" maxlength="200" required value="${v.k("name")}"></p>
+          <p class="field"><label for="book-email">Email</label>
+            <input id="book-email" name="email" type="email" autocomplete="email" maxlength="254" required value="${v.k("email")}"></p>
+          <p class="field"><label for="book-phone">Phone (optional)</label>
+            <input id="book-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" value="${v.k("phone")}"></p>
+          ${html.each(questions, { q => question(q, v) })}
+          <p class="field"><label for="book-notes">Anything else? (optional)</label>
+            <textarea id="book-notes" name="notes" maxlength="2000">${v.k("notes")}</textarea></p>
+          <p><button type="submit">${if approval { "Request this time" } else { "Book this time" }}</button></p>
+          ${if approval { html"<p class=\"muted\">We look at each request and email you when it's accepted.</p>" } else { none() }}
+        </form>
+        """
+}
+
+/// The times that are left, inside the form, so nothing typed is lost.
+priv fn other_times(b: Booking, here: str, week: str) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let days = by_day(b.zone, week_openings(b.slug, b.zone, b.week) ?? [])
+    if days.len() == 0 { return html"<p>No other times are open this week. <a href=\"${here}?week=${week}\">Look at other weeks</a>.</p>" }
+    html"""
+        <fieldset class="retake">
+          <legend>Pick another time <span class="muted">(${b.zone.label()} time)</span></legend>
+          ${html.each(days, { d => html"""
+          <p class="retake-day">${d.0}</p>
+          <div class="picks">${html.each(d.1, { at => html"<label class=\"pick\" for=\"at-${at}\"><input type=\"radio\" id=\"at-${at}\" name=\"at\" value=\"${iso_at(at)}\" required> ${b.zone.clock(at)}</label>" })}</div>
+          """ })}
+        </fieldset>
+        """
+}
+
+/// A question's choices. The dashboard keeps them as JSON in a text.
+priv fn choices_of(q: js.Ref) -> Vec<str> {
+    let raw = js.parse(q.k("optionsJson").s()) ?? .Null
+    let list = if raw.r().is_obj() { raw.k("options") } else { raw.r() }
+    let out: Vec<str> = []
+    for o in list.items() {
+        let label = if o.is_str() { o.s() } else { o.k("label").or(o.k("value")).s() }
+        if label.len() > 0 && out.len() < 100 { out.push(label) }
+    }
+    out
+}
+
+/// One of the event's own questions. Its box is named by its id.
+priv fn question(q: js.Ref, v: js.Ref) -> html.Html {
+    let name = "q.${q.k("id").s()}"
+    let must = q.k("isRequired").yes()
+    let label = "${q.k("label").s()}${if must { "" } else { " (optional)" }}"
+    let said = v.k(name)
+    let list = choices_of(q)
+    match q.k("fieldType").s() {
+        "textarea" => html"""
+            <p class="field"><label for="${name}">${label}</label>
+              <textarea id="${name}" name="${name}" maxlength="2000"${html.flag("required", must)}>${said}</textarea></p>
+            """
+        "select" => {
+            let options = html.each(list, { o => html"<option value=\"${o}\"${html.flag("selected", o == said.s())}>${o}</option>" })
+            html"""
+                <p class="field"><label for="${name}">${label}</label>
+                  ${with_options(html"<select id=\"${name}\" name=\"${name}\"${html.flag("required", must)}></select>", html.Html.concat([html"<option value=\"\">Choose one</option>", options]))}</p>
+                """
+        }
+        "checkbox" => if list.len() == 0 { html"""
+            <p><label for="${name}"><input type="checkbox" id="${name}" name="${name}" value="Yes"${html.flag("required", must)}${html.flag("checked", said.s() == "Yes")}> ${label}</label></p>
+            """ } else { html"""
+            <fieldset class="picks">
+              <legend>${label}</legend>
+              ${html.each(list, { o => html"<label class=\"pick\" for=\"${name}.${o}\"><input type=\"checkbox\" id=\"${name}.${o}\" name=\"${name}\" value=\"${o}\"${html.flag("checked", forms.is_one(said.s().split("\n"), o))}> ${o}</label>" })}
+            </fieldset>
+            """ }
+        kind => html"""
+            <p class="field"><label for="${name}">${label}</label>
+              <input id="${name}" name="${name}" type="${if kind == "phone" { "tel" } else { "text" }}" maxlength="500"${html.flag("required", must)} value="${said}"></p>
+            """
+    }
+}
+
+// ── the post ─────────────────────────────────────────────────────────────
+
+priv fn book_post(req: http.Request, slug: str, found: js.Val) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let post = forms.read_post(req.header("content-type") ?? "", req.body_bytes())
+    let zone = zone_named(post.text("tz")) ?? visitor_zone(req)
+    let values = js.obj()
+    let limits: Vec<(str, u64)> = [("name", 200), ("email", 254), ("phone", 40), ("notes", 2000)]
+    for l in limits { values.set(l.0, .Str(txt.take(txt.trim(post.text(l.0)), l.1))) }
+
+    let problem = ""
+    let answers = js.list()
+    for q in found.k("questions").items() {
+        let id = q.k("id").s()
+        let name = "q.$id"
+        let list = choices_of(q)
+        let kind = q.k("fieldType").s()
+        // A choice is one the business offers, whatever was sent.
+        let said: Vec<str> = []
+        for x in post.texts(name) {
+            let t = txt.take(txt.trim(x), 2000)
+            if t.len() > 0 && (list.len() == 0 || (kind != "select" && kind != "checkbox") || list.contains(t)) && !said.contains(t) { said.push(t) }
+        }
+        values.set(name, .Str(forms.joined(said, "\n")))
+        if said.len() > 0 { answers.push(js.obj().with_s("questionId", id).with_s("valueText", forms.joined(said, ", "))) }
+        else if q.k("isRequired").yes() && problem.len() == 0 { problem = "Answer \"${q.k("label").s()}\"." }
+    }
+    let at = txt.instant(post.text("at"))
+    let b = Booking { slug: slug.clone(), event: found.k("eventType").own(), questions: found.k("questions").own(), week: week_start(zone, post.text("week")), at, values, zone }
+    if !forms.email_ok(b.values.k("email").s()) { problem = "Add an email address like name@example.com." }
+    if b.values.k("name").s().len() == 0 { problem = "Add your name." }
+    let gone = (at ?? 0) < now_secs()
+    if gone {
+        b.at = .None
+        b.retake = true
+        problem = if at.is_none() { "Pick a time." } else { "That time has passed. Pick another." }
+    }
+    if problem.len() > 0 { b.problem = problem; return draw_booking(422, b) }
+
+    let .Ok(c) = try bd.client() else {
+        b.problem = "This is a sample page, so nothing was booked. Connect Business Dash to take bookings."
+        return draw_booking(200, b)
+    }
+    let invitee = js.obj().with_s("name", b.values.k("name").s()).with_s("email", b.values.k("email").s())
+        .with_opt("phone", b.values.k("phone").text()).with_s("timezone", b.zone.name)
+    let input = js.obj().with_s("eventTypeSlug", slug).with_s("startAt", iso_at(at ?? 0)).with("invitee", move invitee)
+        .with("answers", move answers).with_opt("notes", b.values.k("notes").text())
+    match (try bd.scheduling.book(c, input)) {
+        .Ok(made) => booked(req, b, made)
+        .Err(e) => {
+            if bd.scheduling.is_taken(e) {
+                b.at = .None
+                b.retake = true
+                b.problem = "Somebody just took that time. Pick another; everything you typed is still here."
+                return draw_booking(409, b)
+            }
+            std.sys.Stdio.eprintln("${e.log_line()}${if e.status() == 400 { ": ${e.message()}" } else { "" }}")
+            b.problem = "Your booking didn't go through. Try again in a moment."
+            draw_booking(502, b)
+        }
+    }
+}
+
+/// Booked or requested. The three tokens go into the visitor's cookie, and the
+/// page that shows the booking reads it back from Business Dash.
+priv fn booked(req: http.Request, b: Booking, made: js.Val) -> http.Response needs { bd.Site } {
+    let held = Held3 { manage: made.k("manageToken").s(), reschedule: made.k("rescheduleToken").s(), cancel: made.k("cancelToken").s() }
+    let price = made.k("payment").k("amountCents").int()
+    if price.is_none() && token_ok(held.manage) { return keep_booking(redirect("$BOOKING_PATH?done=new"), req, held) }
+    let pending = made.k("awaitingApproval").yes() || made.k("status").s() == "pending"
+    let r = book_shell(200, "Your booking", html"""
+        <h1>${if pending { "Requested" } else { "Booked" }}</h1>
+        <p><strong>${b.zone.moment(b.at ?? 0)}</strong> <span class="muted">(${b.zone.label()} time)</span></p>
+        ${if price is .Some(n) { html"""
+        <p class="notice" role="status">This time costs ${money.cents(.Some(n), made.k("payment").k("currency").s())} and isn't confirmed until it's paid. This page can't take the payment, so please <a href="/#contact">get in touch</a> to pay.</p>
+        """ } else { none() }}
+        <p>The details are on their way to ${b.values.k("email")}.</p>
+        ${if token_ok(held.manage) { html"<p><a href=\"/book/manage\">Change or cancel it</a></p>" } else { none() }}
+        """)
+    if token_ok(held.manage) { keep_booking(move r, req, held) } else { r }
+}

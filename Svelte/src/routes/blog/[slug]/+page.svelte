@@ -55,7 +55,7 @@
 			<MembersOnly signInHref={data.signInHref} />
 		{:else}
 			<!-- Rebuilt from an allowlist on the server: see #lib/bd/blog.ts. -->
-			<PostBody html={data.html} />
+			<PostBody html={data.html} slug={data.post.slug} forms={data.forms} />
 		{/if}
 
 		<PostCta post={data.post} />
@@ -97,5 +97,12 @@
 		border-radius: 1rem;
 		object-fit: cover;
 		max-height: 32rem;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.post__back {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+		}
 	}
 </style>

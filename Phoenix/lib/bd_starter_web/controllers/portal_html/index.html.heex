@@ -1,29 +1,61 @@
-<h1>My account</h1>
+<%!--
+  The customer's dashboard: their plan, their jobs (each can be reviewed), and
+  their account. The words come from BdStarter.CustomerAccount.
+--%>
+<div class="account-head">
+  <div>
+    <h1>My account</h1>
+    <p :if={@user["firstName"] not in [nil, ""]}>Welcome back, {@user["firstName"]}.</p>
+    <p :if={@user["firstName"] in [nil, ""]}>Your jobs, quotes, and invoices live here.</p>
+    <p class="muted">Signed in as {@user["email"] || "a customer"}.</p>
+  </div>
+  <a href="/api/bd-auth/sign-out">Sign out</a>
+</div>
 
-<p>Signed in as {(@user && @user["email"]) || "a customer"}.</p>
-<a href="/api/bd-auth/sign-out">Sign out</a>
-· <a href="/api/bd-auth/delete-account">Delete my account</a>
-
-<section>
-  <h2>Your work</h2>
-  <% jobs = (@work && @work["jobs"]) || [] %>
-  <ul :if={jobs != []}>
-    <li :for={job <- jobs}>{job["name"]} — {job["status"]}</li>
-  </ul>
-  <p :if={jobs == []} class="muted">Nothing here yet.</p>
+<section :if={@plan_section}>
+  <h2>Your plan</h2>
+  <div class="card">
+    <.plan :if={@plan_section.plan} plan={@plan_section.plan} />
+    <p :if={@plan_section.none} class="muted">You don't have a plan yet.</p>
+    <a :if={@plan_section.none and @plan_section.offers} class="button" href={~p"/subscriptions"}>
+      See plans
+    </a>
+    <p :if={@plan_section.failed} class="notice notice-error" role="alert">
+      We couldn't change your plan. Please try again.
+    </p>
+  </div>
 </section>
 
+<%= cond do %>
+  <% is_nil(@work) -> %>
+    <p class="notice notice-error" role="alert">
+      We couldn't load your jobs just now. Please try again in a minute.
+    </p>
+  <% @work.unlinked -> %>
+    <p class="muted">
+      We couldn't find any jobs linked to your account yet. Once we've started work for you, it'll show up here.
+    </p>
+  <% @work.current == [] and @work.past == [] -> %>
+    <p class="muted">You don't have any jobs yet.</p>
+  <% true -> %>
+    <section :if={@work.current != []}>
+      <h2>Current jobs</h2>
+      <ul class="account-jobs">
+        <.job_card :for={job <- @work.current} job={job} draft={@draft} />
+      </ul>
+    </section>
+    <section :if={@work.past != []}>
+      <h2>Past jobs</h2>
+      <ul class="account-jobs">
+        <.job_card :for={job <- @work.past} job={job} draft={@draft} />
+      </ul>
+    </section>
+<% end %>
+
 <section>
-  <h2>Leave a review</h2>
-  <form method="post" action={~p"/my-account/review"}>
-    <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
-    <label>
-      Rating
-      <select name="rating">
-        <option :for={n <- 5..1//-1} value={n}>{n}</option>
-      </select>
-    </label>
-    <textarea name="body" required placeholder="How did we do?"></textarea>
-    <button type="submit">Submit</button>
-  </form>
+  <h2>Review our business</h2>
+  <.review_form draft={@draft} />
 </section>
+
+<p><a href={~p"/members"}>Members page</a></p>
+<p class="muted"><a href="/api/bd-auth/delete-account">Delete my account</a></p>

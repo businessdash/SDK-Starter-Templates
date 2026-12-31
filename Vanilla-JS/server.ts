@@ -35,8 +35,13 @@ import {
 	getTenantSession,
 } from "@businessdash/sdk";
 import { createGenericRevalidateHandler } from "@businessdash/sdk/adapters/revalidate";
+import { splitPostForms } from "@businessdash/sdk/blog"; // [bd-line:blog]
 import { llmsTxtHandler } from "@businessdash/sdk/distribution";
 import { mcpHandler, mcpManifestHandler } from "@businessdash/sdk/mcp";
+// [bd:subscriptions]
+import { blocked, type PaywallAccess } from "@businessdash/sdk/paywall";
+import { planPage } from "@businessdash/sdk/plans";
+// [/bd:subscriptions]
 import { localBusiness, renderJsonLdToHtml, website } from "@businessdash/sdk/seo";
 
 import {
@@ -143,9 +148,14 @@ const authHandler =
 		? createAuthHandler({
 				baseUrl: packageBase,
 				apiKey,
+				// For the logo in the header (`branding`).
+				siteId,
 				...(callbackUrl ? { callbackUrl } : {}),
 				defaultReturnTo: "/my-account",
 				signOutReturnTo: "/",
+				// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+				// Unset or empty: email and password only.
+				oauthProviders: process.env.BD_OAUTH_PROVIDERS ?? "",
 			})
 		: null;
 
@@ -245,6 +255,38 @@ function portalFor(session: Session) {
 	return client.customerPortal(session.organizationId).withSession(session.token);
 }
 
+// [bd:subscriptions]
+/**
+ * Whether this visitor may see something kept for paying customers: a plan's
+ * key or an unlock's name, or `null` for any plan. If not, `href` is where to
+ * send them: to sign in and back to `returnTo`, or to the plans. A yes is kept
+ * for five minutes; a no is asked again every time.
+ */
+async function checkPaywall(req: Request, name: string | null, returnTo: string): Promise<PaywallAccess> {
+	if (!apiKey || !packageBase) return blocked("sign_in", { returnTo });
+	return createBdApiClient({ apiKey, baseUrl: packageBase }).paywall(name, getCookie(req, SESSION_COOKIE) ?? "", { returnTo });
+}
+
+/**
+ * /members, a page for customers with a plan. For one plan or unlock, put its
+ * key where `null` is. What's paid for is written here, after the check:
+ * everyone can read the files in public/.
+ */
+async function membersPage(req: Request, origin: string): Promise<Response> {
+	const access = await checkPaywall(req, null, "/members");
+	if (!access.allowed) return new Response(null, { status: 303, headers: { Location: access.href, "Cache-Control": "no-store" } });
+	const response = await pageShell({
+		origin,
+		title: "Members",
+		html: `<header class="page__head"><h1 class="page__title">Members</h1></header>
+    <p>Thank you for being a member. Only customers with a plan can see this page.</p>
+    <p>You can see or cancel your plan in <a href="/my-account">your account</a>.</p>`,
+	});
+	response.headers.set("Cache-Control", "private, no-store");
+	return response;
+}
+// [/bd:subscriptions]
+
 // ── JSON-LD + HTML shell for server-rendered pages ─────────────────
 
 function esc(s: string): string {
@@ -280,7 +322,7 @@ async function siteJsonLd(origin: string): Promise<string> {
 
 function navHtml(): string {
 	return `<header class="docnav">
-  <a class="docnav__brand" href="/">BD&nbsp;Starter</a>
+  <a class="docnav__brand" href="/"><bd-logo>BD&nbsp;Starter</bd-logo></a>
   <nav class="docnav__links">
     <!-- [bd:store] -->
     <a href="/store">Store</a>
@@ -305,13 +347,15 @@ function navHtml(): string {
 </header>`;
 }
 
-/** Server-render an HTML shell that loads a single page ES module. JSON-LD
+/** Server-render an HTML shell that loads a single page ES module, or that
+ *  already holds the page (`html`, trusted: yours, never a visitor's). JSON-LD
  *  is injected here so crawlers see it without running any client JS. */
 async function pageShell(opts: {
 	origin: string;
 	title: string;
 	description?: string;
-	module: string;
+	module?: string;
+	html?: string;
 	/** Another stylesheet the page needs (the shop's or the blog's). */
 	css?: string;
 }): Promise<Response> {
@@ -329,20 +373,21 @@ async function pageShell(opts: {
        container background is intentionally transparent — the template owns it. -->
   <link rel="stylesheet" href="/bd-forms.css" />
   <link rel="stylesheet" href="/tailwind.css" /><!-- [bd-line:tailwind] -->
+  <script type="module" src="/shop/logo-element.js"></script>
   ${publicConfigScript()}
   ${jsonLd}
 </head>
 <body>
   <div id="banner-root"></div>
   ${navHtml()}
-  <main id="app" class="page"><p class="page__loading">Loading…</p></main>
+  <main id="app" class="page">${opts.html ?? '<p class="page__loading">Loading…</p>'}</main>
   <script type="module">
     import { mountBanner } from "/banner.js";
     import { mountSetupBanner } from "/setup-banner.js";
-    import render from "/pages/${opts.module}.js";
+    ${opts.module ? `import render from "/pages/${opts.module}.js";` : ""}
     mountBanner(document.getElementById("banner-root"));
     mountSetupBanner();
-    render(document.getElementById("app"));
+    ${opts.module ? `render(document.getElementById("app"));` : ""}
   </script>
 </body>
 </html>`;
@@ -577,8 +622,10 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 				data: Record<string, unknown>;
 				submitterEmail?: string;
 				submitterName?: string;
+				source?: string;
 			};
 			const result = await bd.forms.submit(body.slug, body.data, {
+				source: body.source,
 				submitterEmail: body.submitterEmail,
 				submitterName: body.submitterName,
 				// The signed-in customer, if any: rows this form adds to a table
@@ -650,38 +697,38 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 	// [/bd:store]
 
 	// [bd:subscriptions]
+	// What the plans page shows. With no keys, or no plan published yet, that's
+	// sample plans; a call that fails stays an error.
 	"GET /api/bd/subscriptions": async (req) => {
-		if (!bd) return notConfigured();
 		try {
-			const result = await cached("subscriptions", ["bd:catalog", "bd:subscriptions"], () =>
-				bd.subscriptions.list(),
-			);
-			// Subscribing needs a signed-in customer; anyone else signs in first.
-			return json({ ...result, signedIn: (await getSession(req)) !== null });
+			const { items } = bd
+				? await cached("subscriptions", ["bd:catalog", "bd:subscriptions"], () => bd.subscriptions.listPlans())
+				: { items: [] };
+			return json(planPage(items, { period: new URL(req.url).searchParams.get("billing"), locale: "en-US" }));
 		} catch (err) {
 			return errResponse(err);
 		}
 	},
 
-	// Hand the signed-in customer to Stripe-hosted Checkout in subscription
-	// mode. A plan is the customer's own, so a visitor gets the sign-in link.
+	// The checkout page for one price. A plan is the customer's own, so a
+	// visitor is sent to sign in and comes back to the plans.
 	"POST /api/bd/subscriptions/checkout": async (req) => {
 		if (!apiKey || !packageBase) return notConfigured();
-		const session = await getSession(req);
-		if (!session) return json({ signIn: "/my-account?next=/subscriptions" });
 		try {
-			const body = (await req.json()) as { planId: string };
-			const origin = new URL(req.url).origin;
-			// The session rides as a header, so the checkout is the customer's own.
-			const client = createBdApiClient({
-				apiKey,
-				baseUrl: packageBase,
-				defaultHeaders: { "X-BD-Session-Token": session.token },
-			});
-			const result = await client.subscriptions.startCheckout(body.planId, {
-				successUrl: `${origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
-				cancelUrl: `${origin}/subscriptions`,
-			});
+			const body = (await req.json()) as { planId: string; priceId: string; billing?: string };
+			const plans = body.billing === "year" ? "/subscriptions?billing=year" : "/subscriptions";
+			const session = await getSession(req);
+			if (!session) return json({ url: `/my-account?next=${encodeURIComponent(plans)}` });
+			// The browser says which address the customer is on: behind a proxy, the
+			// request's own URL can be the server's local one.
+			const origin = req.headers.get("origin") ?? new URL(req.url).origin;
+			const result = await createBdApiClient({ apiKey, baseUrl: packageBase })
+				.subscriptions.withSession(session.token)
+				.startCheckout(body.planId, {
+					priceId: body.priceId,
+					successUrl: `${origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
+					cancelUrl: `${origin}${plans}`,
+				});
 			return json({ url: result.stripeUrl });
 		} catch (err) {
 			return errResponse(err);
@@ -870,11 +917,12 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 		const token = getCookie(req, VISITOR_COOKIE);
 		if (!token) return json({ error: "Your cart is empty." }, 400);
 		try {
-			const body = (await req.json()) as { origin: string; customerEmail?: string };
+			const body = (await req.json()) as { customerEmail?: string };
+			const origin = req.headers.get("origin") ?? new URL(req.url).origin;
 			const result = await bd.checkout.forVisitor(token).start({
 				...(body.customerEmail ? { customerEmail: body.customerEmail } : {}),
-				successUrl: `${body.origin}/store?session_id={CHECKOUT_SESSION_ID}`,
-				cancelUrl: `${body.origin}/cart`,
+				successUrl: `${origin}/store?session_id={CHECKOUT_SESSION_ID}`,
+				cancelUrl: `${origin}/cart`,
 			});
 			return json({ url: result.stripeUrl });
 		} catch (err) {
@@ -899,7 +947,10 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 		const session = await getSession(req);
 		if (!session) return json({ signedIn: false, work: null });
 		try {
-			const work = await portalFor(session).getWork();
+			// Null when it can't be read: the page says so, and shows the rest.
+			const work = await portalFor(session)
+				.getWork()
+				.catch(() => null);
 			let plan = null;
 			// [bd:subscriptions]
 			plan = await portalFor(session)
@@ -907,7 +958,7 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 				.then((r) => r.subscription)
 				.catch(() => null);
 			// [/bd:subscriptions]
-			return json({ signedIn: true, user: session.user, work, plan });
+			return json({ signedIn: true, user: session.user, work, plan }, 200, { "Cache-Control": "no-store" });
 		} catch (err) {
 			return errResponse(err);
 		}
@@ -917,9 +968,10 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
 		const session = await getSession(req);
 		if (!session) return json({ error: "Sign in to leave a review." }, 401);
 		try {
-			const body = (await req.json()) as { rating: number; body: string; jobId?: string | null };
+			const body = (await req.json()) as { rating: number; title?: string; body: string; jobId?: string | null };
 			const result = await portalFor(session).submitReview({
 				rating: body.rating,
+				...(body.title ? { title: body.title } : {}),
 				body: body.body,
 				...(body.jobId ? { jobId: body.jobId } : {}),
 			});
@@ -1049,7 +1101,7 @@ const patternRoutes: Array<{
 	// [/bd:store]
 	// [bd:blog]
 	// One post, ready for the page: its HTML is rebuilt from an allowlist here
-	// (`safePostHtml`), so only that reaches the browser. Likes and comments
+	// (`safePostHtml`), so only that reaches the browser, and cut at its forms. Likes and comments
 	// come along; `liked` and `signedIn` are this visitor's own.
 	{
 		method: "GET",
@@ -1085,7 +1137,8 @@ const patternRoutes: Array<{
 					ctaHref: post.ctaHref,
 					ctaDescription: post.ctaDescription,
 				},
-				html: safePostHtml(post.content),
+				// Its text and its forms, in order: see public/sections/blog/post-body.js.
+				parts: splitPostForms(safePostHtml(post.content)),
 				minutes: readingMinutes(post.content),
 				paywalled: access === "paywall",
 				likes: likes ?? { liked: false, likesCount: post.likes },
@@ -1196,7 +1249,7 @@ async function matchHtmlPage(pathname: string, origin: string): Promise<Response
 		// [/bd:store]
 		// [bd:subscriptions]
 		case "/subscriptions":
-			return pageShell({ origin, title: "Plans", description: "Subscription plans.", module: "subscriptions" });
+			return pageShell({ origin, title: "Plans", description: "Our plans and what each one includes.", module: "subscriptions", css: "/bd-plans.css" });
 		// [/bd:subscriptions]
 		// [bd:blog]
 		case "/blog":
@@ -1263,32 +1316,44 @@ async function serveStatic(pathname: string): Promise<Response | null> {
  * sheet leaves it transparent.
  */
 /**
- * The SDK's sign-in screen (`mountBdSignIn`) for the browser. Pages here load
- * plain ES modules with no bundler, and a bare `@businessdash/sdk/sign-in`
- * import doesn't resolve in a browser — so the server bundles it once
- * (Bun.build, ~10 KB gzipped) and serves it at /_sdk/sign-in.js.
+ * The parts of the SDK the browser loads. Pages here load plain ES modules
+ * with no bundler, and a bare `@businessdash/sdk/…` import doesn't resolve in
+ * a browser, so the server bundles each one once (Bun.build) and serves it at
+ * `/_sdk/<name>.js`. Only the ones named here are served.
  */
-let signInBundle: Promise<string | null> | null = null;
-async function serveSdkSignIn(): Promise<Response> {
-	signInBundle ??= (async () => {
-		try {
-			const built = await Bun.build({
-				entrypoints: [Bun.resolveSync("@businessdash/sdk/sign-in", import.meta.dir)],
-				target: "browser",
-				format: "esm",
-				minify: true,
-			});
-			const out = built.outputs.find((o) => o.kind === "entry-point");
-			return built.success && out ? await out.text() : null;
-		} catch (err) {
-			console.error("[bd] couldn't bundle @businessdash/sdk/sign-in", err);
-			return null;
-		}
-	})();
-	const code = await signInBundle;
+const SDK_BUNDLES: Record<string, string> = {
+	"/_sdk/analytics.js": "@businessdash/sdk/analytics-core",
+	"/_sdk/client.js": "@businessdash/sdk",
+	"/_sdk/element.js": "@businessdash/sdk/element",
+	"/_sdk/sign-in.js": "@businessdash/sdk/sign-in",
+};
+const sdkBundles = new Map<string, Promise<string | null>>();
+
+async function bundleSdk(entry: string): Promise<string | null> {
+	try {
+		const built = await Bun.build({
+			entrypoints: [Bun.resolveSync(entry, import.meta.dir)],
+			target: "browser",
+			format: "esm",
+			minify: true,
+		});
+		const out = built.outputs.find((o) => o.kind === "entry-point");
+		return built.success && out ? await out.text() : null;
+	} catch (err) {
+		console.error(`[bd] couldn't bundle ${entry}`, err);
+		return null;
+	}
+}
+
+async function serveSdkBundle(pathname: string): Promise<Response | null> {
+	const entry = SDK_BUNDLES[pathname];
+	if (!entry) return null;
+	const bundle = sdkBundles.get(entry) ?? bundleSdk(entry);
+	sdkBundles.set(entry, bundle);
+	const code = await bundle;
 	if (!code) {
-		signInBundle = null;
-		return new Response("// @businessdash/sdk/sign-in isn't available\n", {
+		sdkBundles.delete(entry);
+		return new Response(`// ${entry} isn't available\n`, {
 			status: 503,
 			headers: { "Content-Type": "text/javascript; charset=utf-8" },
 		});
@@ -1315,6 +1380,8 @@ const ELEMENT_BUNDLES: Record<string, string> = {
 	"/shop/blog-elements.js": "./lib/shop/blog-elements.ts",
 	// [/bd:blog]
 	"/shop/reviews-elements.js": "./lib/shop/reviews-elements.ts",
+	"/shop/logo-element.js": "./lib/shop/logo-element.ts",
+	"/shop/form-element.js": "./lib/shop/form-element.ts",
 };
 const elementBundles = new Map<string, Promise<string | null>>();
 async function serveElements(pathname: string): Promise<Response | null> {
@@ -1373,6 +1440,17 @@ async function serveHome(): Promise<Response | null> {
 	return new Response(injected, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 }
 
+/** Any address this site doesn't have, with the 404 search engines need. */
+async function notFoundPage(origin: string): Promise<Response> {
+	const page = await pageShell({
+		origin,
+		title: "Page not found",
+		html: `<header class="page__head"><h1 class="page__title">Page not found</h1>
+    <p class="page__sub">There's nothing at this address. <a href="/">Go to the home page</a>.</p></header>`,
+	});
+	return new Response(page.body, { status: 404, headers: page.headers });
+}
+
 // ── dispatch ────────────────────────────────────────────────────────
 
 const server = Bun.serve({
@@ -1416,7 +1494,10 @@ const server = Bun.serve({
 		// SDK form stylesheet (served from the installed package).
 		if (method === "GET" && pathname === "/bd-forms.css") return serveFormsCss();
 		if (method === "GET" && pathname === "/tailwind.css") return tailwindCss(); // [bd-line:tailwind]
-		if (method === "GET" && pathname === "/_sdk/sign-in.js") return serveSdkSignIn();
+		if (method === "GET" && pathname.startsWith("/_sdk/")) {
+			const bundle = await serveSdkBundle(pathname);
+			if (bundle) return bundle;
+		}
 		if (method === "GET" && pathname.startsWith("/shop/")) {
 			const elements = await serveElements(pathname);
 			if (elements) return elements;
@@ -1442,12 +1523,11 @@ const server = Bun.serve({
 			// Static assets.
 			const file = await serveStatic(pathname);
 			if (file) return file;
+			if (pathname === "/members") return membersPage(req, url.origin); // [bd-line:subscriptions]
 			// Server-rendered feature pages.
 			const page = await matchHtmlPage(pathname, url.origin);
 			if (page) return page;
-			// Fallback to the (injected) home shell.
-			const fallback = await serveHome();
-			if (fallback) return fallback;
+			if (!pathname.startsWith("/api/")) return notFoundPage(url.origin);
 		}
 		return json({ error: "Not found" }, 404);
 	},

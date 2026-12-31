@@ -1,0 +1,73 @@
+/// Whether a customer may see something kept for paying ones. Business Dash
+/// decides. A yes is kept in this server's memory for five minutes, so pages
+/// don't ask every time. A no never is: someone who has just paid gets in on
+/// their next page, without signing out.
+namespace bd
+
+priv const PAID_NS: u64 = 300_000_000_000
+
+/// `reason` when they're in: `plan`, `unlock` or `staff`. When they aren't:
+/// `sign_in` (nobody is signed in), `upgrade` (signed in, without it) or
+/// `unavailable` (Business Dash couldn't say).
+pub struct PaywallAccess { allowed: bool, reason: str }
+
+/// `name` is a plan's key or id, or an unlock's name. "" is any plan.
+pub fn paywall(session: Option<str>, name: str) -> PaywallAccess needs { Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(token) = session.clone() else { return shut("sign_in") }
+    let key = paywall_key(token, name)
+    if Site.paid(key, std.sys.Clock.now()) is .Some(reason) { return PaywallAccess { allowed: true, reason } }
+    let access = ask_paywall(token, name)
+    if access.allowed {
+        let now = std.sys.Clock.now()
+        Site.keep_paid(key, access.reason, now.saturating_add(PAID_NS), now)
+    }
+    access
+}
+
+/// The same, asked again even if the answer was yes a minute ago.
+pub fn paywall_fresh(session: Option<str>, name: str) -> PaywallAccess needs { Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if session is .Some(token) { Site.drop_paid(paywall_key(token, name)) }
+    paywall(session, name)
+}
+
+priv fn shut(reason: str) -> PaywallAccess { PaywallAccess { allowed: false, reason: reason.clone() } }
+
+/// Hashed, so no session token sits in the memory. The length keeps a token
+/// and a name from running together.
+priv fn paywall_key(token: str, name: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str("${token.len()}:${token}:${name}"))
+    std.enc.base64_str(digest, .UrlNoPad)
+}
+
+/// Anything unexpected stays closed.
+priv fn ask_paywall(token: str, name: str) -> PaywallAccess needs { Site, http.Client, std.sys.Stdio } {
+    let .Ok(c) = try client() else { return shut("unavailable") }
+    match (try portal(c, token, .None).paywall(name)) {
+        .Ok(answer) => {
+            let .Some(allowed) = answer.k("allowed").boolean() else { return shut("unavailable") }
+            if !allowed { return shut("upgrade") }
+            let how = answer.k("reason").s()
+            PaywallAccess { allowed: true, reason: if how == "unlock" || how == "staff" { how.clone() } else { "plan" } }
+        }
+        .Err(e) => {
+            // A session that has expired is a visitor who has to sign in again.
+            if e.status() == 401 { return shut("sign_in") }
+            std.sys.Stdio.eprintln(e.log_line())
+            shut("unavailable")
+        }
+    }
+}
+
+test "who got in is kept until its time, for that customer and name" {
+    provide { SiteLive(Settings {}) } {
+        let key = paywall_key("tok", "pro")
+        assert !key.contains("tok")
+        assert key != paywall_key("tok", "") && key != paywall_key("other", "pro") && paywall_key("a", "b:c") != paywall_key("a:b", "c")
+        Site.keep_paid(key, "staff", 100, 0)
+        assert Site.paid(key, 99) == .Some("staff")
+        assert Site.paid(key, 100).is_none()
+        assert Site.paid(paywall_key("other", "pro"), 50).is_none()
+        Site.drop_paid(key)
+        assert Site.paid(key, 50).is_none()
+    }
+}

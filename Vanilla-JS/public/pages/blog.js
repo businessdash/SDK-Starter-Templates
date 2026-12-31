@@ -50,7 +50,7 @@ export default async function render(root) {
 		return `/blog?${query}`;
 	}
 
-	root.replaceChildren(
+	const view = [
 		el("div", { class: "bd-section__lead" }, [
 			el("span", { class: "bd-section__eyebrow" }, ["Blog"]),
 			el("h1", { class: "bd-section__title" }, [active?.name ?? "From the blog"]),
@@ -73,5 +73,7 @@ export default async function render(root) {
 					el("a", { class: "bd-btn bd-btn--ghost", href: nextHref(nextCursor) }, ["Older posts"]),
 				])
 			: null,
-	);
+	];
+	// replaceChildren prints a null as the word "null".
+	root.replaceChildren(...view.filter((node) => node !== null));
 }

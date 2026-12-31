@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <.live_title default="BD Phoenix starter">{assigns[:page_title]}</.live_title>
+    <.live_title default="Your Business">{assigns[:page_title]}</.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/app.css"} />
     <%!--
       Forms and quizzes are drawn on this server (BdStarterWeb.FormLive and
@@ -13,8 +13,10 @@
       CDN link has no lockfile, so @latest would roll this page forward on
       somebody else's release.
     --%>
-    <link rel="stylesheet" href="https://esm.sh/@businessdash/sdk@1.0.1/bd-forms.css" />
+    <link rel="stylesheet" href="https://esm.sh/@businessdash/sdk@1.2.0/bd-forms.css" />
     <link phx-track-static rel="stylesheet" href={~p"/forms.css"} />
+    <%!-- The plans page, and the note in place of what's kept for paying customers. --%>
+    <link phx-track-static rel="stylesheet" href={~p"/bd-plans.css"} />
     <%!-- The store's, the blog's and the reviews' pages: their styles, and the elements that draw them. --%>
     <link
       :if={assigns[:store_nav] || assigns[:blog] || assigns[:reviews_page]}

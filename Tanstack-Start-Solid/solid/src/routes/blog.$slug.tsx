@@ -96,7 +96,7 @@ function BlogPost() {
 									when={!v().paywalled}
 									fallback={<MembersOnly signInHref={signInHref()} />}
 								>
-									<PostBody html={v().html} />
+									<PostBody forms={v().forms} html={v().html} slug={v().post.slug} />
 								</Show>
 								<Show when={v().post.ctaHref && v().post.ctaLabel}>
 									<PostCta

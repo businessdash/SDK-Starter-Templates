@@ -70,7 +70,7 @@ const GAP = 24
  * taller than the keyboard's bottom. Each reading can only place the
  * keyboard too low, so the higher of the two is right either way.
  */
-function keyboardTopInWindow(k: KeyboardMetrics): number {
+export function keyboardTopInWindow(k: KeyboardMetrics): number {
   return Math.min(k.screenY, Dimensions.get('window').height - k.height)
 }
 

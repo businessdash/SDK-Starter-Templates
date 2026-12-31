@@ -1,0 +1,858 @@
+/// Business Dash's form rules, ported line for line from the server's own
+/// validator by way of the other ports.
+///
+/// The server is the authority and runs all of this again on submit. Running
+/// it here first means a visitor learns "this is required" next to the field,
+/// and is never told something the server would then contradict, so its quirks
+/// are kept.
+///
+/// Values are an object: field id to JSON value. `records` holds the loaded
+/// options of collection fields, for a condition on a record's column.
+namespace forms
+
+priv const MOST_TEXT: u64 = 50_000
+priv const MOST_ITEMS: u64 = 500
+priv const MOST_DATE: u64 = 64
+
+/// At most this many files across every file field in one submission.
+pub const FORM_FILES: u64 = 5
+
+/// Layout and static copy: nothing to answer.
+priv const LAYOUT: [str; 13] = ["title", "subtitle", "separator", "flex_row", "input_group", "condition_block", "or_condition", "image", "richtext", "body_text", "bullet_list", "table", "reference_value"]
+
+pub fn layout_only(kind: str) -> bool { is_one(LAYOUT, kind) }
+/// Never checked for an answer: layout, and values nobody types.
+pub fn static_or_layout(kind: str) -> bool { is_one(LAYOUT, kind) || kind == "stepper" || kind == "calculation" }
+
+// ── patterns ─────────────────────────────────────────────────────────────
+
+enum Pattern { Plain(regex.Matcher), Full(regex.PcreMatcher), Broken }
+
+priv fn plain(source: str) -> Pattern {
+    match try regex.Matcher.compile(source, regex.CompileOptions {}) { .Ok(m) => .Plain(move m), .Err(_) => .Broken }
+}
+
+/// An author's pattern: a bare source, or `/source/flags`. One that doesn't
+/// compile never blocks a submission; the server has the last word.
+fn author_pattern(raw: str) -> Pattern {
+    let source = txt.trim(raw)
+    let flags = ""
+    if source.starts_with("/") && source.len() > 1 {
+        if (try source.rfind("/")) is .Ok(end) {
+            let tail = (source.get_view(end + 1, source.len()) ?? "").to_owned()
+            let known = end > 0
+            for i in 0..tail.len() { if !"dgimsuvy".contains((tail.get_view(i, i + 1) ?? "?").to_owned()) { known = false } }
+            if known { flags = tail; source = (source.get_view(1, end) ?? "").to_owned() }
+        }
+    }
+    let lead = ""
+    for f in ["i", "m", "s"] { if flags.contains(f) { lead.push(f) } }
+    let made = plain(if lead.len() > 0 { "(?$lead)$source" } else { source })
+    if !(made is .Broken) { return made }
+    // Lookaheads and back references need the slower engine. It gives up on a
+    // pattern that would run away.
+    let opts = regex.PcreOptions { case_insensitive: flags.contains("i"), multi_line: flags.contains("m"), dot_all: flags.contains("s"), need_captures: false }
+    match try regex.compile_pcre_with(source, opts) { .Ok(m) => .Full(move m), .Err(_) => plain(raw) }
+}
+
+fn Pattern.test(p: Pattern, s: str) -> bool {
+    match p {
+        .Plain(m) => regex.is_match(m, s)
+        .Full(m) => m.try_is_match(std.bytes.of_str(s)) catch { regex.MatchLimitExceeded => true }
+        .Broken => true
+    }
+}
+
+priv fn matches(source: str, s: str) -> bool { plain(source).test(s) }
+
+const URL: str = """
+    (?i)^(https?://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}(?::[0-9]{1,5})?(?:[/?#]\\S*)?$
+    """
+
+pub fn url_ok(s: str) -> bool { matches(txt.trim(URL), txt.trim(s)) }
+
+/// `^[^\s@]+@[^\s@]+\.[^\s@]{2,}$`, by hand: it runs on every email typed.
+pub fn email_ok(s: str) -> bool {
+    let .Ok(p) = try s.split_once("@") else { return false }
+    if p.before.len() == 0 || p.after.contains("@") { return false }
+    for c in s.chars() { if txt.is_space(c) { return false } }
+    let host = p.after.clone()
+    for i in 1..host.len() { if host.byte(i) == '.' && txt.utf16_len((host.get_view(i + 1, host.len()) ?? "").to_owned()) >= 2 { return true } }
+    false
+}
+
+// ── conditions ───────────────────────────────────────────────────────────
+
+priv fn clause_holds(v: js.Ref, op: str, target: str) -> bool {
+    match op {
+        "eq" => js.string(v) == target
+        "neq" => js.string(v) != target
+        "contains" => target.len() == 0 || js.lower(js.string(v)).contains(js.lower(target))
+        "gt" => js.number(v) > js.parse_number(target)
+        "lt" => js.number(v) < js.parse_number(target)
+        "is_empty" => blank(v)
+        "is_not_empty" => !blank(v)
+        _ => true
+    }
+}
+
+/// Whether a rule holds over `scope`. No rule, or one about no field, holds.
+pub fn holds(rule: js.Ref, scope: js.Ref, records: js.Ref) -> bool {
+    if !rule.k("fieldId").is_str() { return true }
+    let clauses = rule.k("clauses").items()
+    let raw = scope.k(rule.k("fieldId").s())
+    let picked: Option<js.Val> = if rule.k("matchField").is_str() { column_of(rule, raw, records) } else { .None }
+    // A field nobody has answered reads as "undefined", as it does in the browser.
+    if clauses.len() == 0 {
+        if !rule.k("operator").is_str() { return true }
+        return if picked is .Some(v) { clause_holds(v.r(), rule.k("operator").s(), rule.k("value").s()) } else { clause_holds(raw, rule.k("operator").s(), rule.k("value").s()) }
+    }
+    let any = rule.k("match").s() == "any"
+    for c in clauses {
+        let ok = if picked is .Some(v) { clause_holds(v.r(), c.k("operator").s(), c.k("value").s()) } else { clause_holds(raw, c.k("operator").s(), c.k("value").s()) }
+        if ok == any { return any }
+    }
+    !any
+}
+
+/// The value a rule compares when it points at a column of the picked record.
+priv fn column_of(rule: js.Ref, raw: js.Ref, records: js.Ref) -> Option<js.Val> {
+    let list = records.k(rule.k("fieldId").s())
+    if !list.is_list() || raw.nil() { return .None }
+    let column = rule.k("matchField").s()
+    if raw.is_list() {
+        let parts: Vec<str> = []
+        for x in raw.items() { parts.push(js.string(record_value(list, x, column).r())) }
+        return .Some(.Str(joined(parts, ", ")))
+    }
+    .Some(record_value(list, raw, column))
+}
+
+priv fn record_value(list: js.Ref, v: js.Ref, column: str) -> js.Val {
+    let wanted = js.string(v)
+    for o in list.items() {
+        if o.k("value").s() != wanted { continue }
+        if column == "__label__" { return .Str(o.k("label").s()) }
+        return o.k("match").k(column).or(v).own()
+    }
+    v.own()
+}
+
+/// Only a condition block or a group can be hidden by a rule.
+pub fn shown(f: js.Ref, scope: js.Ref, records: js.Ref) -> bool {
+    let k = kind(f)
+    if k == "condition_block" || k == "input_group" { holds(f.k("conditionRule"), scope, records) } else { true }
+}
+
+// ── emptiness ────────────────────────────────────────────────────────────
+
+fn truthy(v: js.Ref) -> bool {
+    if v.nil() { return false }
+    if v.boolean() is .Some(b) { return b }
+    if v.num() is .Some(n) { return n != 0.0 && !n.is_nan() }
+    if v.is_str() { return v.s().len() > 0 }
+    true
+}
+
+/// Whether a value is no answer for this kind of field.
+pub fn empty(f: js.Ref, v: js.Ref) -> bool {
+    let no_items = !v.is_list() || v.len() == 0
+    let no_text = !v.is_str() || v.s().len() == 0
+    match kind(f) {
+        "checkbox" => no_items
+        "tags" => no_items
+        "file_upload" => no_items
+        "collection_select" => if multi(f) { no_items } else { no_text }
+        "choice_cards" => if multi(f) { no_items } else { no_text }
+        "rich_text_input" => no_text || txt.trim(js.strip_tags(v.s())).len() == 0
+        "month_year" => no_text
+        "boolean" => if must_be_true(f) { !v.yes() } else { v.boolean().is_none() }
+        "schedule" => v.k("slotStartAt").s().len() == 0 && !v.k("asap").yes() && !(v.k("days").is_list() && v.k("days").len() > 0) && !(v.k("times").is_list() && v.k("times").len() > 0)
+        "multi_populator" => { for x in v.items() { if has_answer(x) { return false } }; true }
+        "date_range" => !truthy(v.k("start")) || !truthy(v.k("end"))
+        "address" => !truthy(v.k("line1")) || !truthy(v.k("city")) || !truthy(v.k("state")) || !truthy(v.k("zip"))
+        "name" => txt.trim(v.k("first").s()).len() == 0 || txt.trim(v.k("last").s()).len() == 0
+        "time_picker" => match time_mode(f) {
+            "time_block" => !truthy(v.k("start")) || !truthy(v.k("end"))
+            "appointment" => !truthy(v.k("date")) || !truthy(v.k("time"))
+            _ => blank(v)
+        }
+        "star_rating" => if v.num() is .Some(n) { n <= 0.0 } else { true }
+        // 0 is a real answer: the unhappiest face.
+        "happiness_rating" => v.num().is_none()
+        "measurement" => v.k("value").num().is_none()
+        "url" => v.k("url").s().len() == 0
+        _ => blank(v)
+    }
+}
+
+/// Whether a repeater's entry holds anything.
+pub fn has_answer(entry: js.Ref) -> bool {
+    if !entry.is_obj() { return false }
+    for key in entry.keys() {
+        let v = entry.k(key)
+        if !(v.nil() || (v.is_str() && v.s().len() == 0) || (v.is_list() && v.len() == 0)) { return true }
+    }
+    false
+}
+
+// ── values ───────────────────────────────────────────────────────────────
+
+priv fn too_long(v: js.Ref, most: u64) -> bool { txt.utf16_len(v.s()) > most }
+
+/// Text no longer than `most`: "type", "max" or nothing.
+priv fn text_reason(v: js.Ref, most: u64) -> Option<str> {
+    if !v.is_str() { return .Some("type") }
+    if too_long(v, most) { .Some("max") } else { .None }
+}
+
+priv fn when(bad: bool, reason: str) -> Option<str> { if bad { .Some(reason.clone()) } else { .None } }
+
+/// A list of text. `allowed` is what it may hold, when that is limited.
+priv fn list_reason(v: js.Ref, allowed: Option<Vec<str>>, most: u64) -> Option<str> {
+    if !v.is_list() { return .Some("type") }
+    if v.len() > MOST_ITEMS { return .Some("max") }
+    for x in v.items() {
+        if !x.is_str() { return .Some("type") }
+        if allowed is .Some(list) { if !is_one(list, x.s()) { return .Some("options") } } else if too_long(x, most) { return .Some("max") }
+    }
+    .None
+}
+
+/// Every member is text up to `most`, a number, true, false or null.
+priv fn simple_members(v: js.Ref, most: u64) -> bool {
+    for key in v.keys() {
+        let x = v.k(key)
+        if x.is_list() || x.is_obj() || too_long(x, most) { return false }
+    }
+    true
+}
+
+priv fn pattern_reason(f: js.Ref, v: js.Ref) -> Option<str> {
+    let source = f.k("regexPattern").s()
+    if source.len() == 0 { return .None }
+    when(!author_pattern(source).test(v.s()), "regex")
+}
+
+priv fn labels_of(f: js.Ref) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in f.k("choiceConfig").k("options").items() { out.push(o.k("label").s()) }
+    out
+}
+
+fn whole_number(n: f64) -> bool { n.is_finite() && n.floor() == n }
+
+/// Why an answer doesn't fit its field, or nothing when it does: type, format,
+/// min, max, options, regex or business_email. No answer always fits.
+pub fn value_reason(f: js.Ref, v: js.Ref) -> Option<str> needs { std.sys.Clock } {
+    if blank(v) { return .None }
+    match kind(f) {
+        "email" => {
+            let bad = text_reason(v, MOST_TEXT)
+            if bad.is_some() { return bad }
+            if !email_ok(v.s()) { return .Some("format") }
+            when(f.k("emailConfig").k("businessOnly").yes() && consumer_domain(email_domain(v.s())), "business_email")
+        }
+        "url" => url_reason(v)
+        "phone" => phone_reason(f, v)
+        "number" => number_reason(f, v)
+        "slider" => number_reason(f, v)
+        "stepper" => number_reason(f, v)
+        "star_rating" => {
+            let .Some(n) = v.num() else { return .Some("type") }
+            let most = f.k("starRatingConfig").k("maxStars").num() ?? 5.0
+            when(n < 0.0 || n > most + 0.0001, "max")
+        }
+        "happiness_rating" => {
+            let .Some(n) = v.num() else { return .Some("type") }
+            when(!whole_number(n) || n < 0.0 || n > 4.0, "options")
+        }
+        "boolean" => when(v.boolean().is_none(), "type")
+        "select" => choice_reason(f, v)
+        "radio" => choice_reason(f, v)
+        "collection_select" => if multi(f) { list_reason(v, .None, MOST_TEXT) } else { text_reason(v, MOST_TEXT) }
+        "rich_text_input" => text_reason(v, 20_000)
+        "month_year" => {
+            if !v.is_str() { return .Some("type") }
+            let month = digits_at(v.s(), 5, 7)
+            when(!shaped(v.s(), "9999-99") || month < 1 || month > 12, "format")
+        }
+        "color_picker" => { if !v.is_str() { return .Some("type") }; when(!hex_color(v.s()), "format") }
+        "icon_select" => {
+            let bad = text_reason(v, 64)
+            if bad.is_some() { return bad }
+            if !icon_name(v.s()) { return .Some("format") }
+            let allowed = f.k("iconConfig").k("allowedIcons").strs()
+            when(allowed.len() > 0 && !is_one(allowed, v.s()), "options")
+        }
+        "image_input" => { let bad = text_reason(v, MOST_TEXT); if bad.is_some() { bad } else { when(!url_ok(v.s()), "format") } }
+        "tags" => list_reason(v, .None, MOST_TEXT)
+        "checkbox" => {
+            let free = !f.k("options").is_list() || f.k("allowCustom").yes()
+            list_reason(v, if free { .None } else { .Some(f.k("options").strs()) }, 18_446_744_073_709_551_615)
+        }
+        "service_selector" => {
+            let ids: Vec<str> = []
+            for o in f.k("serviceConfig").k("options").items() { ids.push(o.k("id").s()) }
+            list_reason(v, if ids.len() > 0 { .Some(ids) } else { .None }, 18_446_744_073_709_551_615)
+        }
+        "choice_cards" => {
+            let labels = labels_of(f)
+            if multi(f) { return list_reason(v, if labels.len() > 0 { .Some(labels) } else { .None }, 18_446_744_073_709_551_615) }
+            let bad = text_reason(v, MOST_TEXT)
+            if bad.is_some() { return bad }
+            when(labels.len() > 0 && !is_one(labels, v.s()), "options")
+        }
+        "file_upload" => {
+            if !v.is_list() { return .Some("type") }
+            if v.len().to_f64() > std.num.min<f64>((f.k("fileConfig").k("maxFiles").num() ?? 500.0).trunc(), 500.0) { return .Some("max") }
+            for x in v.items() { if !x.is_obj() || !simple_members(x, 4096) { return .Some("type") } }
+            .None
+        }
+        "currency" => {
+            let .Some(n) = v.num() else { return .Some("type") }
+            if n.is_nan() { return .Some("type") }
+            let c = f.k("currencyConfig")
+            when((!c.k("allowNegative").yes() && n < 0.0) || (c.k("allowDecimal").boolean() == .Some(false) && n.is_finite() && !whole_number(n)), "format")
+        }
+        "measurement" => measure_reason(f, v)
+        "multi_populator" => entries_reason(f, v)
+        "date_range" => when(!v.is_obj() || !simple_members(v, MOST_DATE), "type")
+        "time_picker" => {
+            if time_mode(f) == "simple" { return text_reason(v, MOST_DATE) }
+            when(!v.is_obj() || !simple_members(v, MOST_DATE), "type")
+        }
+        "address" => {
+            if !v.is_obj() || !simple_members(v, 512) { return .Some("type") }
+            when(v.k("zip").is_str() && !us_zip(v.k("zip").s()), "format")
+        }
+        "name" => name_reason(v)
+        "schedule" => schedule_reason(v)
+        _ => {
+            if v.num().is_some() || v.boolean().is_some() { return .None }
+            let bad = text_reason(v, if kind(f) == "textarea" { 200_000 } else { MOST_TEXT })
+            if bad.is_some() { bad } else { pattern_reason(f, v) }
+        }
+    }
+}
+
+priv fn url_reason(v: js.Ref) -> Option<str> {
+    if !v.is_obj() { return .Some("type") }
+    let u = v.k("url")
+    if blank(u) { return .None }
+    let bad = text_reason(u, MOST_TEXT)
+    if bad.is_some() { return bad }
+    if !url_ok(u.s()) { return .Some("format") }
+    if is_one(v.keys(), "verified") && !is_one(["unverified", "safe", "unsafe"], v.k("verified").s()) { return .Some("options") }
+    when(!simple_members(v, MOST_TEXT), "type")
+}
+
+fn digits_of(s: str) -> str { let out = ""; for i in 0..s.len() { if js.digit(s.byte(i)) { out.push(txt.ascii(s.byte(i))) } }; out }
+
+priv fn phone_reason(f: js.Ref, v: js.Ref) -> Option<str> {
+    let bad = text_reason(v, 64)
+    if bad.is_some() { return bad }
+    let off = pattern_reason(f, v)
+    if off.is_some() { return off }
+    let digits = digits_of(v.s())
+    let n = digits.len()
+    if f.k("phoneConfig").k("international").yes() { return when(n < 7 || n > 15, "format") }
+    when(n != 10 && !(n == 11 && digits.byte(0) == '1'), "format")
+}
+
+priv fn number_reason(f: js.Ref, v: js.Ref) -> Option<str> {
+    let n = std.f64.NAN
+    if v.num() is .Some(x) { n = x } else if v.is_str() && txt.trim(v.s()).len() > 0 {
+        n = js.parse_number(v.s())
+        if n.is_nan() { return .Some("type") }
+    } else { return .Some("type") }
+    if kind(f) == "number" {
+        if f.k("allowDecimal").boolean() == .Some(false) && n.is_finite() && !whole_number(n) { return .Some("format") }
+        if f.k("allowNegative").boolean() == .Some(false) && n < 0.0 { return .Some("min") }
+    }
+    if f.k("validation").k("min").or(f.k("sliderConfig").k("min")).num() is .Some(least) { if n < least { return .Some("min") } }
+    if f.k("validation").k("max").or(f.k("sliderConfig").k("max")).num() is .Some(most) { if n > most { return .Some("max") } }
+    .None
+}
+
+priv fn choice_reason(f: js.Ref, v: js.Ref) -> Option<str> {
+    let bad = text_reason(v, MOST_TEXT)
+    if bad.is_some() { return bad }
+    when(f.k("options").is_list() && !f.k("allowCustom").yes() && !is_one(f.k("options").strs(), v.s()), "options")
+}
+
+fn hex_color(s: str) -> bool {
+    if (s.len() != 4 && s.len() != 7) || s.byte(0) != '#' { return false }
+    for i in 1..s.len() { let b = s.byte(i); if !(js.digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) { return false } }
+    true
+}
+
+/// Lower-case words with single dashes between.
+pub fn icon_name(s: str) -> bool {
+    let dash = true
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '-' { if dash { return false }; dash = true } else if js.digit(b) || (b >= 'a' && b <= 'z') { dash = false } else { return false }
+    }
+    !dash
+}
+
+priv fn measure_reason(f: js.Ref, v: js.Ref) -> Option<str> {
+    if !v.is_obj() { return .Some("type") }
+    if blank(v.k("value")) { return .None }
+    let .Some(n) = v.k("value").num() else { return .Some("type") }
+    if n.is_nan() || !v.k("unit").is_str() { return .Some("type") }
+    if category(f.k("unitConfig").k("category").s()) is .Some(c) { if c.factor(v.k("unit").s()).is_none() { return .Some("options") } }
+    if f.k("unitConfig").k("allowDecimal").boolean() == .Some(false) && n.is_finite() && !whole_number(n) { return .Some("format") }
+    when(!simple_members(v, MOST_DATE), "type")
+}
+
+/// The most entries a repeater takes.
+pub fn most_entries(f: js.Ref) -> u64 {
+    std.num.clamp<f64>((f.k("populatorConfig").k("maxInstances").num() ?? 10.0).trunc(), 0.0, 500.0).to_u64()
+}
+
+priv fn entries_reason(f: js.Ref, v: js.Ref) -> Option<str> needs { std.sys.Clock } {
+    if !v.is_list() { return .Some("type") }
+    if v.len() > most_entries(f) { return .Some("max") }
+    for entry in v.items() {
+        if !entry.is_obj() { return .Some("type") }
+        if entry.len() > MOST_ITEMS { return .Some("max") }
+        for key in entry.keys() {
+            let child = entry_field(f.k("children"), key)
+            if child.nil() { return .Some("options") }
+            if value_reason(child, entry.k(key)) is .Some(why) { return .Some("${txt.or(child.k("label").s(), key)}: $why") }
+        }
+    }
+    .None
+}
+
+/// The field an entry's member belongs to, by id or by output key. The last
+/// one wins, as in the server's map.
+priv fn entry_field(move fields: js.Ref, key: str) -> js.Ref from { fields } {
+    let found = js.none()
+    for f in fields.items() {
+        if !layout_only(kind(f)) && (id_of(f) == key || (f.k("key").is_str() && f.k("key").s() == key)) { found = f }
+        if kind(f) != "multi_populator" { let inner = entry_field(f.k("children"), key); if !inner.nil() { found = inner } }
+    }
+    found
+}
+
+priv fn name_reason(v: js.Ref) -> Option<str> {
+    if !v.is_obj() { return .Some("type") }
+    for key in v.keys() {
+        if !is_one(["prefix", "first", "middle", "last", "suffix", "nicknames", "full", "short"], key) { return .Some("options") }
+        if key == "nicknames" || v.k(key).nil() { continue }
+        let bad = text_reason(v.k(key), if key == "full" || key == "short" { 1024 } else { 128 })
+        if bad.is_some() { return bad }
+    }
+    let nick = v.k("nicknames")
+    if nick.nil() { return .None }
+    if nick.is_str() { return when(too_long(nick, 1024), "max") }
+    if !nick.is_list() { return .Some("type") }
+    if nick.len() > 20 { return .Some("max") }
+    for x in nick.items() { let bad = text_reason(x, 128); if bad.is_some() { return bad } }
+    .None
+}
+
+priv fn schedule_reason(v: js.Ref) -> Option<str> needs { std.sys.Clock } {
+    if !v.is_obj() { return .Some("type") }
+    let keys = v.keys()
+    if is_one(keys, "slotStartAt") {
+        let bad = text_reason(v.k("slotStartAt"), MOST_DATE)
+        if bad.is_some() { return bad }
+        if parse_instant(v.k("slotStartAt").s()).is_none() { return .Some("format") }
+    }
+    if is_one(keys, "asap") && v.k("asap").boolean().is_none() { return .Some("type") }
+    for part in ["days", "times"] {
+        if is_one(keys, part) { let bad = list_reason(v.k(part), .None, MOST_DATE); if bad.is_some() { return bad } }
+    }
+    if is_one(keys, "notes") { text_reason(v.k("notes"), MOST_TEXT) } else { .None }
+}
+
+/// Five digits, or ZIP+4. A blank address has no ZIP to check.
+fn us_zip(s: str) -> bool { let z = txt.trim(s); z.len() == 0 || shaped(z, "99999") || shaped(z, "99999-9999") }
+
+fn email_domain(s: str) -> str {
+    let .Ok(at) = try s.rfind("@") else { return "" }
+    (s.get_view(at + 1, s.len()) ?? "").to_owned()
+}
+
+/// A free mail provider, not a company's own domain.
+fn consumer_domain(host: str) -> bool {
+    let h = js.lower(txt.trim(host))
+    consumer_email_domains().contains(h) || h.ends_with(".gmail.com") || h.ends_with(".googlemail.com")
+}
+
+// ── what's missing, and what doesn't fit ─────────────────────────────────
+
+pub struct Problem { id: str, label: str, path: str, reason: str }
+
+/// Every required field with no answer, as the form now stands. Hidden blocks
+/// ask for nothing, an either/or needs one side, a required repeater needs an
+/// entry and each filled entry its own required fields.
+pub fn missing(all: js.Ref, nodes: js.Ref, data: js.Ref, records: js.Ref) -> Vec<Problem> {
+    let scope = derived(all, data)
+    let out: Vec<Problem> = []
+    walk_missing(nodes.items(), scope.r(), "", records, mut out)
+    out
+}
+
+priv fn lacking(f: js.Ref, fallback: str, prefix: str) -> Problem {
+    Problem { id: id_of(f), label: txt.or(f.k("label").s(), fallback), path: "$prefix${id_of(f)}", reason: "required" }
+}
+
+priv fn walk_missing(nodes: Vec<js.Ref>, scope: js.Ref, prefix: str, records: js.Ref, mut out: Vec<Problem>) {
+    for f in nodes {
+        let kids = f.k("children")
+        match kind(f) {
+            "condition_block" => if shown(f, scope, records) { walk_missing(kids.items(), scope, prefix, records, mut out) }
+            "input_group" => if shown(f, scope, records) { walk_missing(kids.items(), scope, prefix, records, mut out) }
+            "flex_row" => walk_missing(kids.items(), scope, prefix, records, mut out)
+            "or_condition" => {
+                let any = kids.len() == 0
+                for side in kids.items() { if answered([side], scope, records) { any = true; walk_missing([side], scope, prefix, records, mut out) } }
+                if !any { out.push(lacking(f, "Either side required", prefix)) }
+            }
+            "multi_populator" => {
+                let entries = scope.k(id_of(f)).items()
+                let filled: u64 = 0
+                for e in entries { if has_answer(e) { filled += 1 } }
+                if required(f) && filled == 0 { out.push(lacking(f, "At least one entry required", prefix)); continue }
+                for i in 0..entries.len() {
+                    if has_answer(entries[i]) { walk_missing(kids.items(), entries[i], "$prefix${id_of(f)}[$i].", records, mut out) }
+                }
+            }
+            _ => if !static_or_layout(kind(f)) && (required(f) || must_be_true(f)) && empty(f, scope.k(id_of(f))) { out.push(lacking(f, "Untitled", prefix)) }
+        }
+    }
+}
+
+/// Whether any field under these elements holds an answer.
+priv fn answered(nodes: Vec<js.Ref>, scope: js.Ref, records: js.Ref) -> bool {
+    for f in nodes {
+        let yes = match kind(f) {
+            "condition_block" => shown(f, scope, records) && answered(f.k("children").items(), scope, records)
+            "input_group" => shown(f, scope, records) && answered(f.k("children").items(), scope, records)
+            "or_condition" => answered(f.k("children").items(), scope, records)
+            "flex_row" => answered(f.k("children").items(), scope, records)
+            _ => !static_or_layout(kind(f)) && !empty(f, scope.k(id_of(f)))
+        }
+        if yes { return true }
+    }
+    false
+}
+
+/// How much of a one-at-a-time group shows: up to and including the first
+/// field still missing its answer.
+pub fn reveal_count(group: js.Ref, scope: js.Ref) -> u64 {
+    let kids = group.k("children").items()
+    if !group.k("concurrentReveal").yes() { return kids.len() }
+    for i in 0..kids.len() {
+        let one = js.list()
+        one.push(kids[i].own())
+        if missing(one.r(), one.r(), scope, js.none()).len() > 0 { return i + 1 }
+    }
+    kids.len()
+}
+
+/// Every answered field on show whose value doesn't fit.
+pub fn invalid(all: js.Ref, nodes: js.Ref, data: js.Ref, records: js.Ref) -> Vec<Problem> needs { std.sys.Clock } {
+    let scope = derived(all, data)
+    let out: Vec<Problem> = []
+    walk_values(nodes.items(), scope.r(), "", records, mut out)
+    out
+}
+
+priv fn walk_values(nodes: Vec<js.Ref>, scope: js.Ref, prefix: str, records: js.Ref, mut out: Vec<Problem>) needs { std.sys.Clock } {
+    for f in nodes {
+        let k = kind(f)
+        let id = id_of(f)
+        let path = "$prefix$id"
+        if is_one(["condition_block", "input_group", "flex_row", "or_condition"], k) {
+            if shown(f, scope, records) { walk_values(f.k("children").items(), scope, prefix, records, mut out) }
+            continue
+        }
+        if k == "multi_populator" {
+            let entries = scope.k(id).items()
+            if entries.len() > most_entries(f) { out.push(Problem { id: id.clone(), label: f.k("label").s(), path: path.clone(), reason: "max" }) }
+            for i in 0..entries.len() { if entries[i].is_obj() { walk_values(f.k("children").items(), entries[i], "$path[$i].", records, mut out) } }
+            continue
+        }
+        if layout_only(k) || k == "calculation" { continue }
+        let v = scope.k(id)
+        if pending(v) { continue }
+        let why = value_reason(f, v) ?? (order_reason(f, v) ?? "")
+        if why.len() > 0 { out.push(Problem { id, label: f.k("label").s(), path, reason: why.clone() }) }
+    }
+}
+
+/// What the server doesn't check but a visitor should hear: a range that ends
+/// before it starts.
+pub fn order_reason(f: js.Ref, v: js.Ref) -> Option<str> {
+    let block = kind(f) == "time_picker" && time_mode(f) == "time_block"
+    if kind(f) != "date_range" && !block { return .None }
+    let s = v.k("start").s()
+    let e = v.k("end").s()
+    if s.len() == 0 || e.len() == 0 { return .None }
+    if block { return when(e <= s, "range_order") }
+    if e < s { return .Some("range_order") }
+    when(e == s && f.k("dateRangeConfig").k("allowSameDay").boolean() == .Some(false), "range_same_day")
+}
+
+// ── values worked out from others ────────────────────────────────────────
+
+/// The values with hidden references filled in, and one value for each part a
+/// condition can point at: `id::year`, `id::first`, `id::someOption`.
+pub fn derived(all: js.Ref, data: js.Ref) -> js.Val {
+    let out = data.own()
+    if !data.is_obj() { out = js.obj() }
+    let fields = in_order(all)
+    for f in fields {
+        if kind(f) != "reference_value" { continue }
+        let source = find_field(all, f.k("referenceFieldId").s())
+        let v = data.k(f.k("referenceFieldId").s())
+        let whole = !source.nil() && f.k("referenceFieldId").is_str() && !empty(source, v)
+        let pattern = source.k("regexPattern").s()
+        if whole && pattern.len() > 0 { whole = author_pattern(pattern).test(js.string(v)) }
+        out.set(id_of(f), if whole { v.own() } else { .Null })
+    }
+    for f in fields {
+        let id = id_of(f)
+        let raw = data.k(id)
+        match kind(f) {
+            "checkbox" => if f.k("explodeOptions").yes() {
+                let options = f.k("options").strs()
+                let keys = option_keys(f.k("key").any_text() ?? "", f)
+                for i in 0..options.len() { out.set("$id::${keys[i]}", .Bool(raw.strs().contains(options[i]))) }
+            }
+            "month_year" => if f.k("explodeMonthYear").yes() {
+                let s = txt.trim(raw.s())
+                let ok = shaped(s, "9999-99") || shaped(s, "9999-9")
+                out.set("$id::year", if ok { .Num(digits_at(s, 0, 4).to_f64()) } else { .Null })
+                out.set("$id::month", if ok { .Num(digits_at(s, 5, 7).to_f64()) } else { .Null })
+            }
+            "name" => {
+                for part in ["first", "last", "full", "short", "prefix", "middle", "suffix", "nicknames"] {
+                    let always = is_one(["first", "last", "full", "short"], part)
+                    if always || f.k("nameConfig").k(part).yes() { out.set("$id::$part", name_part(raw, part)) }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+priv fn name_part(raw: js.Ref, part: str) -> js.Val {
+    if part == "nicknames" {
+        if raw.k(part).len() == 0 || !raw.k(part).is_list() { return .Null }
+        let all: Vec<str> = []
+        for x in raw.k(part).items() { all.push(js.string(x)) }
+        return .Str(joined(all, ", "))
+    }
+    let own = raw.k(part).s()
+    if own.len() == 0 && part == "full" { own = whole_name(raw) }
+    if own.len() == 0 && part == "short" { own = short_name(raw) }
+    if own.len() > 0 { .Str(own) } else { .Null }
+}
+
+priv fn name_of(v: js.Ref, parts: [str]) -> str {
+    let out = ""
+    for p in parts { let s = txt.trim(v.k(p).s()); if s.len() > 0 { if out.len() > 0 { out.push(" ") }; out.push(s) } }
+    out
+}
+
+priv fn whole_name(v: js.Ref) -> str { name_of(v, ["prefix", "first", "middle", "last", "suffix"]) }
+priv fn short_name(v: js.Ref) -> str { name_of(v, ["first", "last"]) }
+
+/// Trimmed parts, nicknames as a list, and the full and short name.
+pub fn tidy_name(raw: js.Ref) -> js.Val {
+    if !raw.is_obj() { return raw.own() }
+    let out = js.obj()
+    for p in ["prefix", "first", "middle", "last", "suffix"] { let s = txt.trim(raw.k(p).s()); if s.len() > 0 { out.set(p, .Str(s)) } }
+    let nick = js.list()
+    let parts: Vec<str> = raw.k("nicknames").strs()
+    if raw.k("nicknames").is_str() { for p in raw.k("nicknames").s().split(",") { parts.push(p.clone()) } }
+    for p in parts { let s = txt.trim(p); if s.len() > 0 { nick.push(.Str(s)) } }
+    if nick.r().len() > 0 { out.set("nicknames", nick) }
+    let full = whole_name(out.r())
+    let short = short_name(out.r())
+    out.set("full", .Str(full))
+    out.set("short", .Str(short))
+    out
+}
+
+/// "Best time to reach:" as "bestTimeToReach".
+pub fn output_key(raw: str) -> str {
+    let out = ""
+    let start = false
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        let upper = b >= 'A' && b <= 'Z'
+        if !(upper || (b >= 'a' && b <= 'z') || js.digit(b)) { start = out.len() > 0; continue }
+        let low: u8 = if upper { b + 32 } else { b }
+        out.push(txt.ascii(if start && low >= 'a' && low <= 'z' { low - 32 } else { low }))
+        start = false
+    }
+    if out.len() > 0 && js.digit(out.byte(0)) { "_$out" } else { out }
+}
+
+/// One key for each option of an exploded checkbox group, no two alike.
+priv fn option_keys(own: str, f: js.Ref) -> Vec<str> {
+    let base = if own.len() > 0 { own.clone() } else { output_key(f.k("label").s()) }
+    let used: Vec<str> = []
+    let out: Vec<str> = []
+    for option in f.k("options").strs() {
+        let part = txt.or(output_key(option), "option")
+        let first = (part.get_view(0, 1) ?? "").to_owned().upper()
+        let key = "$base$first${part.get_view(1, part.len()) ?? ""}"
+        let made = key.clone()
+        let n: u64 = 2
+        while used.contains(made) { made = "$key$n"; n += 1 }
+        used.push(made.clone())
+        out.push(made)
+    }
+    out
+}
+
+// ── the first values, and the last ───────────────────────────────────────
+
+/// What each field holds before anybody touches it.
+pub fn seed(fields: js.Ref) -> js.Val {
+    let out = js.obj()
+    seed_into(fields, mut out)
+    out
+}
+
+priv fn seed_into(fields: js.Ref, mut out: js.Val) {
+    for f in fields.items() {
+        if kind(f) == "multi_populator" { out.set(id_of(f), first_value(f)); continue }
+        if !layout_only(kind(f)) && kind(f) != "calculation" {
+            let v = first_value(f)
+            if !v.r().nil() { out.set(id_of(f), move v) }
+        }
+        seed_into(f.k("children"), mut out)
+    }
+}
+
+fn first_value(f: js.Ref) -> js.Val {
+    let text: js.Val = .Str(f.k("defaultValue").s())
+    match kind(f) {
+        "checkbox" => js.list()
+        "tags" => js.list()
+        "choice_cards" => if multi(f) { js.list() } else { .Str("") }
+        "multi_populator" => .List([js.obj()])
+        "measurement" => {
+            let c = category_of(f)
+            let first = if c.units.len() > 0 { c.units[0].key.clone() } else { "" }
+            js.obj().with_s("value", "").with_s("unit", f.k("unitConfig").k("defaultUnit").any_text() ?? first).with_s("baseUnit", c.base_unit)
+        }
+        "boolean" => .Bool(f.k("defaultValue").yes())
+        "number" => .Num(0.0)
+        "stepper" => .Num(0.0)
+        "star_rating" => .Num(0.0)
+        // Where the thumb is drawn.
+        "slider" => .Num(f.k("sliderConfig").k("min").num() ?? 0.0)
+        // 0 is a real answer here, so it starts with none.
+        "happiness_rating" => .Null
+        "date_range" => js.obj().with_s("start", "").with_s("end", "")
+        "time_picker" => match time_mode(f) {
+            "time_block" => js.obj().with_s("start", "").with_s("end", "")
+            "appointment" => js.obj().with_s("date", "").with_s("time", "")
+            _ => .Str("")
+        }
+        "collection_select" => if multi(f) { js.list() } else { text }
+        _ => text
+    }
+}
+
+/// What travels: each value under its field's published key, repeaters entry
+/// by entry, names tidied. Hidden references stay here, because the server
+/// would refuse them as unknown.
+pub fn payload(all: js.Ref, data: js.Ref) -> js.Val { remap(all, all, data) }
+
+priv fn remap(all: js.Ref, fields: js.Ref, data: js.Ref) -> js.Val {
+    let out = js.obj()
+    for id in data.keys() {
+        let v = data.k(id)
+        if layout_only(kind(find_field(all, id))) { continue }
+        let f = sent_field(fields, id)
+        if f.nil() { out.set(id, v.own()); continue }
+        let sent = v.own()
+        if kind(f) == "multi_populator" && v.is_list() {
+            sent = js.list()
+            for entry in v.items() { sent.push(if entry.is_obj() { remap(all, f.k("children"), entry) } else { entry.own() }) }
+        } else if kind(f) == "name" { sent = tidy_name(v) }
+        out.set(f.k("key").any_text() ?? id, move sent)
+    }
+    out
+}
+
+/// A field at this level that carries a value. A repeater's own fields belong
+/// to its entries.
+priv fn sent_field(move fields: js.Ref, id: str) -> js.Ref from { fields } {
+    for f in fields.items() {
+        if id_of(f) == id && (kind(f) == "stepper" || !static_or_layout(kind(f))) { return f }
+        if kind(f) != "multi_populator" { let inner = sent_field(f.k("children"), id); if !inner.nil() { return inner } }
+    }
+    js.none()
+}
+
+// ── files ────────────────────────────────────────────────────────────────
+
+/// A picked file waiting for submit. It holds the file's place in the values,
+/// so the required and count checks see it.
+pub fn pending(v: js.Ref) -> bool { v.k("pending").yes() && v.k("localId").is_str() }
+
+/// The author's allowed types, and the ones phones make for them.
+pub fn wider_types(allowed: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let image = false
+    let video = false
+    for a in allowed {
+        out.push(a.clone())
+        if a == "image/*" || (a.starts_with("image/") && !a.contains("heic")) { image = true }
+        if a.starts_with("video/") { video = true }
+    }
+    if image { for t in ["image/heic", "image/heif", ".heic", ".heif"] { if !is_one(out, t) { out.push(t.clone()) } } }
+    if video { for t in ["video/quicktime", ".mov"] { if !is_one(out, t) { out.push(t.clone()) } } }
+    out
+}
+
+fn type_allowed(name: str, mime: str, allowed: [str]) -> bool {
+    if allowed.len == 0 { return true }
+    let kind = mime.lower()
+    let ext = ""
+    if (try name.rfind(".")) is .Ok(at) { ext = (name.get_view(at, name.len()) ?? "").to_owned().lower() }
+    for raw in wider_types(allowed) {
+        let a = txt.trim(raw).lower()
+        if a.len() == 0 { continue }
+        if a.starts_with(".") { if ext == a { return true } }
+        else if a.ends_with("/*") { if kind.starts_with(a.get_view(0, a.len() - 1) ?? "?") { return true } }
+        else if kind.len() > 0 && kind == a { return true }
+    }
+    false
+}
+
+/// Why a picked file is refused, in the web form's own words.
+pub fn file_problem(name: str, mime: str, size: u64, f: js.Ref) -> Option<str> {
+    let c = f.k("fileConfig")
+    misfit(name, mime, size, c.k("allowedTypes").strs(), c.k("maxSize").num() ?? 0.0)
+}
+
+/// What a picture field takes: any image up to 5 MB, unless its author says.
+pub fn image_types(f: js.Ref) -> Vec<str> {
+    let own = f.k("imageInputConfig").k("allowedTypes").strs()
+    if own.len() > 0 { own } else { ["image/*"] }
+}
+
+pub fn image_problem(name: str, mime: str, size: u64, f: js.Ref) -> Option<str> {
+    misfit(name, mime, size, image_types(f), f.k("imageInputConfig").k("maxSize").num() ?? 5.0)
+}
+
+priv fn misfit(name: str, mime: str, size: u64, allowed: [str], most: f64) -> Option<str> {
+    if !type_allowed(name, mime, allowed) { return .Some("File type not allowed: ${txt.or(mime, name)}") }
+    if most > 0.0 && size.to_f64() > most * 1048576.0 { return .Some("\"$name\" exceeds the ${js.num_str(most)} MB limit.") }
+    .None
+}

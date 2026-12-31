@@ -48,7 +48,7 @@ export function TodoCreateForm({
 	);
 
 	return (
-		<div className="bd-card">
+		<div className="bd-card contact" style={{ marginTop: "1.5rem" }}>
 			<h2 className="bd-section__title">Add a todo</h2>
 			<BdForm
 				client={client}

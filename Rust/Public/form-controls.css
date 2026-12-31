@@ -1,0 +1,179 @@
+/*
+ * The fields the SDK's bd-forms.css leaves to the page, in this site's palette
+ * (forms.css sets it). src/views/form_controls.rs draws them.
+ */
+
+.bd-field__body {
+	margin: 0;
+	white-space: pre-line;
+	color: var(--text-muted);
+}
+.bd-field__image {
+	max-width: 100%;
+	height: auto;
+	border-radius: 0.6rem;
+}
+
+/* Lists and tables */
+.bd-field__bullets-title {
+	margin-bottom: 0.35rem;
+	font-weight: 600;
+}
+.bd-field__bullets ul {
+	margin: 0;
+	padding-left: 1.25rem;
+}
+.bd-field__points {
+	display: grid;
+	gap: 0.75rem;
+}
+.bd-field__point {
+	display: flex;
+	gap: 0.65rem;
+}
+.bd-field__point-body {
+	display: flex;
+	flex-direction: column;
+}
+.bd-field__point-title {
+	font-weight: 600;
+}
+.bd-field__point-desc {
+	font-size: 0.9rem;
+	color: var(--text-muted);
+}
+.bd-field__table {
+	overflow-x: auto;
+}
+.bd-field__table table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.9rem;
+}
+.bd-field__table :is(th, td) {
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--bd-line);
+	text-align: left;
+}
+.bd-field__table [data-align="center"] {
+	text-align: center;
+}
+.bd-field__table [data-align="right"] {
+	text-align: right;
+}
+.bd-field__table [data-highlight] {
+	background: var(--accent-soft);
+}
+.bd-field__table [data-check="yes"] {
+	color: var(--accent);
+	font-weight: 700;
+}
+.bd-field__table [data-check="no"] {
+	color: var(--text-muted);
+}
+
+/* Money and measurements */
+.bd-field__currency {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.bd-field__currency-symbol {
+	color: var(--text-muted);
+	font-weight: 600;
+}
+.bd-field__measurement-hint,
+.bd-field__service-time {
+	color: var(--text-muted);
+	font-size: 0.85rem;
+	white-space: nowrap;
+}
+
+/* When they're free */
+.bd-field__chip {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.25rem;
+}
+.bd-field__schedule-slot {
+	position: relative;
+}
+.bd-field__schedule-slot[data-selected="true"],
+.bd-field__schedule-slot[data-selected="true"]:hover {
+	background: var(--btn-bg);
+	border-color: var(--btn-bg);
+	color: var(--btn-fg);
+}
+:is(.bd-field__chip, .bd-field__schedule-slot, .bd-iconselect__item):focus-within {
+	outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+	outline-offset: 2px;
+}
+
+/* Icons */
+.bd-iconselect {
+	display: grid;
+	gap: 0.6rem;
+}
+.bd-iconselect__grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
+	gap: 0.35rem;
+	max-height: 14rem;
+	overflow-y: auto;
+	padding: 0.25rem;
+}
+.bd-iconselect__item {
+	position: relative;
+	display: grid;
+	place-items: center;
+	min-height: 2.75rem;
+	border: 1px solid var(--bd-line);
+	border-radius: 0.5rem;
+	cursor: pointer;
+}
+.bd-iconselect__item.is-selected {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+/* BD's icons are drawn in black. */
+@media (prefers-color-scheme: dark) {
+	:is(.bd-iconselect__item, .bd-field__point-icon) img {
+		filter: invert(1);
+	}
+}
+
+/* A picture */
+.bd-imageinput {
+	display: grid;
+	gap: 0.6rem;
+	justify-items: start;
+}
+.bd-imageinput__preview {
+	max-width: 12rem;
+	max-height: 12rem;
+	border-radius: 0.5rem;
+	border: 1px solid var(--bd-line);
+}
+
+/* A card, which this site can't take yet */
+.bd-field__card {
+	display: grid;
+	gap: 0.4rem;
+	padding: 0.9rem 1rem;
+	border: 1px dashed var(--bd-line);
+	border-radius: 0.6rem;
+}
+.bd-field__card-row {
+	display: flex;
+	justify-content: space-between;
+	font-weight: 600;
+}
+.bd-field__card-brand {
+	letter-spacing: 0.08em;
+}
+.bd-field__card :is(.bd-field__card-desc, .bd-field__card-note) {
+	margin: 0;
+	font-size: 0.9rem;
+	color: var(--text-muted);
+}

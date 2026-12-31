@@ -2,6 +2,7 @@ package app.bd
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 
 /**
  * Currency formatting.
@@ -41,7 +42,7 @@ public object Money {
 
     private fun format(value: BigDecimal, currency: String?): String {
         val code = (currency ?: "USD").uppercase()
-        val scaled = value.setScale(2, RoundingMode.HALF_UP).toPlainString()
+        val scaled = String.format(Locale.US, "%,.2f", value.setScale(2, RoundingMode.HALF_UP))
         val symbol = symbols[code]
         return if (symbol != null) "$symbol$scaled" else "$code $scaled"
     }

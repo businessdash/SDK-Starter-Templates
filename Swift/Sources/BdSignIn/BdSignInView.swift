@@ -10,7 +10,9 @@ import SwiftUI
 /// Apple uses Apple's own sheet when the business listed the app (and Google
 /// the app's own Google sign-in, when `google` is given); every other provider
 /// opens in the system's sign-in sheet (`ASWebAuthenticationSession`) and
-/// comes back to `oauthCallbackScheme`.
+/// comes back to `oauthCallbackScheme`. `oauthProviders` picks which of the
+/// providers BD offers the app shows (`BdOAuthProvider.parse` reads a
+/// setting); nil shows them all, an empty list none.
 ///
 /// In the business's colours (Settings → Branding in BD) and with its logo
 /// unless `brand` says otherwise. Each box is checked when the person leaves
@@ -33,6 +35,7 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
     private let strings: BdSignInStrings
     private let google: BdGoogleIDToken?
     private let oauthCallbackScheme: String?
+    private let oauthProviders: [BdOAuthProvider]?
     private let onSignedIn: (Backend.Session) -> Void
 
     /// `verify`: WorkOS wants the email confirmed before a password sign-in.
@@ -72,6 +75,7 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
         strings: BdSignInStrings = BdSignInStrings(),
         google: BdGoogleIDToken? = nil,
         oauthCallbackScheme: String? = nil,
+        oauthProviders: [BdOAuthProvider]? = nil,
         onSignedIn: @escaping (Backend.Session) -> Void
     ) {
         self.brand = brand
@@ -79,6 +83,7 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
         self.strings = strings
         self.google = google
         self.oauthCallbackScheme = oauthCallbackScheme
+        self.oauthProviders = oauthProviders
         self.onSignedIn = onSignedIn
         _step = State(initialValue: start == .createAccount ? .createAccount : .signIn)
     }
@@ -114,7 +119,9 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
             .animation(.snappy, value: step)
             .animation(.snappy, value: problem)
         }
+        #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .tint(accent)
         .disabled(busy)
         .onChange(of: focus) { left, _ in
@@ -126,7 +133,7 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
         .onChange(of: password) { typed(.password) }
         .onChange(of: newPassword) { typed(.newPassword) }
         .task {
-            if let loaded = try? await backend.options() { options = loaded }
+            if let loaded = try? await backend.options() { options = loaded.allowing(oauthProviders) }
         }
     }
 
@@ -413,10 +420,17 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
                             apple(result)
                         }
                         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                        .frame(height: 50)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .frame(height: bdProviderButtonHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: bdProviderButtonRadius, style: .continuous))
                     case .googleToken:
-                        providerButton(strings.continueWithGoogle, action: signInWithGoogle)
+                        BdGoogleButton(title: strings.continueWithGoogle, action: signInWithGoogle)
+                    case .link(.apple):
+                        BdAppleLinkButton(signUp: step == .createAccount, dark: colorScheme == .dark) { continueWith(.apple) }
+                            .frame(height: bdProviderButtonHeight)
+                    case .link(.google):
+                        BdGoogleButton(title: strings.continueWithGoogle) { continueWith(.google) }
+                    case .link(.discord):
+                        BdDiscordButton(title: strings.continueWithDiscord) { continueWith(.discord) }
                     case .link(let provider):
                         providerButton(label(for: provider)) { continueWith(provider) }
                     }
@@ -434,17 +448,22 @@ public struct BdSignInView<Backend: BdSignInBackend>: View {
         }
     }
 
+    /// A provider with no button rules of its own: neutral, and the same
+    /// height as the branded ones (see BdProviderButtons.swift).
     private func providerButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.headline)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .frame(height: bdProviderButtonHeight)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: bdProviderButtonRadius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: bdProviderButtonRadius, style: .continuous))
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: 12))
-        .controlSize(.large)
-        .tint(.primary)
+        .buttonStyle(.plain)
     }
 
     // MARK: Actions

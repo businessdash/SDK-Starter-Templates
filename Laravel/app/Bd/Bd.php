@@ -2,6 +2,7 @@
 
 namespace App\Bd;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -78,7 +79,7 @@ class Bd
                 config('bd.cache_ttl'),
                 static fn () => $read($client),
             );
-        } catch (BdAccessRejectedException|BdApiException $e) {
+        } catch (BdAccessRejectedException|BdApiException|ConnectionException $e) {
             report($e);
 
             return $default;
@@ -105,11 +106,35 @@ class Bd
 
         try {
             return $read($client);
-        } catch (BdAccessRejectedException|BdApiException $e) {
+        } catch (BdAccessRejectedException|BdApiException|ConnectionException $e) {
             report($e);
 
             return $default;
         }
+    }
+
+    /**
+     * Whether to show the signed-in customer something kept for paying ones:
+     *
+     *     $access = Bd::paywall('pro');
+     *     if (! $access->allowed) return redirect($access->href);
+     *
+     * `$name` is a plan's key or id, or an unlock's name; null means any plan.
+     * For a whole route use `->middleware('paywall:pro')`, for part of a page
+     * `@paywall('pro') … @else … @endpaywall`. See Paywall.
+     *
+     * @param  string|null  $session  the customer's token; this request's cookie when null
+     * @param  string|null  $returnTo  where sign-in comes back to; this page when null
+     * @param  bool  $fresh  ask again even if the answer was yes in the last five minutes
+     */
+    public static function paywall(
+        ?string $name = null,
+        ?string $session = null,
+        ?string $returnTo = null,
+        ?string $organizationId = null,
+        bool $fresh = false,
+    ): PaywallAccess {
+        return Paywall::check($name, $session, $returnTo, $organizationId, $fresh);
     }
 
     /** True when the failure means the org's site is suspended or lapsed. */

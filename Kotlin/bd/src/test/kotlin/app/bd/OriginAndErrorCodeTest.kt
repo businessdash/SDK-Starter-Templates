@@ -36,6 +36,7 @@ class OriginAndErrorCodeTest {
         assertEquals("/api/package/v1/customer-portal/unlocks", request.url.encodedPath)
         assertEquals("https://zude.app", request.headers["Origin"])
         assertEquals("tok", request.headers["X-BD-Session-Token"])
+        assertEquals("kotlin/1", request.headers["X-BD-Client"])
     }
 
     @Test

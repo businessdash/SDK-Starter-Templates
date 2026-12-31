@@ -70,7 +70,7 @@ useHead(() => {
 
 				<MembersOnly v-if="data.paywalled" :sign-in-href="signInHref" />
 				<!-- Rebuilt from an allowlist on the server: see #shared/bd/blog. -->
-				<PostBody v-else :html="data.html" />
+				<PostBody v-else :html="data.html" :slug="data.post.slug" />
 
 				<PostCta :post="data.post" />
 				<PostTags :tags="data.post.tags" />

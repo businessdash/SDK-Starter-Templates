@@ -63,4 +63,12 @@
 		margin-top: 0.6rem;
 		width: 100%;
 	}
+	.store-price .bd-input {
+		min-width: 0;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.store-price__apply {
+			min-height: 2.75rem;
+		}
+	}
 </style>

@@ -72,7 +72,22 @@ public data class BdSignInOptions(
     val secondaryColor: String? = null,
     /** The business's logo (https), shown when the app gives none. */
     val logoUrl: String? = null,
-)
+) {
+    /**
+     * Only the providers in [allowed]: the "Continue with …" links, and Apple /
+     * Google from the app's own sheet. Null changes nothing.
+     */
+    public fun allowing(allowed: List<BdOAuthProvider>?): BdSignInOptions =
+        if (allowed == null) {
+            this
+        } else {
+            copy(
+                apple = apple && BdOAuthProvider.Apple in allowed,
+                google = google && BdOAuthProvider.Google in allowed,
+                oauth = oauth.filter { it in allowed },
+            )
+        }
+}
 
 /** A code is on its way (or would be, for an email with no account). */
 public data class BdCodeSent(val pendingId: String, val expiresAt: String)
@@ -86,6 +101,20 @@ public enum class BdOAuthProvider(public val wire: String) {
 
     public companion object {
         public fun fromWire(wire: String): BdOAuthProvider? = entries.firstOrNull { it.wire == wire }
+
+        /**
+         * The providers an app chose, from a setting such as
+         * `BuildConfig.BD_OAUTH_PROVIDERS` (`bd.oauthProviders` in
+         * local.properties): names separated by commas or spaces, any case.
+         * Null, empty or `none` is none: email and password only. Unknown names
+         * are dropped; the order is the screen's own.
+         *
+         * `parse("google, apple,discord")` is `[Apple, Google, Discord]`.
+         */
+        public fun parse(raw: String?): List<BdOAuthProvider> {
+            val named = raw.orEmpty().lowercase().split(',', ' ', '\t', '\n').map { it.trim() }.toSet()
+            return entries.filter { it.wire in named }
+        }
     }
 }
 
@@ -238,6 +267,8 @@ public class BdServerSignInBackend<S>(
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 setRequestProperty("Accept", "application/json")
+                // Tells Business Dash this is the app, not an old JavaScript SDK.
+                setRequestProperty("X-BD-Client", "kotlin-sign-in/2")
                 for ((name, value) in headers) setRequestProperty(name, value)
                 if (body != null) {
                     requestMethod = "POST"

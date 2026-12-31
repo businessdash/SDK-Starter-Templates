@@ -63,6 +63,15 @@ class PostHtmlTest {
     }
 
     @Test
+    fun `reads a form as a block of its own, and as a link in a quote`() {
+        val blocks = PostBlocks.from("<p>Before</p><div class=\"bd-form-embed bd-form-id--1 bd-form--bake%20sale\"><a href=\"https://acme.example/f/bake%20sale\">Bake &amp; sale</a></div><blockquote><div class=\"bd-form-embed bd-form--x\"><a href=\"https://acme.example/f/x\">X</a></div></blockquote><div class=\"bd-form-embed bd-form-id--2\">Not ready</div>")
+        assertEquals(4, blocks.size)
+        assertEquals(PostBlock.Form("bake sale", "Bake & sale", "https://acme.example/f/bake%20sale"), blocks[1])
+        assertIs<PostBlock.Quote>(blocks[2])
+        assertEquals("Not ready", assertIs<PostBlock.Paragraph>(blocks[3]).text.plainText())
+    }
+
+    @Test
     fun `reads as blocks, with scripts and unsafe links gone`() {
         val blocks = PostBlocks.from(
             """
@@ -132,9 +141,9 @@ class ProductPageTest {
              "variantImages":[{"variantId":"v2","url":"black.jpg","order":1}],
              "crossVariantTitles":[{"id":"t1","title":"Size","variantId":null}],
              "crossVariants":[
-               {"id":"o3","crossVariantTitleId":"t1","value":"L","price":125,"stock":3},
-               {"id":"o1","crossVariantTitleId":"t1","value":"S","price":120},
-               {"id":"o2","crossVariantTitleId":"t1","value":"M","price":120,"isLive":false}],
+               {"id":"o3","crossVariantTitleId":"t1","value":"L","price":5,"stock":3},
+               {"id":"o1","crossVariantTitleId":"t1","value":"S","price":9,"pricingBehavior":"note"},
+               {"id":"o2","crossVariantTitleId":"t1","value":"M","price":0,"isLive":false}],
              "specifications":{"features":["Light"],"groups":[{"name":"Fit","rows":[{"label":"Drop","value":"8 mm"},{"label":"","value":"x"}]}]}}
             """,
         ).jsonObject,
@@ -178,9 +187,9 @@ class PriceReleaseTest {
              "variants":[{"id":"v1","name":"Default","price":40,"stock":7},{"id":"v2","name":"Gone","price":40,"stock":0}],
              "crossVariantTitles":[${if (sizes) """{"id":"t1","title":"Size","variantId":null}""" else ""}],
              "crossVariants":[
-               {"id":"o1","crossVariantTitleId":"t1","value":"S","price":40},
-               {"id":"o2","crossVariantTitleId":"t1","value":"L","price":45,"stock":3},
-               {"id":"o3","crossVariantTitleId":"t1","value":"M","price":40,"isLive":false}]
+               {"id":"o1","crossVariantTitleId":"t1","value":"S","price":0},
+               {"id":"o2","crossVariantTitleId":"t1","value":"L","price":5,"stock":3},
+               {"id":"o3","crossVariantTitleId":"t1","value":"M","price":0,"isLive":false}]
              ${if (priceRelease == null) "" else ""","priceRelease":$priceRelease"""}}
             """,
         ).jsonObject,

@@ -57,6 +57,7 @@ defmodule BdStarterWeb.FormLive do
       |> assign(
         slug: slug,
         submit_label: submit_label,
+        source: session["source"] || "phoenix-starter",
         referrer: session["referrer"],
         form_id: Regex.replace(~r/[^\p{L}\p{N}_-]/u, slug, "-"),
         sample: slug == SampleBackend.slug()
@@ -70,7 +71,7 @@ defmodule BdStarterWeb.FormLive do
   defp load(socket) do
     try do
       schema = Forms.schema!(socket.assigns.slug)
-      options = %SubmitOptions{source: "phoenix-starter", referrer: socket.assigns.referrer}
+      options = %SubmitOptions{source: socket.assigns.source, referrer: socket.assigns.referrer}
       c = FormController.new(schema, Forms.backend(socket.assigns.slug), options)
 
       # collection_select options load here, before the render needs them.

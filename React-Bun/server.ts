@@ -35,6 +35,9 @@ import { llmsTxtHandler } from "@businessdash/sdk/distribution";
 import { productFeedUrl } from "@businessdash/sdk/distribution";
 // [/bd:store]
 import { mcpHandler, mcpManifestHandler } from "@businessdash/sdk/mcp";
+// [bd:subscriptions]
+import { blocked, type PaywallAccess } from "@businessdash/sdk/paywall";
+// [/bd:subscriptions]
 import { localBusiness, renderJsonLdToHtml, website } from "@businessdash/sdk/seo";
 
 import {
@@ -124,10 +127,15 @@ const authHandler =
 		? createAuthHandler({
 				baseUrl: packageBase,
 				apiKey,
+				// For the logo in the header (`branding`).
+				siteId,
 				...(callbackUrl ? { callbackUrl } : {}),
 				...(siteOrigin ? { siteOrigin } : {}),
 				defaultReturnTo: "/my-account",
 				signOutReturnTo: "/",
+				// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+				// Unset or empty: email and password only.
+				oauthProviders: process.env.BD_OAUTH_PROVIDERS ?? "",
 			})
 		: null;
 
@@ -250,6 +258,28 @@ function portalFor(session: Session) {
 	const client = createBdApiClient({ apiKey: apiKey as string, baseUrl: packageBase as string });
 	return client.customerPortal(session.organizationId).withSession(session.token);
 }
+
+// [bd:subscriptions]
+/**
+ * Whether this visitor may see something kept for paying customers: a plan's
+ * key or an unlock's name, or `null` for any plan. If not, `href` is where to
+ * send them: to sign in and back to `returnTo`, or to the plans. A yes is kept
+ * for five minutes; a no is asked again every time.
+ */
+async function checkPaywall(req: Request, name: string | null, returnTo: string): Promise<PaywallAccess> {
+	if (!apiKey || !packageBase) return blocked("sign_in", { returnTo });
+	return createBdApiClient({ apiKey, baseUrl: packageBase }).paywall(name, getCookie(req, SESSION_COOKIE) ?? "", { returnTo });
+}
+// [/bd:subscriptions]
+
+// [bd:store,subscriptions]
+/** This site's own address, where the payment page sends the customer back. */
+function pageOrigin(req: Request): string {
+	// Browsers send Origin with a POST. It's the site's own even in dev, where
+	// Vite passes the request on under this server's address.
+	return siteOrigin ?? req.headers.get("origin") ?? new URL(req.url).origin;
+}
+// [/bd:store,subscriptions]
 
 // ── API route table ────────────────────────────────────────────────
 
@@ -601,41 +631,63 @@ const routes: Record<string, Route> = {
 	},
 	// [/bd:store]
 	// [bd:subscriptions]
+	// Every plan for sale. With no keys yet it's an empty list, and the page
+	// shows sample plans; a call that fails stays an error.
 	"GET /api/bd/subscriptions": {
-		handler: async (req) => {
-			if (!bd) return notConfigured();
+		handler: async () => {
+			if (!bd) return jsonResponse({ items: [] });
 			try {
-				const result = await cached("subscriptions", ["bd:catalog", "bd:subscriptions"], () => bd.subscriptions.list());
-				// Subscribing needs a signed-in customer; anyone else signs in first.
-				return jsonResponse({ ...result, signedIn: (await getSession(req)) !== null });
+				return jsonResponse(
+					await cached("subscriptions", ["bd:catalog", "bd:subscriptions"], () => bd.subscriptions.listPlans()),
+				);
 			} catch (err) {
 				return errResponse(err);
 			}
 		},
 	},
-	// Hand the signed-in customer to Stripe-hosted Checkout in subscription
-	// mode. A plan is the customer's own, so a visitor gets the sign-in link.
+	// The checkout page for one price. A plan is the customer's own, so a
+	// visitor is sent to sign in and comes back to the plans.
 	"POST /api/bd/subscriptions/checkout": {
 		handler: async (req) => {
 			if (!apiKey || !packageBase) return notConfigured();
-			const session = await getSession(req);
-			if (!session) return jsonResponse({ signIn: "/my-account?next=/subscriptions" });
 			try {
-				const body = (await req.json()) as { planId: string; origin: string };
-				// The session rides as a header, so the checkout is the customer's own.
-				const client = createBdApiClient({
-					apiKey,
-					baseUrl: packageBase,
-					defaultHeaders: { "X-BD-Session-Token": session.token },
-				});
-				const result = await client.subscriptions.startCheckout(body.planId, {
-					successUrl: `${body.origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
-					cancelUrl: `${body.origin}/subscriptions`,
-				});
+				const body = (await req.json()) as { planId: string; priceId: string; billing?: string };
+				const plans = body.billing === "year" ? "/subscriptions?billing=year" : "/subscriptions";
+				const session = await getSession(req);
+				if (!session) return jsonResponse({ url: `/my-account?next=${encodeURIComponent(plans)}` });
+				const origin = pageOrigin(req);
+				const result = await createBdApiClient({ apiKey, baseUrl: packageBase })
+					.subscriptions.withSession(session.token)
+					.startCheckout(body.planId, {
+						priceId: body.priceId,
+						successUrl: `${origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
+						cancelUrl: `${origin}${plans}`,
+					});
 				return jsonResponse({ url: result.stripeUrl });
 			} catch (err) {
 				return errResponse(err);
 			}
+		},
+	},
+	// The members page's words, only for a customer with a plan. For one plan or
+	// unlock, put its key where `null` is: checkPaywall(req, "pro", "/members").
+	"GET /api/bd/members": {
+		handler: async (req) => {
+			const noStore = { "Cache-Control": "private, no-store" };
+			const access = await checkPaywall(req, null, "/members");
+			if (!access.allowed) return jsonResponse({ allowed: false, href: access.href }, 200, noStore);
+			return jsonResponse(
+				{
+					allowed: true,
+					title: "Members",
+					paragraphs: [
+						"Thank you for being a member. Only customers with a plan can see this page.",
+						"You can see or cancel your plan in your account.",
+					],
+				},
+				200,
+				noStore,
+			);
 		},
 	},
 	// Cancel the plan at the end of the paid period, or take the cancel back.
@@ -835,11 +887,12 @@ const routes: Record<string, Route> = {
 			const token = getCookie(req, VISITOR_COOKIE);
 			if (!token) return jsonResponse({ error: "Your cart is empty." }, 400);
 			try {
-				const body = (await req.json()) as { origin: string; customerEmail?: string };
+				const body = (await req.json()) as { customerEmail?: string };
+				const origin = pageOrigin(req);
 				const result = await bd.checkout.forVisitor(token).start({
 					...(body.customerEmail ? { customerEmail: body.customerEmail } : {}),
-					successUrl: `${body.origin}/store?session_id={CHECKOUT_SESSION_ID}`,
-					cancelUrl: `${body.origin}/cart`,
+					successUrl: `${origin}/store?session_id={CHECKOUT_SESSION_ID}`,
+					cancelUrl: `${origin}/cart`,
 				});
 				return jsonResponse({ url: result.stripeUrl });
 			} catch (err) {
@@ -860,7 +913,11 @@ const routes: Record<string, Route> = {
 					.then((r) => r.subscription)
 					.catch(() => null);
 				// [/bd:subscriptions]
-				return jsonResponse({ signedIn: true, user: session.user, work: await portalFor(session).getWork(), plan });
+				// Null when it can't be read: the page says so, and shows the rest.
+				const work = await portalFor(session)
+					.getWork()
+					.catch(() => null);
+				return jsonResponse({ signedIn: true, user: session.user, work, plan }, 200, { "Cache-Control": "no-store" });
 			} catch (err) {
 				return errResponse(err);
 			}
@@ -872,9 +929,10 @@ const routes: Record<string, Route> = {
 			const session = await getSession(req);
 			if (!session) return jsonResponse({ error: "Sign in to leave a review." }, 401);
 			try {
-				const body = (await req.json()) as { rating: number; body: string; jobId?: string | null };
+				const body = (await req.json()) as { rating: number; title?: string; body: string; jobId?: string | null };
 				const result = await portalFor(session).submitReview({
 					rating: body.rating,
+					...(body.title ? { title: body.title } : {}),
 					body: body.body,
 					...(body.jobId ? { jobId: body.jobId } : {}),
 				});

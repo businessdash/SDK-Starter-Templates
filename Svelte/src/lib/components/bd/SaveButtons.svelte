@@ -103,4 +103,13 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.save-buttons__btn {
+			min-height: 2.75rem;
+		}
+		.save-buttons--compact .save-buttons__btn {
+			width: 2.75rem;
+			height: 2.75rem;
+		}
+	}
 </style>

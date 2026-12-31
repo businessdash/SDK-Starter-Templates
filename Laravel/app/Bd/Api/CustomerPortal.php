@@ -22,6 +22,32 @@ final class CustomerPortal
     }
 
     /**
+     * Step 1: issue storage for a signed-in end user's file.
+     *
+     * `POST customer-portal/uploads`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function createFileUpload(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/uploads', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Step 3: register uploaded bytes in the organization's media library.
+     *
+     * `PUT customer-portal/uploads`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function registerFileUpload(array $body = []): array
+    {
+        return $this->api->send('PUT', 'customer-portal/uploads', body: $body, headers: ['session', 'portalOrg']);
+    }
+
+    /**
      * `GET customer-portal/profile`
      * @return array<mixed>
      */
@@ -513,6 +539,48 @@ final class CustomerPortal
     public function getUnlocks(): array
     {
         return $this->api->send('GET', 'customer-portal/unlocks', headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Whether this customer may see something kept for paying customers: an
+     * unlock or a plan by `name`, or any plan with `null`.
+     *
+     * `GET customer-portal/paywall`
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<mixed>
+     */
+    public function checkPaywall(array $query = []): array
+    {
+        return $this->api->send('GET', 'customer-portal/paywall', query: $query, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * What the business's app needs right before it starts an App Store
+     * purchase.
+     *
+     * `GET customer-portal/app-store`
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<mixed>
+     */
+    public function getAppStore(array $query = []): array
+    {
+        return $this->api->send('GET', 'customer-portal/app-store', query: $query, headers: ['session', 'portalOrg']);
+    }
+
+    /**
+     * Gives the customer the plan they bought in the app, from StoreKit's
+     * signed transaction.
+     *
+     * `POST customer-portal/app-store/purchases`
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<mixed>
+     */
+    public function recordAppStorePurchase(array $body = []): array
+    {
+        return $this->api->send('POST', 'customer-portal/app-store/purchases', body: $body, headers: ['session', 'portalOrg']);
     }
 
     /**

@@ -22,7 +22,7 @@ public struct OptionValue: Sendable, Identifiable, Equatable {
     public let id: String
     public let titleID: String
     public let value: String
-    /// Dollars, added to the option total.
+    /// Dollars added to the variant's price. 0 for a choice that's only noted.
     public let price: Double
     public let stock: Int?
     public let available: Bool
@@ -219,7 +219,7 @@ public struct ProductView: Sendable, Equatable {
                 id: text(option["id"]),
                 titleID: text(option["crossVariantTitleId"]),
                 value: text(option["value"]),
-                price: number(option["price"]) ?? 0,
+                price: text(option["pricingBehavior"]) == "note" ? 0 : number(option["price"]) ?? 0,
                 stock: number(option["stock"]).map { Int($0) },
                 available: available(option)
             )
@@ -293,7 +293,7 @@ public struct ProductView: Sendable, Equatable {
         return ProductPrice(amount: priceRelease.price, from: false, stock: usual.stock, ready: usual.ready)
     }
 
-    /// The price without a price release: the variant's own, or its options'.
+    /// The usual price, as checkout charges it: the variant's plus its options'.
     private func usualPrice(variantID: String, chosen: [String: String]) -> ProductPrice {
         guard let variant = variants.first(where: { $0.id == variantID }), variant.available else {
             return ProductPrice(amount: nil, from: false, stock: 0, ready: false)
@@ -307,14 +307,14 @@ public struct ProductView: Sendable, Equatable {
             let lowest = groups.map { group in
                 group.values.filter(\.available).map(\.price).min() ?? 0
             }
-            return ProductPrice(amount: lowest.reduce(0, +), from: true, stock: nil, ready: false)
+            return ProductPrice(amount: lowest.reduce(variant.price ?? 0, +), from: true, stock: nil, ready: false)
         }
         let chosenValues = picks.compactMap(\.self)
         if chosenValues.contains(where: { !$0.available }) {
             return ProductPrice(amount: nil, from: false, stock: 0, ready: false)
         }
         return ProductPrice(
-            amount: chosenValues.reduce(0) { $0 + $1.price },
+            amount: chosenValues.reduce(variant.price ?? 0) { $0 + $1.price },
             from: false,
             stock: chosenValues.compactMap(\.stock).min(),
             ready: true

@@ -20,10 +20,8 @@ enum LoadState<Value: Sendable>: Sendable {
     init(_ operation: () async throws -> Value) async {
         do {
             self = .loaded(try await operation())
-        } catch let error as BdError {
-            self = .failed(error.errorDescription ?? "Something went wrong.", isUnavailable: error.isUnavailable)
         } catch {
-            self = .failed(error.localizedDescription, isUnavailable: false)
+            self = failureState(error)
         }
     }
 }
@@ -31,6 +29,7 @@ enum LoadState<Value: Sendable>: Sendable {
 /// Renders a `LoadState` with a consistent spinner / message / content shape.
 struct LoadableView<Value: Sendable, Content: View>: View {
     let state: LoadState<Value>
+    var retry: (() async -> Void)?
     @ViewBuilder let content: (Value) -> Content
 
     var body: some View {
@@ -40,11 +39,19 @@ struct LoadableView<Value: Sendable, Content: View>: View {
         case .loaded(let value):
             content(value)
         case .failed(let message, let isUnavailable):
-            ContentUnavailableView(
-                isUnavailable ? "Temporarily unavailable" : "Couldn't load",
-                systemImage: isUnavailable ? "clock.badge.exclamationmark" : "wifi.exclamationmark",
-                description: Text(message)
-            )
+            ContentUnavailableView {
+                Label(
+                    isUnavailable ? "Temporarily unavailable" : "Couldn't load",
+                    systemImage: isUnavailable ? "clock.badge.exclamationmark" : "wifi.exclamationmark"
+                )
+            } description: {
+                Text(message)
+            } actions: {
+                if let retry {
+                    Button { Task { await retry() } } label: { Text("Try again").touchSized() }
+                        .buttonStyle(.bordered)
+                }
+            }
         }
     }
 }

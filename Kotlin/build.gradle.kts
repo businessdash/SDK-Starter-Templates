@@ -9,3 +9,9 @@ plugins {
     alias(libs.plugins.ksp) apply false
     // [/bd:devicestore]
 }
+
+// So an app that includes this build (`includeBuild`) can ask for a module by
+// name: implementation("us.businessdash:bd-forms").
+subprojects {
+    group = "us.businessdash"
+}

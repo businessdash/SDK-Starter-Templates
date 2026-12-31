@@ -40,6 +40,10 @@ export const routes: Routes = [
 		loadComponent: () =>
 			import("./pages/subscriptions.page").then((m) => m.SubscriptionsPage),
 	},
+	{
+		path: "members",
+		loadComponent: () => import("./pages/members.page").then((m) => m.MembersPage),
+	},
 	// [/bd:subscriptions]
 	// [bd:blog]
 	{
@@ -86,5 +90,8 @@ export const routes: Routes = [
 		loadComponent: () =>
 			import("./pages/service-area.page").then((m) => m.ServiceAreaPage),
 	},
-	{ path: "**", redirectTo: "" },
+	{
+		path: "**",
+		loadComponent: () => import("./pages/not-found.page").then((m) => m.NotFoundPage),
+	},
 ];

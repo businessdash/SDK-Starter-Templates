@@ -12,7 +12,7 @@ public struct CartView: View {
     public init() {}
 
     public var body: some View {
-        LoadableView(state: model.state) { snapshot in
+        LoadableView(state: model.state, retry: model.load) { snapshot in
             List {
                 if snapshot.isEmpty {
                     ContentUnavailableView("Your cart is empty", systemImage: "cart")
@@ -34,6 +34,7 @@ public struct CartView: View {
                     }
                 }
             }
+            .readableList()
         }
         .navigationTitle("Cart")
         .task {

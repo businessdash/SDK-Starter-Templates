@@ -7,22 +7,30 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck",
     "postinstall": "nuxt prepare",
+    "bd:audit": "tsx node_modules/@businessdash/sdk/dist/cli.js audit",
+    "bd:doctor": "tsx node_modules/@businessdash/sdk/dist/cli.js doctor",
+    "bd:restore": "tsx node_modules/@businessdash/sdk/dist/cli.js restore",
+    "bd:update": "tsx node_modules/@businessdash/sdk/dist/cli.js update",
     "sync-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-schema --config bd.config.ts",
     "sync-content": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-content --config bd.config.ts",
     "print-schema": "tsx node_modules/@businessdash/sdk/dist/cli.js print-schema --config bd.config.ts",
     "sync-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --config bd.data-model.config.ts",
-    "print-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts"
+    "print-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js print-data-model --config bd.data-model.config.ts",
+    "view-data-model": "tsx node_modules/@businessdash/sdk/dist/cli.js view-data-model",
+    "seed": "tsx node_modules/@businessdash/sdk/dist/cli.js sync-records --records-dir ./bd-records"
   },
   "dependencies": {
-    "@businessdash/sdk": "^1.0.1",
-    "nuxt": "^4.6.4",
+    "@businessdash/sdk": "^1.2.0",
+    "nuxt": "^4.7.1",
     "vue": "^3.5.34",
     "vue-router": "^5.0.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.2",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.22.3",
     "typescript": "^5.9.3",
@@ -33,7 +41,7 @@
       "esbuild": "^0.28.1",
       "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
       "cross-spawn@>=7.0.0 <7.1.2": ">=7.1.2 <8",
-      "node-forge@<1.4.4": ">=1.4.4 <2",
+      "node-forge@<1.5.0": ">=1.5.0 <2",
       "terser@>=5.0.0 <5.51.3": ">=5.51.3 <6",
       "@mapbox/node-pre-gyp>tar": "^8.1.6"
     }

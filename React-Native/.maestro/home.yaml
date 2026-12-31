@@ -1,0 +1,12 @@
+# Opens the app the way a customer does. With the app running on a simulator,
+# an emulator or a phone (npx expo run:ios, npx expo run:android):
+#
+#     maestro test .maestro
+appId: app.bdstarter
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Shop"
+    timeout: 20000
+- tapOn: "Blog"
+- assertVisible: "Blog"

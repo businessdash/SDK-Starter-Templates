@@ -21,8 +21,13 @@ import { invalidateTags } from "~/lib/bd-cache.server";
  * `BD_REVALIDATION_SECRET`.
  */
 
-const handler = createGenericRevalidateHandler({
-	secret: process.env["BD_REVALIDATION_SECRET"] ?? "",
+const secret = process.env["BD_REVALIDATION_SECRET"];
+
+// Made only when there is a secret: the SDK refuses a blank one, and this file
+// loads with the whole site, so that would take down every page.
+const handler = secret
+	? createGenericRevalidateHandler({
+	secret,
 	onTagsRevalidated: (tags, orgId) => {
 		const dropped = invalidateTags(tags);
 		if (process.env.NODE_ENV === "development") {
@@ -31,11 +36,15 @@ const handler = createGenericRevalidateHandler({
 			);
 		}
 	},
-});
+})
+	: null;
 
 // Remix resource routes receive a web `Request` and may return a web
 // `Response` — exactly what the generic handler produces.
 export async function action({ request }: ActionFunctionArgs) {
+	if (!handler) {
+		return new Response("BD_REVALIDATION_SECRET isn't set", { status: 503 });
+	}
 	return handler(request);
 }
 

@@ -109,8 +109,8 @@ class FakeBd {
                 {"id":"p1","name":"Trail Runner","description":"Grippy and light.","category":{"name":"Shoes"},"productImages":[],
                  "variants":[{"id":"v1","name":"Onyx","price":120}],
                  "crossVariantTitles":[{"id":"t1","title":"Size","variantId":null}],
-                 "crossVariants":[{"id":"o2","crossVariantTitleId":"t1","value":"M","price":120},
-                                  {"id":"o1","crossVariantTitleId":"t1","value":"S","price":120}],
+                 "crossVariants":[{"id":"o2","crossVariantTitleId":"t1","value":"M","price":0},
+                                  {"id":"o1","crossVariantTitleId":"t1","value":"S","price":0}],
                  "specifications":{"features":["Rock plate"],"groups":[{"name":"Fit","rows":[{"label":"Drop","value":"8 mm"}]}]}}"""
             "GET" to "storefront/products/p1/related" -> 200 to """{"items":[{"id":"p2","name":"Road Racer","minPriceDollars":99}]}"""
             "GET" to "storefront/products/p1/reviews" ->

@@ -51,7 +51,7 @@ export function StoreNav({ cartCount = 0 }: { cartCount?: number }) {
 				<Link href="/store">Products</Link>
 				{/* [/bd:store] */}
 				{/* [bd:subscriptions] */}
-				<Link href="/store/subscriptions">Subscriptions</Link>
+				<Link href="/store/subscriptions">Plans</Link>
 				{/* [/bd:subscriptions] */}
 			</div>
 			{/* [bd:store] */}

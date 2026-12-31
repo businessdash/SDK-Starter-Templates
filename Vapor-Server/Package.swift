@@ -5,7 +5,7 @@ let package = Package(
     name: "BdVaporStarter",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.106.0"),
+        .package(url: "https://github.com/vapor/vapor.git", from: "4.122.0"),
         .package(url: "https://github.com/vapor/leaf.git", from: "4.4.0"),
         // Reads the forms' multipart posts (Vapor uses it already).
         .package(url: "https://github.com/vapor/multipart-kit.git", from: "4.7.0")
@@ -32,7 +32,7 @@ let package = Package(
         // `swift test`: the post sanitizer gives the TypeScript's answers.
         .testTarget(
             name: "AppTests",
-            dependencies: [.target(name: "App")],
+            dependencies: [.target(name: "App"), .product(name: "VaporTesting", package: "vapor")],
             // Read by path in the test, not bundled as a resource.
             exclude: ["Fixtures"],
             swiftSettings: [.swiftLanguageMode(.v6)]

@@ -100,24 +100,31 @@ class ProductCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   Photo(product.coverImage),
-                  Positioned(
+                  // Beside the save buttons, smaller when they don't fit.
+                  Positioned.fill(
                     top: 8,
                     left: 8,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 4,
-                      children: [
-                        if (product.isBestSeller == true)
-                          const _Badge('Best seller'),
-                        if (product.isNew == true) const _Badge('New'),
-                        if (product.isOnSale == true)
-                          const _Badge('Sale', sale: true),
-                      ],
+                    right: 52,
+                    bottom: 8,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topLeft,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 4,
+                        children: [
+                          if (product.isBestSeller == true)
+                            const _Badge('Best seller'),
+                          if (product.isNew == true) const _Badge('New'),
+                          if (product.isOnSale == true)
+                            const _Badge('Sale', sale: true),
+                        ],
+                      ),
                     ),
                   ),
                   Positioned(
-                      top: 4,
-                      right: 4,
+                      top: 0,
+                      right: 0,
                       child: SaveButtons(
                           product: SavedProduct.fromCard(product),
                           compact: true)),
@@ -137,7 +144,7 @@ class ProductCard extends StatelessWidget {
                     style: theme.textTheme.titleSmall,
                   ),
                   if (reviews > 0)
-                    Row(spacing: 4, children: [
+                    Wrap(spacing: 4, children: [
                       StarRating(product.avgRating ?? 0, size: 13),
                       Text('($reviews)', style: theme.textTheme.bodySmall),
                     ]),
@@ -218,12 +225,11 @@ class SaveButtons extends StatelessWidget {
     final full = !picked && app.compare.isFull;
     void toggleCompare() => app.compare.toggle(product);
     if (compact) {
-      return Row(
+      return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton.filledTonal(
             iconSize: 18,
-            visualDensity: VisualDensity.compact,
             isSelected: saved,
             tooltip: saved ? 'Remove from wishlist' : 'Save to wishlist',
             icon: const Icon(Icons.favorite_border),
@@ -232,7 +238,6 @@ class SaveButtons extends StatelessWidget {
           ),
           IconButton.filledTonal(
             iconSize: 18,
-            visualDensity: VisualDensity.compact,
             isSelected: picked,
             tooltip: picked
                 ? 'Remove from compare'
@@ -280,20 +285,30 @@ class CompareBar extends StatelessWidget {
       elevation: 3,
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: Container(
+          width: double.infinity,
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
             children: [
-              Expanded(
-                  child: Text('$picks of ${compare.limit} picked to compare')),
-              TextButton(onPressed: compare.clear, child: const Text('Clear')),
-              FilledButton(
-                onPressed: picks < 2
-                    ? null
-                    : () => Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => const ComparePage())),
-                child: Text(picks < 2 ? 'Pick one more' : 'Compare'),
+              Text('$picks of ${compare.limit} picked to compare'),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  TextButton(
+                      onPressed: compare.clear, child: const Text('Clear')),
+                  FilledButton(
+                    onPressed: picks < 2
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                                builder: (_) => const ComparePage())),
+                    child: Text(picks < 2 ? 'Pick one more' : 'Compare'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -314,13 +329,15 @@ class ProductRail extends StatelessWidget {
   Widget build(BuildContext context) {
     if (products.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    // The photo, then two lines of name and one of price.
+    final height = 142 + MediaQuery.textScalerOf(context).scale(56);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
         Text(title, style: theme.textTheme.titleMedium),
         SizedBox(
-          height: 196,
+          height: height,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: products.length,
@@ -345,8 +362,11 @@ class ProductRail extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelLarge),
                       if (product.priceCents != null)
-                        Text(Money.cents(product.priceCents),
-                            style: theme.textTheme.bodySmall),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(Money.cents(product.priceCents),
+                              style: theme.textTheme.bodySmall),
+                        ),
                     ],
                   ),
                 ),
@@ -395,7 +415,6 @@ class ReviewStrip extends StatelessWidget {
                   child: Text(
                     '· $total ${total == 1 ? 'review' : 'reviews'}',
                     style: theme.textTheme.bodyMedium,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 const Icon(Icons.chevron_right, size: 18),

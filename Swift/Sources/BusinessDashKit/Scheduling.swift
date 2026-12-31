@@ -62,7 +62,7 @@ public struct SchedulingResource: Sendable {
     /// Read a booking with one of its signed tokens.
     public func booking(_ token: String, type: String = "manage") async throws -> JSONValue {
         try await client.get(
-            path("bookings/\(BdClient.escape(token))"),
+            path("bookings/by-token/\(BdClient.escape(token))"),
             query: ["type": type]
         )
     }
@@ -71,7 +71,7 @@ public struct SchedulingResource: Sendable {
     public func reschedule(token: String, newStartAt: String, reason: String? = nil) async throws -> JSONValue {
         var body = ["action": "reschedule", "newStartAt": newStartAt]
         if let reason { body["reason"] = reason }
-        return try await client.post(path("bookings/\(BdClient.escape(token))"), body: body)
+        return try await client.post(path("bookings/by-token/\(BdClient.escape(token))"), body: body)
     }
 
     /// Cancel a booking — the INVITEE side, with their cancel token.
@@ -82,7 +82,7 @@ public struct SchedulingResource: Sendable {
     public func cancel(token: String, reason: String? = nil) async throws -> JSONValue {
         var body = ["action": "cancel"]
         if let reason { body["reason"] = reason }
-        return try await client.post(path("bookings/\(BdClient.escape(token))"), body: body)
+        return try await client.post(path("bookings/by-token/\(BdClient.escape(token))"), body: body)
     }
 
     /// Move a booking as STAFF, with the API key rather than an invitee token.

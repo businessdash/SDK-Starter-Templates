@@ -1,0 +1,237 @@
+/// The routes and the server.
+///
+/// Blood's HTTP server reads and writes on one thread, so a handler that waits
+/// there would freeze every other visitor. Pages wait on Business Dash, so
+/// every page runs on a pool of workers instead; the reading thread only hands
+/// out files from Public/ and "not found".
+namespace web
+
+/// A page waits up to 25 seconds for a slow answer. This many can wait at once
+/// before new visitors queue.
+priv const WORKERS: u64 = 48
+priv const KB: u64 = 1024
+priv const MB: u64 = 1_048_576
+
+enum Route {
+    Home, Blog, Post, Like, Comment, Reviews, WriteReview, Subscriptions, PlanCheckout, Members, Todos, Services, ServiceArea
+    Store, Wishlist, Compare, Order, Product, CartAddJson, Cart, CartAdd, CartClear, Checkout
+    Account, ChangePlan, ReviewJob, SignIn, SignInCheck, OAuth, Customer, SignOut, DeleteAccount, Access, Branding
+    Revalidate, Sitemap, Robots, Llms, Form
+    Quiz, NamedQuiz, Invite, QuizTimer
+    Give, GiveFee, GiveThanks, ManageGifts, Book, BookEvent, ManageBooking
+    Chat, ChatMessages, ChatPanel
+}
+
+struct Line { method: http.Method, path: str, route: Route, max_body: u64 = 65_536 }
+
+/// The whole site. An index in this list is the route's id.
+fn lines() -> Vec<Line> {
+    [
+        Line { method: .Get, path: "/", route: .Home }
+        Line { method: .Get, path: "/blog", route: .Blog }
+        Line { method: .Get, path: "/blog/{slug}", route: .Post }
+        Line { method: .Post, path: "/blog/{slug}/like", route: .Like, max_body: 4 * KB }
+        Line { method: .Post, path: "/blog/{slug}/comment", route: .Comment }
+        Line { method: .Get, path: "/reviews", route: .Reviews }
+        Line { method: .Post, path: "/reviews/write", route: .WriteReview }
+        Line { method: .Get, path: "/subscriptions", route: .Subscriptions }
+        Line { method: .Post, path: "/subscriptions/{id}/checkout", route: .PlanCheckout, max_body: 4 * KB }
+        // For paying customers only: `members` starts with `paywall(req, "")`.
+        Line { method: .Get, path: "/members", route: .Members }
+        Line { method: .Get, path: "/todos", route: .Todos }
+        Line { method: .Get, path: "/services", route: .Services }
+        Line { method: .Get, path: "/services/{service}/{area}", route: .ServiceArea }
+
+        Line { method: .Get, path: "/store", route: .Store }
+        Line { method: .Get, path: "/store/wishlist", route: .Wishlist }
+        Line { method: .Get, path: "/store/compare", route: .Compare }
+        Line { method: .Get, path: "/store/order", route: .Order }
+        Line { method: .Get, path: "/store/{id}", route: .Product }
+        Line { method: .Post, path: "/api/bd/cart/add", route: .CartAddJson, max_body: 16 * KB }
+        Line { method: .Get, path: "/cart", route: .Cart }
+        Line { method: .Post, path: "/cart/items", route: .CartAdd }
+        Line { method: .Post, path: "/cart/clear", route: .CartClear }
+        Line { method: .Post, path: "/cart/checkout", route: .Checkout }
+
+        // Signed out, /my-account shows the business's sign-in screen.
+        Line { method: .Get, path: "/my-account", route: .Account }
+        Line { method: .Post, path: "/my-account/plan", route: .ChangePlan, max_body: 4 * KB }
+        Line { method: .Post, path: "/my-account/review", route: .ReviewJob }
+        Line { method: .Post, path: "/my-account/sign-in", route: .SignIn }
+        Line { method: .Post, path: "/my-account/sign-in/check", route: .SignInCheck }
+        Line { method: .Get, path: "/api/bd-auth/customer/oauth/{provider}", route: .OAuth }
+        Line { method: .Get, path: "/api/bd-auth/customer/{step}", route: .Customer }
+        Line { method: .Post, path: "/api/bd-auth/customer/{step}", route: .Customer }
+        Line { method: .Get, path: "/api/bd-auth/sign-out", route: .SignOut }
+        Line { method: .Post, path: "/api/bd-auth/sign-out", route: .SignOut }
+        Line { method: .Get, path: "/api/bd-auth/delete-account", route: .DeleteAccount }
+        Line { method: .Post, path: "/api/bd-auth/delete-account", route: .DeleteAccount }
+        // Beta sign-up and the business's logos as JSON, for the SDK's
+        // createBetaSignup and <bd-logo>. Pages here use `bd.access` and `logo`.
+        Line { method: .Get, path: "/api/bd-auth/access/{program}", route: .Access }
+        Line { method: .Post, path: "/api/bd-auth/access/{program}", route: .Access, max_body: 16 * KB }
+        Line { method: .Get, path: "/api/bd-auth/branding", route: .Branding }
+
+        // A form can carry files, so its limit is the highest here.
+        Line { method: .Get, path: "/forms/{slug}", route: .Form }
+        Line { method: .Post, path: "/forms/{slug}", route: .Form, max_body: 32 * MB }
+
+        Line { method: .Get, path: "/quiz", route: .Quiz }
+        Line { method: .Get, path: "/quiz/{slug}", route: .NamedQuiz }
+        Line { method: .Post, path: "/quiz/{slug}", route: .NamedQuiz, max_body: MB }
+        Line { method: .Get, path: "/quiz-invite/{token}", route: .Invite }
+        Line { method: .Post, path: "/quiz-invite/{token}", route: .Invite, max_body: MB }
+        Line { method: .Get, path: "/quiz-timer/{run}", route: .QuizTimer }
+
+        // Gifts are paid on Stripe's page.
+        Line { method: .Get, path: "/give", route: .Give }
+        Line { method: .Post, path: "/give", route: .Give, max_body: 16 * KB }
+        Line { method: .Get, path: "/give/fee", route: .GiveFee }
+        Line { method: .Get, path: "/give/thanks", route: .GiveThanks }
+        Line { method: .Get, path: "/give/manage", route: .ManageGifts }
+        Line { method: .Post, path: "/give/manage", route: .ManageGifts, max_body: 8 * KB }
+
+        // An event whose slug is "manage" can't be reached: that page wins.
+        Line { method: .Get, path: "/book", route: .Book }
+        Line { method: .Get, path: "/book/manage", route: .ManageBooking }
+        Line { method: .Post, path: "/book/manage", route: .ManageBooking, max_body: 8 * KB }
+        Line { method: .Get, path: "/book/{slug}", route: .BookEvent }
+        Line { method: .Post, path: "/book/{slug}", route: .BookEvent }
+
+        Line { method: .Get, path: "/chat", route: .Chat }
+        Line { method: .Post, path: "/chat", route: .Chat }
+        Line { method: .Get, path: "/chat/messages", route: .ChatMessages }
+        Line { method: .Get, path: "/chat/panel", route: .ChatPanel }
+
+        // Signed over the raw body by Business Dash, not by a session.
+        Line { method: .Post, path: "/api/bd/revalidate", route: .Revalidate, max_body: 256 * KB }
+        Line { method: .Get, path: "/sitemap.xml", route: .Sitemap }
+        Line { method: .Get, path: "/robots.txt", route: .Robots }
+        Line { method: .Get, path: "/llms.txt", route: .Llms }
+    ]
+}
+
+/// One request, answered. Runs on a worker.
+fn answer(id: u32, req: http.Request) -> http.Response needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    let all = lines()
+    if id.to_u64() >= all.len() { return not_found() }
+    // The logos, read before a page is drawn: drawing can't wait for them.
+    // Through the cache, so it's one call every BD_CACHE_TTL seconds, and a
+    // new logo shows within that with no deploy.
+    if req.method() is .Get && !path_of(req).starts_with("/api/") { let _ = bd.branding() }
+    match all[id.to_u64()].route {
+        .Home => home(first_form(contact_slug(), FormOptions {}))
+        .Blog => blog(req)
+        .Post => post(req, param(req, 0))
+        .Like => like(req, param(req, 0))
+        .Comment => comment(req, param(req, 0))
+        .Reviews => reviews_page(req)
+        .WriteReview => write_review(req)
+        .Subscriptions => plans(req)
+        .PlanCheckout => plan_checkout(req, param(req, 0))
+        .Members => members(req)
+        .Todos => todos()
+        .Services => services()
+        .ServiceArea => service_area(param(req, 0), param(req, 1))
+        .Store => store(req)
+        .Wishlist => wishlist(req)
+        .Compare => compare(req)
+        .Order => order(req)
+        .Product => product(req, param(req, 0))
+        .CartAddJson => cart_add_json(req)
+        .Cart => cart(req)
+        .CartAdd => cart_add(req)
+        .CartClear => cart_clear(req)
+        .Checkout => checkout(req)
+        .Account => account(req)
+        .ChangePlan => change_plan(req)
+        .ReviewJob => review_job(req)
+        .SignIn => signin.submit(req)
+        .SignInCheck => signin.check(req)
+        .OAuth => oauth(req, param(req, 0))
+        .Customer => customer(req, param(req, 0))
+        .SignOut => sign_out(req)
+        .DeleteAccount => delete_account(req)
+        .Access => access(req, param(req, 0))
+        .Branding => branding_json()
+        .Form => form_page(req, param(req, 0))
+        .Quiz => quiz_page(req, default_quiz())
+        .NamedQuiz => quiz_page(req, quiz_named(param(req, 0)))
+        .Invite => quiz_page(req, .Invitation { token: param(req, 0) })
+        .QuizTimer => quiz_timer(param(req, 0))
+        .Give => give(req)
+        .GiveFee => give_fee(req)
+        .GiveThanks => give_thanks(req)
+        .ManageGifts => manage_gifts(req)
+        .Book => book(req)
+        .BookEvent => book_event(req, param(req, 0))
+        .ManageBooking => manage_booking(req)
+        .Chat => chat_page(req)
+        .ChatMessages => chat_messages(req)
+        .ChatPanel => chat_panel(req)
+        .Revalidate => revalidate(req)
+        .Sitemap => sitemap()
+        .Robots => robots()
+        .Llms => llms()
+    }
+}
+
+pub layer Pages: http.WorkerHandler needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        .Reply(answer(meta.route_id, req))
+    }
+}
+
+pub layer Door: http.Exchange needs { bd.Site, std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        let id: u32 = 0
+        for l in lines() {
+            b.add_with_plan(l.method, l.path, id, .Worker { max_bytes: .Some(l.max_body) })?
+            id += 1
+        }
+    }
+
+    /// Whatever has no route: a file from Public/, or the page that says there
+    /// is nothing here. `serve_file` refuses `..`, links and dotfiles.
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.match_status == 405 { return .Reply(http.unmatched_response(req) ?? http.Response.status(405)) }
+        let reading = req.method() is .Get || req.method() is .Head
+        if reading && req.path().len() > 1 {
+            let root = std.path.OsPath.from_str(bd.Site.settings().public_dir)
+            let r = http.serve_file(root, path_of(req), req, http.FileOptions { cache_control: .Some("public, max-age=3600") })
+            if r.status < 400 { return .Reply(move r) }
+        }
+        .Reply(not_found())
+    }
+}
+
+/// Serves until the program is told to stop. `addr` is an IPv4 address as a
+/// number: `http.LOOPBACK` or `http.ANY_ADDR`.
+pub fn serve(addr: u32, port: u16) needs { Desk, bd.Site, http.Client, http.WorkerHandler, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
+    let pool = http.WorkerPool.new(http.WorkerConfig {
+        offload: http.OffloadOptions { max_in_flight: 512 },
+        workers: std.num.min<u64>(WORKERS, http.WorkerPool.max_workers()),
+        max_response_bytes: 16 * MB,
+    })?
+    defer pool.release()
+    provide { http.SseHub.None } {
+        scope {
+            let workers = fork { pool.run() }
+            // These run last to first: close the pool, then wait for its workers.
+            defer { let _ = std.tasks.Task.join_ok(move workers) }
+            defer pool.close()
+            let clock = fork { while (try std.tasks.sleep(std.time.seconds(1))).is_ok() { submit_late_quizzes() } }
+            defer std.tasks.Task.cancel(move clock)
+            provide { http.WorkerLane.FromPool(pool) } {
+                // Finishes what it is answering, then stops, on Ctrl-C or `docker stop`.
+                let signals = std.sys.Signals.open([.Int, .Term])?
+                defer { let _ = try std.sys.Signals.close(move signals) }
+                let config = http.Config { max_body: MB, max_head: 16 * KB, max_headers: 100 }
+                let (server, handle) = http.BoundServer.bind(http.ServerConfig { addr, port, config })?
+                defer handle.release()
+                std.sys.Stdio.eprintln("Listening on http://${if addr == http.LOOPBACK { "127.0.0.1" } else { "0.0.0.0" }}:${server.port()}")
+                provide { Door, http.Ticker.None, http.PipeLane.None } { server.run_on_signals(signals)? }
+            }
+        }
+    }
+}

@@ -1,7 +1,7 @@
 import { Image, Pressable, ScrollView, Share, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 
 import { cents } from '@/bd/money'
-import { shop, Stars, styles as ui } from '@/components/shop'
+import { shop, Stars, styles as ui, TAP } from '@/components/shop'
 import { formatDollars, type OptionGroup, type Price, type ProductView } from '@/shop/shop'
 
 // The product page's parts. `app/product/[id].tsx` lays them out; each takes
@@ -108,17 +108,19 @@ export function OptionRow({
               accessibilityState={{ selected: active, disabled: !option.available }}
               disabled={!option.available}
               onPress={() => onSelect(option.id)}
-              style={[ui.chip, active && ui.chipActive, !option.available && { opacity: 0.4 }]}
+              style={[ui.chipTap, !option.available && { opacity: 0.4 }]}
             >
-              <Text
-                style={[
-                  ui.chipText,
-                  active && ui.chipTextActive,
-                  !option.available && { textDecorationLine: 'line-through' },
-                ]}
-              >
-                {option.label}
-              </Text>
+              <View style={[ui.chip, active && ui.chipActive]}>
+                <Text
+                  style={[
+                    ui.chipText,
+                    active && ui.chipTextActive,
+                    !option.available && { textDecorationLine: 'line-through' },
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </View>
             </Pressable>
           )
         })}
@@ -288,7 +290,7 @@ export function ProductDetails({
           {group.rows.map((row) => (
             <View key={row.label} style={styles.specRow}>
               <Text style={[ui.muted, { flex: 1 }]}>{row.label}</Text>
-              <Text style={[styles.body, { flex: 1 }]}>{row.value}</Text>
+              <Text style={[styles.body, { flex: 1, minWidth: 0 }]}>{row.value}</Text>
             </View>
           ))}
         </View>
@@ -400,8 +402,7 @@ export function ProductReviewRow({ review }: { review: ProductReview }) {
     <View style={styles.review}>
       <View style={ui.row}>
         <Stars rating={review.rating} size={12} />
-        <Text style={ui.muted}>
-          {' '}
+        <Text style={[ui.muted, { flexShrink: 1, minWidth: 0, marginLeft: 6 }]}>
           {review.reviewerName || 'A customer'}
           {review.createdAt ? ` · ${new Date(review.createdAt).toLocaleDateString()}` : ''}
         </Text>
@@ -416,12 +417,12 @@ const styles = StyleSheet.create({
   name: { fontSize: 24, fontWeight: '800', color: shop.text },
   price: { fontSize: 20, fontWeight: '700', color: shop.text, fontVariant: ['tabular-nums'] },
   body: { color: shop.text, lineHeight: 21 },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  options: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: shop.border, borderRadius: 10 },
-  stepButton: { width: 40, height: 42, alignItems: 'center', justifyContent: 'center' },
+  stepButton: { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 20, color: shop.text },
   quantity: { minWidth: 28, textAlign: 'center', fontWeight: '700', fontVariant: ['tabular-nums'] },
-  share: { paddingVertical: 8, paddingHorizontal: 4 },
+  share: { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 4 },
   specRow: { flexDirection: 'row', gap: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: shop.border },
   addon: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderWidth: 1, borderColor: shop.border, borderRadius: 12 },
   addonImage: { width: 52, height: 52, borderRadius: 8, backgroundColor: shop.soft },

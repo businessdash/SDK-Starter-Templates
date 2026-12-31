@@ -1,0 +1,172 @@
+/// Giving, against a stand-in for Business Dash. The answers have the shapes
+/// the platform's routes send.
+namespace web
+
+const GIVING: str = """
+    {"title":"Help <b>us</b>","appealHtml":"<p onclick=x>Hi<script>alert(1)</script></p>","presetAmountsCents":[2500,5000,10000],"monthlyPresetAmountsCents":[1000,2500],"allowOneTime":true,"allowMonthly":true,"defaultFrequency":"one_time","minAmountCents":500,"maxAmountCents":100000,"currency":"usd","offerCoverFees":true,"coverFee":{"rateBps":290,"fixedCents":30},"offerEmailUpdates":true,"taxStatement":"Gerus is not a registered 501(c)(3) charity, so this gift is not tax-deductible.","thankYouMessage":"Bless <you>","unavailable":null}
+    """
+
+/// The last call to `path`, as its JSON body.
+fn sent_to(path: str) -> js.Val needs { http.ClientStubCtrl } {
+    let out: js.Val = .Null
+    for r in http.ClientStubCtrl.requests() { if r.url.ends_with(path) { if r.body is .Json { data } { out = js.parse(std.text.from_utf8_lossy(data)) ?? .Null } } }
+    out
+}
+
+fn cookies(r: http.TestRes) -> str { std.text.join(r.headers_all("set-cookie"), " ") }
+fn went(r: http.TestRes) -> str { (r.header("location") ?? "").to_owned() }
+
+/// A page as a visitor reads it: values are written with `'` as `&#39;`.
+fn seen(r: http.TestRes) -> str { text_of(r).replace("&#39;", "'") }
+
+/// Says what a page is missing, so a failed test names it.
+fn has_all(page: str, wants: [str]) -> bool needs { std.sys.Stdio } {
+    let gap = lacks(page, wants)
+    if gap.len() > 0 { std.sys.Stdio.eprintln("the page lacks: $gap") }
+    gap.len() == 0
+}
+
+test "giving: what the page shows, and the fee to the cent" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}donations", 200, GIVING)
+        provide { Direct } {
+            let page = seen(http.call_exchange(http.TestReq.get("/give")))
+            assert has_all(page, ["Help &lt;b&gt;us&lt;/b&gt;", "<p>Hi</p>", "$$25.00", "$$100.00", "$$10.00", "Add $$1.81 to cover the processing fee on $$50.00", "name=\"fee_for\" value=\"5000\"", "Email me updates", "Gerus is not a registered 501(c)(3) charity, so this gift is not tax-deductible.", "/give/manage", "name=\"message\"", "Go to payment"])
+            assert !page.contains("<script>alert") && !page.contains("onclick=x") && !page.contains(KEY)
+            assert id_trouble(page) == ""
+
+            let fee = seen(http.call_exchange(http.TestReq.get("/give/fee?frequency=monthly&preset_one_time=5000&preset_monthly=2500&custom=&coverFees=on")))
+            assert has_all(fee, ["Add $$1.06", "$$26.06", "each month"]) && !fee.contains("<html")
+            assert seen(http.call_exchange(http.TestReq.get("/give/fee?frequency=one_time&preset_one_time=5000&custom=75"))).contains("on $$75.00")
+            assert seen(http.call_exchange(http.TestReq.get("/give/fee?custom=1"))).contains("Choose an amount")
+
+            let thanks = seen(http.call_exchange(http.TestReq.get("/give/thanks?gift=monthly")))
+            assert has_all(thanks, ["Bless &lt;you&gt;", "/give/manage"])
+        }
+    }
+}
+
+test "giving that is off, unpaid, lapsed or broken shows no form" {
+    for answer in ["{\"unavailable\":\"disabled\"}", "{\"unavailable\":\"payments_not_ready\"}", "{\"available\":false,\"reason\":\"payment_required\"}", "null", "<html>"] {
+        provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+            http.ClientStubCtrl.on_get("${AT}donations", 200, answer)
+            provide { Direct } {
+                let shut = http.call_exchange(http.TestReq.get("/give"))
+                assert shut.status == 200 && seen(shut).contains("isn't open right now") && !seen(shut).contains("<form")
+            }
+        }
+    }
+}
+
+test "a gift goes to Stripe only when it's whole and the donor has seen the fee" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}donations", 200, GIVING)
+        http.ClientStubCtrl.on_post("${AT}donations/checkout", 200, "{\"url\":\"https://checkout.stripe.test/c\"}")
+        let who = "&name=Ada+L&email=ada%40example.com"
+        provide { Direct } {
+            let bad: Vec<(str, str)> = [
+                ("custom=4.99$who", "Choose an amount from $$5.00 to $$1,000.00.")
+                ("custom=1000.01$who", "Choose an amount from")
+                ("custom=abc$who", "type one like 25")
+                ("custom=-5$who", "type one like 25")
+                ("frequency=one_time$who", "type one like 25")
+                ("frequency=one_time&preset_one_time=99999999999999999999$who", "type one like 25")
+                ("custom=25&email=ada%40example.com", "Add your name.")
+                ("custom=25&name=Ada&email=nope", "Add an email address")
+            ]
+            for b in bad {
+                let r = http.call_exchange(form_post("/give", b.0))
+                assert r.status == 422 && has_all(seen(r), [b.1.clone()])
+            }
+            // The fee shown was for $50.00; the gift is $75.00.
+            let other = http.call_exchange(form_post("/give", "custom=75&coverFees=on&fee_for=5000&message=%3Cb%3E$who"))
+            assert other.status == 200 && has_all(seen(other), ["Covering the fee on $$75.00 adds $$2.55", "value=\"7500\"", "value=\"Ada L\"", "&lt;b&gt;", "checked"])
+            assert sent_to("donations/checkout") is .Null
+
+            let go = http.call_exchange(form_post("/give", "frequency=monthly&preset_one_time=10000&preset_monthly=2500&coverFees=on&fee_for=2500&message=Hi&emailUpdates=on$who"))
+            assert go.status == 303 && went(go) == "https://checkout.stripe.test/c"
+            assert sent_to("donations/checkout").json() == "{\"amountCents\":2500,\"frequency\":\"monthly\",\"coverFees\":true,\"donor\":{\"name\":\"Ada L\",\"email\":\"ada@example.com\"},\"message\":\"Hi\",\"successUrl\":\"https://shop.test/give/thanks?gift=monthly\",\"cancelUrl\":\"https://shop.test/give\",\"emailUpdates\":true}"
+
+            let trouble: Vec<(u16, str, str)> = [
+                (400, "{\"error\":\"return_url_not_verified\",\"message\":\"successUrl is off your domains\"}", "couldn't be started")
+                (409, "{\"error\":\"donations_unavailable\",\"message\":\"x\"}", "isn't open right now")
+                (502, "{\"error\":\"checkout_failed\"}", "Try again in a moment")
+                (200, "{\"url\":\"javascript:alert(1)\"}", "couldn't be opened")
+            ]
+            for x in trouble {
+                http.ClientStubCtrl.clear_routes()
+                http.ClientStubCtrl.on_get("${AT}donations", 200, GIVING)
+                http.ClientStubCtrl.on_post("${AT}donations/checkout", x.0, x.1)
+                let r = http.call_exchange(form_post("/give", "custom=25$who"))
+                assert r.status >= 400 && has_all(seen(r), [x.2.clone(), "Ada L"]) && !seen(r).contains("successUrl is off")
+            }
+        }
+    }
+}
+
+test "managing gifts: the link's token goes into a cookie, and each change is one call" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let gifts = "{\"gifts\":[{\"id\":\"g1\",\"status\":\"active\",\"amountCents\":2505,\"coveredFeeCents\":106,\"totalAmountCents\":2611,\"currency\":\"usd\",\"nextGiftAt\":\"2027-02-15T10:00:00.000Z\",\"pause\":null},{\"id\":\"g2\",\"status\":\"paused\",\"amountCents\":1000,\"coveredFeeCents\":0,\"totalAmountCents\":1000,\"currency\":\"usd\",\"nextGiftAt\":null,\"pause\":{\"since\":\"2026-11-24T08:00:00.000Z\",\"resumesOn\":null}},{\"id\":\"g3\",\"status\":\"past_due\",\"amountCents\":900,\"currency\":\"usd\"},{\"id\":\"g4\",\"status\":\"ended\",\"amountCents\":700,\"currency\":\"usd\",\"endedAt\":\"2026-05-01T00:00:00Z\"}]}"
+        http.ClientStubCtrl.on_get("${AT}donations", 200, GIVING)
+        http.ClientStubCtrl.on_get("${AT}donations/recurring", 200, gifts)
+        for step in ["pause", "resume", "amount", "end"] { http.ClientStubCtrl.on_post("${AT}donations/recurring/g1/$step", 200, "{\"id\":\"g1\"}") }
+        http.ClientStubCtrl.on_post("${AT}donations/recurring/manage-link", 200, "{\"sent\":true}")
+        let me = "bd_donor=donor-token-1"
+        provide { Direct } {
+            let open = http.call_exchange(http.TestReq.get("/give/manage?bd_donor_token=donor-token-1").header("X-Forwarded-Proto", "https"))
+            assert open.status == 303 && went(open) == "/give/manage"
+            assert has_all(cookies(open), ["bd_donor=donor-token-1;", "HttpOnly", "Secure", "SameSite=Lax", "Path=/give/manage"]) && open.header("referrer-policy") == .Some("no-referrer")
+            for bad in ["%0d%0aX-Bad:1", "short", "a".repeat(3000), "%3Cscript%3Exxxxxx"] {
+                let r = http.call_exchange(http.TestReq.get("/give/manage?bd_donor_token=$bad"))
+                assert r.status == 303 && went(r) == "/give/manage?done=expired" && !r.has_header("x-bad")
+            }
+
+            let nobody = seen(http.call_exchange(http.TestReq.get("/give/manage")))
+            assert has_all(nobody, ["Email me a link", "Sign in"]) && !nobody.contains("data-status")
+
+            let page = http.call_exchange(http.TestReq.get("/give/manage").header("Cookie", me))
+            let body = seen(page)
+            assert page.header("cache-control") == .Some("no-store") && page.header("referrer-policy") == .Some("same-origin") && id_trouble(body) == ""
+            assert has_all(body, ["$$26.11 a month", "$$25.05 plus $$1.06 to cover the fee", "The next gift is on February 15, 2027.", "Paused until you resume it.", "Stripe is trying again", "Ended on May 1, 2026.", "value=\"25.05\"", "2.9% + $$0.30", "Skip 3 months", "Forget my link"])
+            assert !body.contains("donor-token-1")
+            for r in http.ClientStubCtrl.requests() { if r.url.ends_with("/recurring") { assert r.headers.get("x-bd-donor-token") == .Some("donor-token-1") && r.headers.get("x-bd-session").is_none() } }
+
+            let steps: Vec<(str, str, str)> = [
+                ("action=pause&months=2", "pause", "{\"months\":2}")
+                ("action=pause&months=until", "pause", "{\"months\":null}")
+                ("action=resume", "resume", "{}")
+                ("action=amount&amount=40&coverFees=on", "amount", "{\"amountCents\":4000,\"coverFees\":true}")
+                ("action=end&confirm=yes", "end", "{}")
+            ]
+            for s in steps {
+                let r = http.call_exchange(form_post("/give/manage", "gift=g1&${s.0}").header("Cookie", me))
+                assert r.status == 303 && went(r) == "/give/manage?done=${s.1}"
+                assert sent_to("g1/${s.1}").json() == s.2
+            }
+            http.ClientStubCtrl.clear_requests()
+            for b in ["action=end", "action=pause&months=9", "action=pause", "action=amount&amount=1", "action=amount&amount=x", "action=boom", ""] {
+                assert http.call_exchange(form_post("/give/manage", "gift=g1&$b").header("Cookie", me)).status == 422
+            }
+            assert http.call_exchange(form_post("/give/manage", "gift=g1&action=end&confirm=yes")).status == 401
+            assert http.call_exchange(form_post("/give/manage", "action=link&email=nope")).status == 422
+            for r in http.ClientStubCtrl.requests() { assert r.method is .Get }
+
+            assert went(http.call_exchange(form_post("/give/manage", "action=link&email=ada%40example.com"))) == "/give/manage?done=sent"
+            assert sent_to("manage-link").json() == "{\"email\":\"ada@example.com\",\"manageUrl\":\"https://shop.test/give/manage\"}"
+            assert cookies(http.call_exchange(form_post("/give/manage", "action=forget").header("Cookie", me))).contains("Max-Age=0")
+
+            // A signed-in customer needs no link.
+            http.ClientStubCtrl.clear_requests()
+            assert seen(http.call_exchange(http.TestReq.get("/give/manage").header("Cookie", "bd_session=session-9"))).contains("$$26.11 a month")
+            assert page_requests()[0].headers.get("x-bd-session") == .Some("session-9")
+
+            let trouble: Vec<(u16, str, str)> = [(401, "link_expired", "That link has expired"), (403, "email_unverified", "Confirm the email address"), (500, "x", "couldn't be loaded just now")]
+            for x in trouble {
+                http.ClientStubCtrl.clear_routes()
+                http.ClientStubCtrl.on_get("${AT}donations/recurring", x.0, "{\"error\":\"${x.1}\"}")
+                let r = http.call_exchange(http.TestReq.get("/give/manage").header("Cookie", me))
+                assert has_all(seen(r), [x.2.clone()]) && cookies(r).contains("bd_donor=;") == (x.0 == 401)
+            }
+        }
+    }
+}

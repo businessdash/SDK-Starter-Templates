@@ -4,7 +4,7 @@ import { renderSubscribe } from "./subscribe";
 export function renderHeader(): string {
 	return render(html`
 		<header class="header">
-			<a class="brand" href="#hero">Your Business</a>
+			<a class="brand" href="#hero"><bd-logo>Your Business</bd-logo></a>
 			<nav>
 				<a href="#about">About</a>
 				<a href="#services">Services</a>

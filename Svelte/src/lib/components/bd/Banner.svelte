@@ -54,7 +54,7 @@
 		flex-wrap: wrap;
 		padding: 0.6rem 1.25rem;
 		background: var(--accent);
-		color: white;
+		color: var(--on-accent);
 		font-size: 0.9rem;
 		text-align: center;
 	}
@@ -62,7 +62,7 @@
 		background: var(--danger);
 	}
 	.bd-banner__cta {
-		color: white;
+		color: inherit;
 		font-weight: 700;
 		text-decoration: underline;
 		border-bottom: none;
@@ -72,8 +72,15 @@
 		right: 1rem;
 		background: none;
 		border: none;
-		color: white;
+		color: inherit;
 		font-size: 1.2rem;
 		line-height: 1;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.bd-banner__cta {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+		}
 	}
 </style>

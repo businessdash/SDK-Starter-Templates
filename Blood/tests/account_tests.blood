@@ -1,0 +1,126 @@
+/// The signed-in account page, against a stand-in for Business Dash.
+namespace web
+
+const JOB_NOW: str = "6f1f7a52-8a57-4c1e-9a0b-1b5e3c0d7a11"
+const JOB_PAST: str = "0b8c6f3e-2f0d-4c53-8a2e-5b7d9e1f2c22"
+
+fn job_answer() -> str {
+    "{\"unlinked\":false,\"jobs\":[{\"id\":\"$JOB_NOW\",\"name\":\"Roof <b>repair</b>\",\"status\":\"in_progress\",\"startDate\":\"2026-09-03\",\"dueDate\":\"2026-10-01T00:00:00.000Z\",\"statusCompletedAt\":null},{\"id\":\"$JOB_PAST\",\"name\":\" \",\"status\":\"done\",\"startDate\":\"2026-01-02\",\"dueDate\":\"2026-02-01\",\"statusCompletedAt\":\"2026-01-20T12:00:00.000Z\"}]}"
+}
+
+/// A plan the customer has, with `more` in it.
+fn plan_answer(more: str) -> str {
+    "{\"subscription\":{\"hasAccess\":true,\"cancelledButActive\":false,\"status\":\"active\",\"type\":\"monthly_subscribed\",\"expiresAt\":\"2026-11-20T15:00:00.000Z\",\"plan\":{\"name\":\"Gold\"}$more},\"offerings\":[]}"
+}
+
+fn answers(work: str, plan: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.clear_routes()
+    http.ClientStubCtrl.on_get("${AT}auth/me", 200, "{\"user\":{\"email\":\"ada@example.com\",\"firstName\":\"Ada\"},\"organizationId\":\"org_1\"}")
+    if work.len() > 0 { http.ClientStubCtrl.on_get("${AT}customer-portal/work", 200, work) } else { http.ClientStubCtrl.on_get("${AT}customer-portal/work", 500, "{}") }
+    if plan.len() > 0 { http.ClientStubCtrl.on_get("${AT}customer-portal/subscription", 200, plan) } else { http.ClientStubCtrl.on_get("${AT}customer-portal/subscription", 500, "{}") }
+}
+
+fn mine(path: str) -> http.TestReq { http.TestReq.get(path).header("Cookie", "bd_session=cust_secret") }
+
+fn sending(path: str, body: str) -> http.TestReq {
+    http.TestReq.post(path).host("shop.test").header("Origin", "https://shop.test").header("Cookie", "bd_session=cust_secret").header("Content-Type", "application/x-www-form-urlencoded").body_text(body)
+}
+
+test "the account page: who, the plan, current and past jobs" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        answers(job_answer(), plan_answer(""))
+        provide { Direct } {
+            let r = http.call_exchange(mine("/my-account"))
+            let body = seen(r)
+            assert r.status == 200 && r.header("cache-control") == .Some("no-store")
+            assert has_all(body, ["Welcome back, Ada.", "Gold", "Renews Nov 20, 2026.", "Cancel plan", "Current jobs", "Roof &lt;b&gt;repair&lt;/b&gt;", "In Progress · Started Sep 3, 2026 · Due Oct 1, 2026", "Past jobs", "Service job", "Done · Completed Jan 20, 2026<", "Leave a review", JOB_NOW, JOB_PAST, "★★★★★ (5)", "href=\"/members\"", "Delete my account"])
+            assert !body.contains("cust_secret") && !body.contains(KEY) && body.contains("<details") && !body.contains("<details open") && !body.contains("x-invalid")
+            // The current job comes under its own heading, the finished one under the other.
+            let halves = body.split_once("Past jobs") catch { _ => { assert false; return } }
+            assert halves.before.contains(JOB_NOW) && !halves.before.contains(JOB_PAST) && halves.after.contains(JOB_PAST)
+            for q in http.ClientStubCtrl.requests() { if q.url.contains("customer-portal") { assert q.headers.get("x-bd-session-token") == .Some("cust_secret") } }
+
+            answers("{\"unlinked\":true,\"jobs\":[]}", "{\"subscription\":null,\"offerings\":[]}")
+            assert has_all(seen(http.call_exchange(mine("/my-account"))), ["We couldn't find any jobs linked to your account yet."])
+            answers("{\"unlinked\":false,\"jobs\":[]}", "")
+            assert has_all(seen(http.call_exchange(mine("/my-account"))), ["You don't have any jobs yet."])
+            // Broken isn't the same as none.
+            answers("", plan_answer(""))
+            let broken = seen(http.call_exchange(mine("/my-account")))
+            assert has_all(broken, ["We couldn't load your jobs just now.", "Gold"]) && !broken.contains("don't have any jobs")
+        }
+    }
+}
+
+test "the plan: cancelled, kept, for good, and the last change wins" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            answers(job_answer(), plan_answer(""))
+            // Stored as still renewing, but this customer has just cancelled.
+            assert has_all(seen(http.call_exchange(mine("/my-account?plan=cancelled"))), ["It won't renew. You keep everything until Nov 20, 2026.", "Keep my plan", "value=\"resume\""])
+            assert has_all(seen(http.call_exchange(mine("/my-account?plan=error"))), ["We couldn't change your plan. Please try again.", "Cancel plan"])
+            // `status` says cancelled; the access is what counts.
+            answers(job_answer(), plan_answer("").replace("\"cancelledButActive\":false,\"status\":\"active\"", "\"cancelledButActive\":true,\"status\":\"cancelled\""))
+            assert has_all(seen(http.call_exchange(mine("/my-account"))), ["Keep my plan", "Cancelled"])
+            assert has_all(seen(http.call_exchange(mine("/my-account?plan=resumed"))), ["Cancel plan", "Renews Nov 20, 2026."])
+            answers(job_answer(), plan_answer("").replace("monthly_subscribed", "lifetime"))
+            let good = seen(http.call_exchange(mine("/my-account")))
+            assert good.contains("Yours for good. Nothing renews.") && !good.contains("/my-account/plan")
+            // No plan, with some on sale.
+            let offer = "\"offerings\":[{\"id\":\"p1\",\"name\":\"Gold\"}]"
+            for some in [plan_answer("").replace("\"hasAccess\":true", "\"hasAccess\":false").replace("\"offerings\":[]", offer), "{\"subscription\":null,$offer}"] {
+                answers(job_answer(), some)
+                assert has_all(seen(http.call_exchange(mine("/my-account"))), ["Your plan", "You don't have a plan yet.", "href=\"/subscriptions\">See plans"])
+            }
+            // Nothing to say: no plan and none on sale, or no answer. A change
+            // that failed still says so.
+            for none_of in ["{\"subscription\":null,\"offerings\":[]}", ""] {
+                answers(job_answer(), none_of)
+                let quiet = seen(http.call_exchange(mine("/my-account")))
+                assert quiet.contains("Current jobs") && !quiet.contains("Your plan") && !quiet.contains("have a plan yet") && !quiet.contains("See plans")
+                let failed = seen(http.call_exchange(mine("/my-account?plan=error")))
+                assert has_all(failed, ["Your plan", "We couldn't change your plan. Please try again."]) && !failed.contains("See plans")
+                assert failed.contains("have a plan yet") == (none_of.len() > 0)
+            }
+
+            answers(job_answer(), plan_answer(""))
+            http.ClientStubCtrl.on_post("${AT}customer-portal/subscription/cancel", 200, "{\"cancelAtPeriodEnd\":true}")
+            assert went(http.call_exchange(sending("/my-account/plan", "intent=cancel"))) == "/my-account?plan=cancelled"
+            assert sent_to("customer-portal/subscription/cancel").json() == "{\"resume\":false}"
+            assert went(http.call_exchange(sending("/my-account/plan", "intent=resume"))) == "/my-account?plan=resumed"
+            assert sent_to("customer-portal/subscription/cancel").json() == "{\"resume\":true}"
+            assert went(http.call_exchange(sending("/my-account/plan", "intent=x"))) == "/my-account?plan=error"
+            answers(job_answer(), plan_answer(""))
+            http.ClientStubCtrl.on_post("${AT}customer-portal/subscription/cancel", 500, "{}")
+            assert went(http.call_exchange(sending("/my-account/plan", "intent=cancel"))) == "/my-account?plan=error"
+        }
+    }
+}
+
+test "a review goes with its job, and one that can't go keeps the words" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            answers(job_answer(), plan_answer(""))
+            http.ClientStubCtrl.on_post("${AT}customer-portal/reviews", 200, "{\"id\":\"r1\",\"status\":\"pending\"}")
+            assert went(http.call_exchange(sending("/my-account/review", "jobId=$JOB_PAST&rating=4&title=+Tidy+&body=Great+work"))) == "/my-account?review=sent"
+            let sent = sent_to("customer-portal/reviews")
+            assert sent.k("jobId").s() == JOB_PAST && sent.k("rating").int() == .Some(4) && sent.k("title").s() == "Tidy" && sent.k("body").s() == "Great work"
+            assert seen(http.call_exchange(mine("/my-account?review=sent"))).contains("Thanks! Your review was submitted and will appear once it's approved.")
+
+            let blank = http.call_exchange(sending("/my-account/review", "jobId=$JOB_PAST&rating=2&title=Tidy&body=+"))
+            assert blank.status == 422 && has_all(seen(blank), ["Write a few words", "<details open", "value=\"Tidy\"", "value=\"2\" selected"])
+            assert http.call_exchange(sending("/my-account/review", "jobId=$JOB_PAST&rating=9&body=x")).status == 422
+
+            answers(job_answer(), plan_answer(""))
+            http.ClientStubCtrl.on_post("${AT}customer-portal/reviews", 500, "{}")
+            let failed = http.call_exchange(sending("/my-account/review", "jobId=$JOB_NOW&rating=5&body=Kept+%3Cb%3E"))
+            assert failed.status == 502 && has_all(seen(failed), ["We couldn't submit your review. You may need to be signed in to your account.", ">Kept &lt;b&gt;</textarea>"]) && !seen(failed).contains("Thanks!")
+
+            // Signed out: nothing is sent.
+            http.ClientStubCtrl.clear_routes()
+            for path in ["/my-account/plan", "/my-account/review"] {
+                assert went(http.call_exchange(http.TestReq.post(path).host("shop.test").header("Origin", "https://shop.test").body_text("intent=cancel"))) == "/my-account"
+            }
+        }
+    }
+}

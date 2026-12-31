@@ -1,0 +1,80 @@
+/// The business's giving page and its donors' monthly gifts. Every amount is
+/// whole CENTS.
+namespace bd.donations
+
+/// The giving page. `unavailable` is null when gifts can be taken; draw
+/// `taxStatement` word for word near the donate button.
+pub fn page(c: bd.Client) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.get(c, "donations", [], [])?
+}
+
+pub fn is_accepting(page: js.Ref) -> bool { page.is_obj() && page.k("unavailable").nil() }
+
+/// What "cover the fees" adds, the same cents the checkout charges:
+/// `ceil((amount + fixed) * 10000 / (10000 - rateBps)) - amount`.
+pub fn cover_fee_cents(page: js.Ref, amount_cents: i64) -> i64 {
+    let rate = page.k("coverFee").k("rateBps").num() ?? 0.0
+    if amount_cents <= 0 || rate >= 10_000.0 { return 0 }
+    let fixed = page.k("coverFee").k("fixedCents").num() ?? 0.0
+    let amount = amount_cents.to_f64()
+    txt.round(((amount + fixed) * 10_000.0 / (10_000.0 - rate)).ceil() - amount)
+}
+
+/// Starts a one-time or monthly gift: send the donor to the answer's `url`.
+/// `{ amountCents, frequency, coverFees?, donor: { name, email }, message?,
+/// emailUpdates?, successUrl?, cancelUrl? }`. Business Dash records the gift and emails the
+/// receipt once Stripe confirms.
+pub fn start_checkout(c: bd.Client, input: js.Val) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.post(c, "donations/checkout", input, [])?
+}
+
+/// Who is managing gifts: the `bd_donor_token` from the private link Business
+/// Dash emails, or a signed-in customer's session.
+pub enum Donor { Link(str), Session(str) }
+
+priv fn headers(d: Donor) -> Vec<bd.Pair> {
+    match d {
+        .Link(t) => [bd.pair("x-bd-donor-token", t)]
+        .Session(t) => [bd.pair("x-bd-session", t)]
+    }
+}
+
+/// `{ gifts }`, live ones first. A 401 without a valid donor.
+pub fn recurring(c: bd.Client, donor: Donor) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.get(c, "donations/recurring", [], headers(donor))?
+}
+
+/// Emails the donor a private link (24 hours). Answers the same whether or not
+/// the address gives. None for `manage_url` uses the hosted page.
+pub fn request_manage_link(c: bd.Client, email: str, manage_url: Option<str>) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.post(c, "donations/recurring/manage-link", js.obj().with_s("email", email).with_opt("manageUrl", manage_url), [])?
+}
+
+/// `months` 1, 2 or 3 skips that many gifts and starts again on its own; None
+/// waits for the donor. The null is sent on purpose: a missing field is refused.
+pub fn pause(c: bd.Client, donor: Donor, gift: str, months: Option<i64>) -> js.Val needs { http.Client } fails { bd.Error } {
+    let value: js.Val = if months is .Some(m) { js.int_of(m) } else { .Null }
+    bd.post(c, "donations/recurring/${bd.esc(gift)}/pause", js.obj().with("months", move value), headers(donor))?
+}
+
+pub fn resume(c: bd.Client, donor: Donor, gift: str) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.post(c, "donations/recurring/${bd.esc(gift)}/resume", js.obj(), headers(donor))?
+}
+
+/// From the next gift on; nothing is charged now.
+pub fn change_amount(c: bd.Client, donor: Donor, gift: str, amount_cents: i64, cover_fees: bool) -> js.Val needs { http.Client } fails { bd.Error } {
+    let body = js.obj().with("amountCents", js.int_of(amount_cents)).with("coverFees", .Bool(cover_fees))
+    bd.post(c, "donations/recurring/${bd.esc(gift)}/amount", body, headers(donor))?
+}
+
+/// Ends a gift now: nothing more is charged.
+pub fn end(c: bd.Client, donor: Donor, gift: str) -> js.Val needs { http.Client } fails { bd.Error } {
+    bd.post(c, "donations/recurring/${bd.esc(gift)}/end", js.obj(), headers(donor))?
+}
+
+test "covering the fees" {
+    let p = js.parse("{\"coverFee\":{\"rateBps\":390,\"fixedCents\":30},\"unavailable\":null}") ?? .Null
+    assert cover_fee_cents(p.r(), 5000) == 235
+    assert cover_fee_cents(p.r(), 0) == 0
+    assert is_accepting(p.r())
+}

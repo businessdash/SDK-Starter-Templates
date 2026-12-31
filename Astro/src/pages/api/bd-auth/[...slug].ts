@@ -32,11 +32,20 @@ const handler = env
 	? createAuthHandler({
 			baseUrl: env.baseUrl,
 			apiKey: env.apiKey,
+			// For the logo in the header (`branding`).
+			siteId: env.siteId,
 			...(callbackUrl ? { callbackUrl } : {}),
 			basePath: "/api/bd-auth",
 			defaultReturnTo: "/my-account",
 			signOutReturnTo: "/",
+			// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+			// Unset or empty: email and password only.
+			oauthProviders: import.meta.env.BD_OAUTH_PROVIDERS ?? process.env.BD_OAUTH_PROVIDERS ?? "",
 			cookieName: "bd_session",
+			// [bd:subscriptions]
+			// Where the SDK's browser paywall sends a customer without a plan.
+			paywall: { plansPath: "/store/subscriptions" },
+			// [/bd:subscriptions]
 		})
 	: null;
 

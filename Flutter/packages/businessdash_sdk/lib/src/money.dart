@@ -32,7 +32,8 @@ class Money {
 
   static String _format(double value, String currency) {
     final symbol = _symbols[currency.toUpperCase()];
-    final formatted = value.toStringAsFixed(2);
+    final formatted = value.toStringAsFixed(2).replaceAllMapped(
+        RegExp(r'(\d)(?=(\d{3})+\.)'), (match) => '${match[1]},');
     return symbol != null ? '$symbol$formatted' : '$currency $formatted';
   }
 }

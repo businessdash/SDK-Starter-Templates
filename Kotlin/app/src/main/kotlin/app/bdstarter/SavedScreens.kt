@@ -16,8 +16,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.bd.Money
@@ -53,22 +59,24 @@ fun WishlistScreen() {
     Scaffold(topBar = { TopAppBar(title = { Text("Wishlist") }, navigationIcon = { BackButton() }) }) { padding ->
         if (items.isEmpty()) {
             Column(
-                Modifier.padding(padding).fillMaxSize().padding(24.dp),
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp, androidx.compose.ui.Alignment.CenterVertically),
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
                 Text("Your wishlist is empty", style = MaterialTheme.typography.titleMedium)
-                Text("Tap ♡ on a product to save it here.")
+                Text("Tap ♡ on a product to save it here.", textAlign = TextAlign.Center)
             }
         } else {
-            LazyColumn(Modifier.padding(padding)) {
+            LazyColumn(Modifier.padding(padding).pageWidth()) {
                 items(items, key = { it.id }) { item ->
                     ListItem(
                         modifier = Modifier.clickable { app.open(Route.Product(item.id)) },
                         leadingContent = { Photo(item.image, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))) },
                         headlineContent = { Text(item.name.ifEmpty { "Untitled" }) },
                         supportingContent = if (item.priceCents == null) null else ({ Text(Money.cents(item.priceCents)) }),
-                        trailingContent = { TextButton(onClick = { app.wishlist.remove(item.id) }) { Text("Remove") } },
+                        trailingContent = {
+                            IconButton(onClick = { app.wishlist.remove(item.id) }) { Icon(Icons.Filled.Close, contentDescription = "Remove") }
+                        },
                     )
                     HorizontalDivider()
                 }
@@ -103,17 +111,17 @@ fun CompareScreen() {
         val loaded = columns
         when {
             ids.isEmpty() -> Column(
-                Modifier.padding(padding).fillMaxSize(),
+                Modifier.padding(padding).fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp, androidx.compose.ui.Alignment.CenterVertically),
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
                 Text("Nothing to compare", style = MaterialTheme.typography.titleMedium)
-                Text("Tap ⇄ on up to four products.")
+                Text("Tap ⇄ on up to four products.", textAlign = TextAlign.Center)
             }
             client == null -> Notice("Not connected to BD.", Modifier.padding(padding))
             loaded == null -> Loading(Modifier.padding(padding))
             loaded.isEmpty() -> Notice("Couldn't load these products.", Modifier.padding(padding))
-            else -> Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            else -> Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).pageWidth(760.dp).padding(16.dp)) {
                 CompareTable(loaded)
                 OutlinedButton(onClick = app.compare::clear, modifier = Modifier.padding(top = 16.dp)) { Text("Clear compare") }
             }
@@ -138,8 +146,10 @@ private fun CompareTable(columns: List<CompareColumn>) {
         "Options" to { column -> column.view.variants.joinToString(", ") { it.name }.ifEmpty { "—" } },
     ) + labels.map { label -> label to { column: CompareColumn -> spec(column, label) } }
 
-    val label = 96.dp
-    val cell = 150.dp
+    // Larger text gets wider columns.
+    val scale = LocalDensity.current.fontScale
+    val label = minOf(96.dp * scale, 150.dp)
+    val cell = minOf(150.dp * scale, 220.dp)
     val width = label + cell * columns.size
     Column(Modifier.horizontalScroll(rememberScrollState())) {
         Row {

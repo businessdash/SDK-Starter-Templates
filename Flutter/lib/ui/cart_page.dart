@@ -7,6 +7,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'account_page.dart' show bdCallbackScheme;
 import 'app_state.dart';
 import 'bd_scope.dart';
+import 'layout.dart';
 import 'order_page.dart';
 import 'shop_parts.dart';
 import 'store_parts.dart';
@@ -157,9 +158,11 @@ class _CartPageState extends State<CartPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(error is BdException && error.isUnavailable
-                    ? 'Temporarily unavailable.'
-                    : "Couldn't load your cart."),
+                Text(
+                    error is BdException && error.isUnavailable
+                        ? 'Temporarily unavailable.'
+                        : "Couldn't load your cart.",
+                    textAlign: TextAlign.center),
                 TextButton(onPressed: _reload, child: const Text('Try again')),
               ],
             ),
@@ -195,7 +198,8 @@ class _CartPageState extends State<CartPage> {
         if (_busy) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding:
+                pageInsets(context, const EdgeInsets.symmetric(vertical: 8)),
             children: [
               for (final item in cart.items) ...[
                 CartLine(
@@ -244,19 +248,15 @@ class _CartPageState extends State<CartPage> {
           ),
         ),
         const Divider(height: 1),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: CartSummaryBar(
-              subtotal: cart.subtotal,
-              currency: currency,
-              onClear: _busy
-                  ? null
-                  : () =>
-                      _change((client, visitor) => client.cartClear(visitor)),
-              onCheckout: _busy ? null : _checkout,
-            ),
+        Padding(
+          padding: pageInsets(context, const EdgeInsets.fromLTRB(16, 12, 16, 12)),
+          child: CartSummaryBar(
+            subtotal: cart.subtotal,
+            currency: currency,
+            onClear: _busy
+                ? null
+                : () => _change((client, visitor) => client.cartClear(visitor)),
+            onCheckout: _busy ? null : _checkout,
           ),
         ),
       ],

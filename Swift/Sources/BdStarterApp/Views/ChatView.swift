@@ -18,6 +18,7 @@ struct ChatView: View {
                 List(model.messages) { message in
                     MessageBubble(message: message).id(message.id)
                 }
+                .readableList()
                 .onChange(of: model.messages.count) {
                     guard let last = model.messages.last else { return }
                     withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -29,9 +30,10 @@ struct ChatView: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { Task { await model.send() } }
 
-                Button("Send") { Task { await model.send() } }
+                Button { Task { await model.send() } } label: { Text("Send").touchTall() }
                     .disabled(!model.canSend)
             }
+            .readablePage()
             .padding()
         }
         .navigationTitle("Front desk")

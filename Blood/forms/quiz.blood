@@ -1,0 +1,681 @@
+/// Taking a quiz. Everything here is pure: a state goes in and changes, and
+/// `screen` says exactly what the page shows now, words included. The calls to
+/// Business Dash and the clock are in `web/quiz_run.blood`.
+///
+/// Times are milliseconds since 1970, as in JavaScript.
+namespace forms
+
+// ── the quiz, its rules settled for one run ──────────────────────────────
+
+pub struct Quiz {
+    /// The questions in the order this run asks them.
+    questions: js.Val
+    /// A verdict after each answer, not only at the end.
+    immediate: bool
+    passing: f64
+    timed: bool
+    minutes: Option<i64>
+    show_score: bool
+    results_locked: bool
+    sign_in: Option<str>
+    allow_dont_know: bool
+    /// Every question on one page.
+    all: bool
+    /// Timed here, and graded here when there is no backend.
+    local: bool
+    can_restart: bool
+}
+
+/// A quiz from its options as JSON (`QuizOptions` in the JS SDK).
+pub fn new_quiz(o: js.Ref, seed: str) -> Quiz {
+    let limit = o.k("timeLimitMinutes").num() ?? 0.0
+    let minutes: Option<i64> = if limit >= 1.0 { .Some(floor_int(limit)) } else { .None }
+    let immediate = o.k("feedbackMode").s() == "immediate"
+    Quiz {
+        questions: ordered_questions(o, seed)
+        immediate
+        passing: o.k("passingScore").num() ?? PASSING_GRADE
+        timed: o.k("showTimer").yes() || minutes.is_some()
+        minutes
+        show_score: o.k("showScore").boolean() ?? true
+        results_locked: o.k("resultsLocked").yes()
+        sign_in: o.k("signInHref").text()
+        allow_dont_know: o.k("allowDontKnow").yes()
+        all: !immediate && o.k("layout").s() == "all"
+        local: o.k("local").yes()
+        can_restart: o.k("canRestart").yes()
+    }
+}
+
+/// An invitation's options: Business Dash grades it, keeps its answers and
+/// runs its clock.
+pub fn invitation_options(i: js.Ref, links: QuizLinks) -> js.Val {
+    let o = shared_options(i)
+    o.set("showScore", .Bool(i.k("showScore").boolean() ?? true))
+    o.set("resultsLocked", .Bool(i.k("resultsRequireAccount").yes() && !i.k("resultsUnlocked").yes()))
+    o.set_opt("signInHref", links.sign_in)
+    o.set("seed", .Str(i.k("id").s()))
+    o.set("local", .Bool(false))
+    o.set("canRestart", .Bool(false))
+    o
+}
+
+/// A practice quiz: Business Dash grades it, this server times it, and
+/// nothing is recorded.
+pub fn practice_options(p: js.Ref) -> js.Val {
+    let o = shared_options(p)
+    o.set("local", .Bool(true))
+    o.set("canRestart", .Bool(true))
+    o
+}
+
+priv fn shared_options(q: js.Ref) -> js.Val {
+    let o = js.obj()
+    for k in ["fields", "feedbackMode", "passingScore", "showTimer", "timeLimitMinutes"] { o.set(k, q.k(k).own()) }
+    let ids = js.list()
+    for id in q.k("questionFieldIds").strs() { ids.push(.Str(id.clone())) }
+    o.set("questionFieldIds", ids)
+    for k in ["shuffleChoices", "shuffleQuestions", "allowDontKnow"] { o.set(k, .Bool(q.k("settings").k("quiz").k(k).yes())) }
+    o
+}
+
+pub fn Quiz.question(q: Quiz, id: str) -> js.Ref from { q } {
+    for f in q.questions.r().items() { if id_of(f) == id { return f } }
+    js.none()
+}
+
+// ── the order of questions and choices ───────────────────────────────────
+
+pub fn multiple_choice(f: js.Ref) -> bool {
+    is_one(["radio", "checkbox", "multi_select", "choice_cards"], kind(f)) && option_labels(f).len() > 0
+}
+
+pub fn many_answers(f: js.Ref) -> bool {
+    let k = kind(f)
+    k == "checkbox" || k == "multi_select" || (k == "choice_cards" && f.k("choiceConfig").k("mode").s() == "multi")
+}
+
+/// 32-bit FNV-1a, so the same seed gives the same order on every platform.
+pub fn seed_hash(text: str) -> u64 {
+    let hash: u64 = 0x811C9DC5
+    for i in 0..text.len() { hash = ((hash ^ text.byte(i).to_u64()) * 0x01000193) & 0xFFFFFFFF }
+    hash
+}
+
+/// A shuffle of 0 to count - 1, driven by mulberry32.
+pub fn seeded_order(count: u64, seed: str) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..count { order.push(i) }
+    let mask: u64 = 0xFFFFFFFF
+    let state = seed_hash(seed)
+    let i = count
+    while i > 1 {
+        i -= 1
+        state = (state + 0x6D2B79F5) & mask
+        let t = ((state ^ (state >> 15)) * (state | 1)) & mask
+        t = (t ^ ((t + (((t ^ (t >> 7)) * (t | 61)) & mask)) & mask)) & mask
+        let r = (t ^ (t >> 14)) & mask
+        let j = (r * (i + 1)) >> 32
+        let held = order[i]
+        order[i] = order[j]
+        order[j] = held
+    }
+    order
+}
+
+/// `list` in the given order. Left alone when the lengths differ.
+priv fn reordered(list: js.Ref, order: [u64]) -> js.Val {
+    if list.len() != order.len() { return list.own() }
+    let out = js.list()
+    for i in order { out.push(list.at(i).own()) }
+    out
+}
+
+/// Every field with an answer key, or the listed ones.
+priv fn find_questions(fields: js.Ref, ids: Option<Vec<str>>, mut out: js.Val) {
+    for f in fields.items() {
+        let id = f.k("id").s()
+        let wanted = if ids is .Some(list) { is_one(list, id) } else { truthy_key(f.k("quizAnswerKey")) }
+        if id.len() > 0 && wanted { out.push(f.own()) }
+        find_questions(f.k("children"), ids, mut out)
+    }
+}
+
+priv fn shuffled_choices(f: js.Ref, seed: str) -> js.Val {
+    if !multiple_choice(f) || f.k("quizKeepChoiceOrder").yes() { return f.own() }
+    let order = seeded_order(option_labels(f).len(), "$seed:${id_of(f)}")
+    let out = f.own()
+    if kind(f) == "choice_cards" {
+        let config = f.k("choiceConfig").own()
+        config.set("options", reordered(f.k("choiceConfig").k("options"), order))
+        out.set("choiceConfig", config)
+    } else if f.k("options").is_list() { out.set("options", reordered(f.k("options"), order)) }
+    if f.k("quizOptionIds").is_list() { out.set("quizOptionIds", reordered(f.k("quizOptionIds"), order)) }
+    out
+}
+
+priv fn ordered_questions(o: js.Ref, seed: str) -> js.Val {
+    let ids: Option<Vec<str>> = if o.k("questionFieldIds").is_list() { .Some(o.k("questionFieldIds").strs()) } else { .None }
+    let found = js.list()
+    find_questions(load_fields(o.k("fields")).r(), ids, mut found)
+    if o.k("shuffleQuestions").yes() { found = reordered(found.r(), seeded_order(found.r().len(), "$seed:questions")) }
+    let limit = o.k("questionLimit").num() ?? 0.0
+    let most = if o.k("local").yes() && limit >= 1.0 { floor_int(limit).to_u64() } else { found.r().len() }
+    let out = js.list()
+    let n: u64 = 0
+    for f in found.r().items() {
+        if n >= most { break }
+        n += 1
+        out.push(if o.k("shuffleChoices").yes() { shuffled_choices(f, seed) } else { f.own() })
+    }
+    out
+}
+
+// ── where a run is ───────────────────────────────────────────────────────
+
+pub struct QuizState {
+    index: u64 = 0
+    answers: js.Val
+    dont_know: Vec<str> = []
+    results: js.Val
+    /// The verdict on this question is showing.
+    revealed: bool = false
+    /// `Null` until the quiz is graded.
+    completion: js.Val = .Null
+    started_at: Option<f64> = .None
+    deadline_at: Option<f64> = .None
+    /// The platform's clock minus this one.
+    clock_offset: f64 = 0.0
+    paused_ms: f64 = 0.0
+    reveal_started_at: Option<f64> = .None
+    /// "start", "lock" or "submit" while the platform is asked.
+    pending: Option<str> = .None
+    error: Option<str> = .None
+    field_errors: js.Val
+    time_up: bool = false
+}
+
+priv fn opt_num(n: Option<f64>) -> js.Val { if n is .Some(x) { .Num(x) } else { .Null } }
+
+pub fn QuizState.json(s: QuizState) -> js.Val {
+    let unsure = js.list()
+    for id in s.dont_know { unsure.push(.Str(id.clone())) }
+    let o = js.obj().with("index", js.int_of(s.index.to_i64())).with("answers", s.answers.clone()).with("dontKnow", unsure).with("results", s.results.clone())
+    o.set("revealed", .Bool(s.revealed))
+    o.set("completion", s.completion.clone())
+    o.set("startedAt", opt_num(s.started_at))
+    o.set("deadlineAt", opt_num(s.deadline_at))
+    o.set("clockOffset", .Num(s.clock_offset))
+    o.set("pausedMs", .Num(s.paused_ms))
+    o.set("revealStartedAt", opt_num(s.reveal_started_at))
+    o.set("pending", js.opt_str(s.pending))
+    o.set("error", js.opt_str(s.error))
+    o.set("fieldErrors", s.field_errors.clone())
+    o.set("timeUp", .Bool(s.time_up))
+    o
+}
+
+/// Milliseconds from the platform's number or ISO instant.
+pub fn timestamp(v: js.Ref) -> Option<f64> needs { std.sys.Clock } {
+    if v.num() is .Some(n) { return if n.is_finite() { .Some(n) } else { .None } }
+    let s = v.s()
+    if !matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})$$", s) { return .None }
+    parse_instant(s)
+}
+
+/// Where a run starts: at the first question not locked yet, with what the
+/// platform kept. `kept` has `answers, results, completion, startedAt,
+/// deadlineAt, serverNow, dontKnow`, any of them missing.
+pub fn Quiz.begin(q: Quiz, kept: js.Ref, now: f64) -> QuizState needs { std.sys.Clock } {
+    let results = js.list()
+    for r in kept.k("results").items() { results.push(read_result(r)) }
+    let count = q.questions.r().len()
+    let open = count
+    let i: u64 = 0
+    for f in q.questions.r().items() { if open == count && result_in(results.r(), id_of(f)).nil() { open = i }; i += 1 }
+    let all_locked = count > 0 && open == count
+    QuizState {
+        index: if all_locked { count - 1 } else if count == 0 { 0 } else { open }
+        answers: if kept.k("answers").is_obj() { kept.k("answers").own() } else { js.obj() }
+        dont_know: kept.k("dontKnow").strs()
+        results
+        revealed: q.immediate && all_locked
+        completion: if kept.k("completion").is_obj() { read_completion(kept.k("completion")) } else { js.Val.Null }
+        started_at: timestamp(kept.k("startedAt"))
+        deadline_at: timestamp(kept.k("deadlineAt"))
+        clock_offset: if kept.k("serverNow").num() is .Some(n) { n - now } else { 0.0 }
+        field_errors: js.obj()
+    }
+}
+
+priv fn result_in(move results: js.Ref, id: str) -> js.Ref from { results } {
+    for r in results.items() { if r.k("fieldId").s() == id { return r } }
+    js.none()
+}
+
+fn QuizState.busy(s: QuizState) -> bool { s.pending.is_some() || !s.completion.r().nil() }
+
+priv fn Quiz.is_locked(q: Quiz, s: QuizState, id: str) -> bool { q.immediate && !result_in(s.results.r(), id).nil() }
+
+priv fn empty_answer(f: js.Ref) -> js.Val { if many_answers(f) { js.list() } else { .Str("") } }
+
+priv fn QuizState.sure(mut s: QuizState, id: str) {
+    let kept: Vec<str> = []
+    for x in s.dont_know { if x != id { kept.push(x.clone()) } }
+    s.dont_know = kept
+}
+
+pub fn Quiz.set_answer(q: Quiz, mut s: QuizState, id: str, value: js.Val) {
+    if s.busy() || q.is_locked(s, id) || q.question(id).nil() { return }
+    s.answers.set(id, value.clone())
+    s.sure(id)
+    s.field_errors.unset(id)
+    s.error = .None
+}
+
+pub fn Quiz.offers_dont_know(q: Quiz, f: js.Ref) -> bool { q.allow_dont_know && multiple_choice(f) && !required(f) }
+
+pub fn Quiz.choose_dont_know(q: Quiz, mut s: QuizState, id: str) {
+    let f = q.question(id)
+    if f.nil() || !q.offers_dont_know(f) || s.busy() || q.is_locked(s, id) { return }
+    s.answers.set(id, empty_answer(f))
+    s.sure(id)
+    s.dont_know.push(id.clone())
+    s.field_errors.unset(id)
+    s.error = .None
+}
+
+/// Marks each required question among `from..to` that has no answer.
+priv fn Quiz.find_missing(q: Quiz, mut s: QuizState, from: u64, to: u64) -> bool {
+    let errors = js.obj()
+    for i in from..to {
+        let f = q.questions.r().at(i)
+        if required(f) && empty(f, s.answers.k(id_of(f))) {
+            errors.set(id_of(f), .Str(js.fill(word("required"), [("label", txt.or(f.k("label").s(), "This question"))])))
+        }
+    }
+    let any = errors.r().keys().len() > 0
+    s.field_errors = errors
+    any
+}
+
+/// What the main button leads to: nothing more, one answer to grade, or the
+/// whole quiz to grade.
+pub enum Step { Stay, Lock { id: str, answer: js.Val }, Submit }
+
+pub fn Quiz.advance(q: Quiz, mut s: QuizState, now: f64) -> Step {
+    let count = q.questions.r().len()
+    if s.busy() || (q.timed && s.started_at.is_none()) || s.index >= count { return .Stay }
+    let last = s.index + 1 >= count
+
+    if q.immediate {
+        if s.revealed {
+            s.end_pause(now)
+            if last { s.pending = .Some("submit"); s.error = .None; return .Submit }
+            s.index += 1
+            s.revealed = false
+            return .Stay
+        }
+        if q.find_missing(mut s, s.index, s.index + 1) { return .Stay }
+        s.pending = .Some("lock")
+        s.error = .None
+        let f = q.questions.r().at(s.index)
+        let answer = s.answers.k(id_of(f))
+        return .Lock { id: id_of(f), answer: if answer.nil() { empty_answer(f) } else { answer.own() } }
+    }
+
+    let from: u64 = if q.all { 0 } else { s.index }
+    let to: u64 = if q.all { count } else { s.index + 1 }
+    if q.find_missing(mut s, from, to) { return .Stay }
+    s.error = .None
+    if !q.all && !last { s.index += 1; return .Stay }
+    s.pending = .Some("submit")
+    .Submit
+}
+
+pub fn Quiz.back(q: Quiz, mut s: QuizState) {
+    if s.busy() || q.immediate || q.all || s.index == 0 { return }
+    s.index -= 1
+    s.field_errors = js.obj()
+    s.error = .None
+}
+
+/// `info` has `startedAt, deadlineAt, serverNow`.
+pub fn QuizState.started(mut s: QuizState, info: js.Ref, now: f64) needs { std.sys.Clock } {
+    s.pending = .None
+    s.error = .None
+    s.clock_offset = (info.k("serverNow").num() ?? now) - now
+    s.started_at = timestamp(info.k("startedAt"))
+    s.deadline_at = timestamp(info.k("deadlineAt"))
+}
+
+/// A start with nobody to ask: the clock starts now.
+pub fn Quiz.local_start(q: Quiz, now: f64) -> js.Val {
+    let info = js.obj().with("startedAt", .Num(now)).with("serverNow", .Num(now))
+    if q.minutes is .Some(m) { info.set("deadlineAt", .Num(now + m.to_f64() * 60_000.0)) }
+    info
+}
+
+pub fn Quiz.locked(q: Quiz, mut s: QuizState, id: str, answer: js.Val, result: js.Val, now: f64) {
+    s.pending = .None
+    s.error = .None
+    s.answers.set(id, answer.clone())
+    let results = js.list()
+    for r in s.results.r().items() { if r.k("fieldId").s() != id { results.push(r.own()) } }
+    results.push(result.clone())
+    s.results = results
+    s.revealed = true
+    if q.local { s.reveal_started_at = .Some(now + s.clock_offset) }
+}
+
+/// This server's clock stops while a verdict shows. Count the pause.
+fn QuizState.end_pause(mut s: QuizState, now: f64) {
+    if s.reveal_started_at is .Some(from) {
+        s.paused_ms += (now + s.clock_offset - from).max(0.0)
+        s.reveal_started_at = .None
+    }
+}
+
+pub fn QuizState.completed(mut s: QuizState, completion: js.Val) { s.pending = .None; s.error = .None; s.completion = completion.clone() }
+
+pub fn QuizState.failed(mut s: QuizState, message: str) { s.pending = .None; s.error = .Some(message.clone()) }
+
+/// Adds whether time ran out and how long it took, where they are missing.
+pub fn QuizState.add_timing(s: QuizState, mut completion: js.Val, now: f64) {
+    let clock = now + s.clock_offset
+    if completion.k("timedOut").nil() {
+        completion.set("timedOut", .Bool(if s.deadline_at is .Some(d) { clock >= d + s.paused_ms } else { false }))
+    }
+    if completion.k("durationSeconds").nil() {
+        if s.started_at is .Some(from) { completion.set("durationSeconds", .Num(js.math_round((clock - from) / 1000.0).max(0.0))) }
+    }
+}
+
+/// Grades here: a quiz that carries its answer keys.
+pub fn Quiz.local_completion(q: Quiz, s: QuizState, now: f64) -> js.Val {
+    let c = score(q.questions.r(), s.answers.r(), q.passing)
+    s.add_timing(mut c, now)
+    c
+}
+
+pub fn Quiz.local_result(q: Quiz, id: str, answer: js.Val) -> js.Val {
+    let f = q.question(id)
+    if f.nil() { return .Null }
+    let one = js.list()
+    one.push(f.own())
+    let c = score(one.r(), js.obj().with(id, answer.clone()).r(), q.passing)
+    c.k("results").at(0).own()
+}
+
+/// The deadline, pushed out by the time this server's clock stood still.
+priv fn Quiz.deadline(q: Quiz, s: QuizState, now: f64) -> Option<f64> {
+    let .Some(d) = s.deadline_at else { return .None }
+    if !q.local { return .Some(d) }
+    let paused: f64 = if s.reveal_started_at is .Some(from) { (now + s.clock_offset - from).max(0.0) } else { 0.0 }
+    .Some(d + s.paused_ms + paused)
+}
+
+pub fn Quiz.past_deadline(q: Quiz, s: QuizState, now: f64) -> bool {
+    let .Some(d) = q.deadline(s, now) else { return false }
+    now + s.clock_offset >= d && !s.busy() && !s.time_up
+}
+
+pub fn QuizState.stop_clock(mut s: QuizState) { s.time_up = true; s.pending = .Some("submit"); s.error = .None }
+
+// ── words for a time and an answer ───────────────────────────────────────
+
+fn floor_int(x: f64) -> i64 { if x.is_nan() { 0 } else { x.floor().clamp(-9.0e15, 9.0e15).to_i64() } }
+
+/// 75 is "1:15" and 3725 is "1:02:05".
+pub fn duration_label(seconds: f64) -> str {
+    let n = std.num.max<i64>(floor_int(seconds), 0)
+    let minutes = n % 3600 / 60
+    if n >= 3600 { return "${n / 3600}:${txt.pad2(minutes)}:${txt.pad2(n % 60)}" }
+    "$minutes:${txt.pad2(n % 60)}"
+}
+
+const ANSWER_PARTS: [str; 18] = ["prefix", "first", "middle", "last", "suffix", "nicknames", "full", "short", "line1", "line2", "city", "state", "zip", "country", "value", "unit", "url", "start"]
+
+/// An answer as a sentence: "Paris", "7, 11", "Yes", or "No answer".
+pub fn answer_text(v: js.Ref) -> str {
+    if v.boolean() is .Some(b) { return word(if b { "yes" } else { "no" }) }
+    let parts: Vec<str> = []
+    if v.is_list() { for x in v.items() { parts.push(answer_text(x)) } } else if v.is_obj() {
+        let names: Vec<str> = []
+        for k in ANSWER_PARTS { names.push(k.clone()) }
+        names.push("end")
+        let rest: Vec<str> = []
+        for k in v.keys() { if !names.contains(k) { rest.push(k.clone()) } }
+        rest.sort()
+        for k in rest { names.push(k.clone()) }
+        for k in names {
+            let part = v.k(k)
+            if part.num().is_some() { parts.push(js.string(part)) } else if part.is_str() { if txt.trim(part.s()).len() > 0 { parts.push(part.s()) } }
+        }
+    } else { let s = if v.is_str() && v.s().len() == 0 { "" } else { txt.trim(js.strip_tags(js.string(v))) }; if s.len() > 0 { parts.push(s) } }
+    if parts.len() == 0 { word("noAnswer") } else { joined(parts, ", ") }
+}
+
+// ── the screen ───────────────────────────────────────────────────────────
+
+priv fn badge(status: str, unsure: bool) -> js.Val {
+    let b = if unsure && status != "correct" { ("dontKnow", "unsure") } else {
+        match status {
+            "correct" => ("correct", "correct")
+            "partially_correct" => ("partiallyCorrect", "partial")
+            "pending_ai" => ("pendingAi", "pending")
+            "unscored" => ("unscored", "unscored")
+            _ => ("incorrect", "incorrect")
+        }
+    }
+    js.obj().with_s("label", word(b.0)).with_s("tone", b.1)
+}
+
+priv fn notes_of(list: js.Ref, wrong_only: bool) -> js.Val {
+    let out = js.list()
+    for o in list.items() {
+        if !o.k("explanation").is_str() || (wrong_only && o.k("accepted").yes()) { continue }
+        out.push(js.obj().with_s("option", o.k("option").s()).with_s("explanation", o.k("explanation").s()))
+    }
+    out
+}
+
+priv fn whole_percent(n: f64) -> str { js.num_str(js.math_round(n)) }
+
+/// The verdict card for one question.
+pub fn feedback(r: js.Ref, unsure: bool) -> js.Val {
+    let answer = r.k("answer")
+    let none_given = answer.nil() || (answer.is_str() && answer.s().len() == 0) || (answer.is_list() && answer.len() == 0)
+    let why = r.k("rationale")
+    let out = js.obj().with_s("fieldId", r.k("fieldId").s()).with_s("label", r.k("label").s()).with("badge", badge(r.k("status").s(), unsure))
+    if r.k("accuracyPercent").num() is .Some(n) { out.set("accuracy", .Str(js.fill(word("accurate"), [("percent", whole_percent(n))]))) }
+    out.set("answerLabel", .Str(word("yourAnswer")))
+    out.set("answer", .Str(if unsure && none_given { word("dontKnow") } else { answer_text(answer) }))
+    out.set("acceptedLabel", .Str(word("acceptedAnswer")))
+    let accepted = r.k("correctAnswers").strs()
+    if accepted.len() > 0 { out.set("accepted", .Str(joined(accepted, " · "))) }
+    out.set("whyLabel", .Str(word(if none_given { "whyAccepted" } else { "why" })))
+    out.set_opt("why", why.k("explanation").any_text())
+    let picked = notes_of(why.k("selectedOptions"), false)
+    out.set("selected", if picked.r().len() > 1 { picked } else { js.list() })
+    let others = notes_of(why.k("optionExplanations"), true)
+    if others.r().len() > 0 { out.set("others", js.obj().with_s("label", word("whyOthers")).with("items", others)) }
+    out
+}
+
+priv fn Quiz.timer(q: Quiz, s: QuizState, now: f64) -> js.Val {
+    let .Some(from) = s.started_at else { return .Null }
+    if !q.timed { return .Null }
+    let clock = now + s.clock_offset
+    let deadline = q.deadline(s, now)
+    let seconds: f64 = if deadline is .Some(d) { ((d - clock) / 1000.0).ceil().max(0.0) } else { ((clock - from) / 1000.0).floor().max(0.0) }
+    let counting = deadline.is_some()
+    let out = js.obj().with_s("label", word(if counting { "timeRemaining" } else { "elapsedTime" })).with_s("value", duration_label(seconds)).with("seconds", .Num(seconds))
+    out.set("countdown", .Bool(counting))
+    out.set("warning", .Bool(counting && seconds <= 60.0))
+    out.set("paused", .Bool(q.local && counting && s.revealed))
+    out.set("pausedLabel", .Str(word("paused")))
+    if deadline is .Some(d) {
+        // Against the time allowed, not the stretched deadline, so the bar
+        // holds still while the clock does.
+        let allowed = (s.deadline_at ?? from) - from
+        out.set("progress", .Num(if allowed > 0.0 { ((d - clock) / allowed * 100.0).clamp(0.0, 100.0) } else { 0.0 }))
+    }
+    out
+}
+
+priv fn choice_list(f: js.Ref, value: js.Ref, result: js.Ref) -> js.Val {
+    let picked: Vec<str> = []
+    if value.is_list() { for v in value.items() { picked.push(js.string(v)) } } else { picked.push(js.string(value)) }
+    let scored = result.k("correctAnswers").strs().len() > 0
+    let out = js.list()
+    let i: u64 = 0
+    for label in option_labels(f) {
+        let mine = picked.contains(label)
+        let look = if result.nil() { if mine { "selected" } else { "idle" } } else if scored && is_accepted(result, label) { "correct" } else if mine { if scored { "incorrect" } else { "selected" } } else { "dimmed" }
+        out.push(js.obj().with_s("letter", choice_letter(i)).with_s("label", label).with("selected", .Bool(mine)).with_s("state", look))
+        i += 1
+    }
+    out
+}
+
+/// A, B, up to Z, then 27, 28.
+fn choice_letter(i: u64) -> str { let s = ""; if i < 26 { s.push_byte('A' + i.to_u8()) } else { s.push_u64(i + 1) }; s }
+
+/// `field` is the question's id. The page looks the field up by it.
+priv fn Quiz.question_view(q: Quiz, s: QuizState, f: js.Ref, number: u64) -> js.Val {
+    let id = id_of(f)
+    let result = if q.immediate { result_in(s.results.r(), id) } else { js.none() }
+    let value = s.answers.k(id)
+    let out = js.obj().with_s("field", id).with("number", js.int_of(number.to_i64())).with_s("label", f.k("label").s()).with("value", value.own())
+    out.set_opt("error", s.field_errors.k(id).text())
+    out.set("locked", .Bool(!result.nil() || s.busy()))
+    if multiple_choice(f) { out.set("choices", choice_list(f, value, result)) }
+    out.set("multiple", .Bool(many_answers(f)))
+    if q.offers_dont_know(f) {
+        let chosen = s.dont_know.contains(id)
+        let look = if !result.nil() { if chosen { "incorrect" } else { "dimmed" } } else if chosen { "selected" } else { "idle" }
+        out.set("dontKnow", js.obj().with_s("label", word("dontKnow")).with("selected", .Bool(chosen)).with_s("state", look))
+    }
+    out
+}
+
+priv fn action(id: str, label: str, enabled: bool, primary: bool) -> js.Val {
+    js.obj().with_s("id", id).with_s("label", label).with("enabled", .Bool(enabled)).with("primary", .Bool(primary))
+}
+
+priv fn Quiz.done(q: Quiz, s: QuizState) -> js.Val {
+    let c = s.completion.r()
+    if !q.show_score || q.results_locked {
+        let name = if q.show_score { "locked" } else { "submitted" }
+        return js.obj().with_s("kind", name).with_s("eyebrow", word("${name}Eyebrow")).with_s("title", word("${name}Title")).with_s("body", word("${name}Body"))
+    }
+    let points = js.math_round(c.k("scorePercent").num() ?? (c.k("provisionalScorePercent").num() ?? 0.0))
+    let graded: i64 = 0
+    let right: i64 = 0
+    let items = js.list()
+    let i: i64 = 0
+    for r in c.k("results").items() {
+        i += 1
+        if (r.k("pointsPossible").num() ?? 0.0) > 0.0 { graded += 1; if r.k("status").s() == "correct" { right += 1 } }
+        let card = feedback(r, s.dont_know.contains(r.k("fieldId").s()))
+        items.push(js.obj().with("number", js.int_of(i)).with_s("label", r.k("label").s()).with_s("tone", card.k("badge").k("tone").s()).with("feedback", card))
+    }
+    let pending = c.k("status").s() == "pending_ai_review"
+    let out = js.obj().with_s("kind", "results").with_s("eyebrow", word("resultsEyebrow")).with_s("score", "${js.num_str(points)}%")
+    if graded > 0 { out.set("tally", .Str(js.fill(word("tally"), [("correct", "$right"), ("total", "$graded")]))) }
+    out.set("summary", .Str(word(if pending { "provisional" } else if c.k("passed").yes() { "passed" } else { "notPassed" })))
+    if !pending { out.set("message", .Str(word(if points >= 90.0 { "messageExcellent" } else if points >= 75.0 { "messageSolid" } else if points >= 50.0 { "messageGettingThere" } else { "messageKeepGoing" }))) }
+    let took = c.k("durationSeconds").num()
+    let late = c.k("timedOut").yes()
+    let label = word(if late { "timeLimitReached" } else { "completed" })
+    if took is .Some(n) { out.set("timing", .Str(js.fill(word("inDuration"), [("label", label), ("duration", duration_label(n))]))) } else if late { out.set("timing", .Str(label)) }
+    if c.k("passed").boolean() is .Some(b) { out.set("passed", .Bool(b)) }
+    out.set("items", items)
+    out
+}
+
+priv fn progress(position: str, note: str, percent: f64) -> js.Val {
+    js.obj().with_s("position", position).with_opt("note", txt.some(note)).with("percent", .Num(percent))
+}
+
+/// Exactly what the quiz shows now: `phase` (empty, ready, question, all,
+/// feedback or done) and the parts that phase draws.
+pub fn Quiz.screen(q: Quiz, s: QuizState, now: f64) -> js.Val {
+    let out = js.obj().with_s("phase", "empty").with("questions", js.list()).with("actions", js.list())
+    out.set_opt("error", s.error)
+    out.set("busy", .Bool(s.pending.is_some()))
+    let count = q.questions.r().len()
+    let actions = js.list()
+
+    if !s.completion.r().nil() {
+        let done = q.done(s)
+        let locked = done.k("kind").s() == "locked"
+        if locked { if q.sign_in is .Some(to) { actions.push(action("signIn", word("lockedAction"), true, true).with_s("href", to)) } }
+        if q.can_restart { actions.push(action("retake", word("retake"), true, !locked)) }
+        out.set("phase", .Str("done"))
+        out.set("done", done)
+        out.set("actions", actions)
+        return out
+    }
+    if count == 0 { out.set("empty", .Str(word("empty"))); return out }
+    if q.timed && s.started_at.is_none() {
+        let body = if q.minutes is .Some(m) { if m == 1 { word("readyLimitOne") } else { js.fill(word("readyLimitMany"), [("minutes", "$m")]) } } else { word("readyElapsed") }
+        out.set("phase", .Str("ready"))
+        out.set("ready", js.obj().with_s("icon", if q.minutes.is_some() { "hourglass" } else { "clock" }).with_s("title", word("readyTitle")).with_s("body", body))
+        actions.push(action("start", word(if s.pending == .Some("start") { "starting" } else { "start" }), s.pending.is_none(), true))
+        out.set("actions", actions)
+        return out
+    }
+
+    out.set("timer", q.timer(s, now))
+    let idle = s.pending.is_none()
+    let sending = s.pending == .Some("submit")
+    let whole = count.to_f64()
+    let questions = js.list()
+    if !q.immediate { out.set("notice", .Str(word(if q.show_score { "endNotice" } else { "endNoticeHidden" }))) }
+
+    if q.all {
+        let answered: u64 = 0
+        let n: u64 = 0
+        for f in q.questions.r().items() {
+            n += 1
+            if !empty(f, s.answers.k(id_of(f))) || s.dont_know.contains(id_of(f)) { answered += 1 }
+            questions.push(q.question_view(s, f, n))
+        }
+        out.set("phase", .Str("all"))
+        out.set("progress", progress(js.fill(word("answeredOf"), [("answered", "$answered"), ("total", "$count")]), "", answered.to_f64() / whole * 100.0))
+        actions.push(action("submit", word(if sending { "submitting" } else { "submit" }), idle, true))
+        out.set("questions", questions)
+        out.set("actions", actions)
+        return out
+    }
+
+    let index = std.num.min<u64>(s.index, count - 1)
+    let f = q.questions.r().at(index)
+    let last = s.index + 1 >= count
+    let position = js.fill(word("questionOf"), [("number", "${s.index + 1}"), ("total", "$count")])
+    questions.push(q.question_view(s, f, s.index + 1))
+    out.set("phase", .Str("question"))
+    if q.immediate {
+        let result = result_in(s.results.r(), id_of(f))
+        let showing = s.revealed && !result.nil()
+        let at = if s.revealed { s.results.r().len() } else { s.index }
+        out.set("progress", progress(position, word("locksWhenChecked"), (at.to_f64() / whole * 100.0).max(4.0)))
+        if showing {
+            out.set("phase", .Str("feedback"))
+            out.set("feedback", feedback(result, s.dont_know.contains(id_of(f))))
+            let label = if sending { "submitting" } else if !last { "nextQuestion" } else if q.show_score && !q.results_locked { "seeResults" } else { "finish" }
+            actions.push(action(if last { "finish" } else { "next" }, word(label), idle, true))
+        } else {
+            actions.push(action("lock", word(if s.pending == .Some("lock") { "checking" } else if q.local { "checkAnswer" } else { "lockAnswer" }), idle, true))
+        }
+    } else {
+        out.set("progress", progress(position, "", (s.index.to_f64() / whole * 100.0).max(4.0)))
+        if s.index > 0 { actions.push(action("back", word("back"), idle, false)) }
+        actions.push(if last { action("submit", word(if sending { "submitting" } else { "submit" }), idle, true) } else { action("next", word("next"), idle, true) })
+    }
+    out.set("questions", questions)
+    out.set("actions", actions)
+    out
+}

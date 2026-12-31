@@ -46,10 +46,10 @@ export async function loadHero() {
 		) {
 			const data = (raw as unknown as { data: Record<string, unknown> }).data;
 			return {
-				title: (data?.["title"] as string) ?? heroDefaults.title,
-				tagline: (data?.["tagline"] as string) ?? heroDefaults.tagline,
-				ctaLabel: (data?.["ctaLabel"] as string) ?? heroDefaults.ctaLabel,
-				ctaHref: (data?.["ctaHref"] as string) ?? heroDefaults.ctaHref,
+				title: (data?.["headline"] as string) ?? heroDefaults.title,
+				tagline: (data?.["subheadline"] as string) ?? heroDefaults.tagline,
+				ctaLabel: (data?.["ctaText"] as string) ?? heroDefaults.ctaLabel,
+				ctaHref: (data?.["ctaLink"] as string) ?? heroDefaults.ctaHref,
 			};
 		}
 	} catch {
@@ -83,11 +83,11 @@ export async function loadAbout() {
 		) {
 			const data = (
 				raw as unknown as {
-					data: { blocks?: Array<{ heading: string; body: string }> };
+					data: { heading?: string; body?: string };
 				}
 			).data;
-			if (Array.isArray(data?.blocks) && data.blocks.length > 0) {
-				return data.blocks;
+			if (data?.heading && data.body) {
+				return [{ heading: data.heading, body: data.body }];
 			}
 		}
 	} catch {

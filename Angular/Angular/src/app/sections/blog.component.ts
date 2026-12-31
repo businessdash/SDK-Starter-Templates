@@ -2,6 +2,7 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { BdService } from "../lib/bd.service";
+import { formatPostDate } from "../shop/blog";
 
 @Component({
 	selector: "bd-blog",
@@ -18,7 +19,7 @@ import { BdService } from "../lib/bd.service";
 						<li>
 							<a [routerLink]="['/blog', post.slug]">
 								<strong>{{ post.title }}</strong>
-								<span class="muted">{{ post.publishedAt }}</span>
+								<span class="muted"> · {{ date(post.publishedAt) }}</span>
 							</a>
 							<p>{{ post.excerpt }}</p>
 						</li>
@@ -31,6 +32,7 @@ import { BdService } from "../lib/bd.service";
 })
 export class BlogComponent implements OnInit {
 	readonly svc = inject(BdService);
+	readonly date = formatPostDate;
 	ngOnInit() {
 		void this.svc.loadBlog();
 	}

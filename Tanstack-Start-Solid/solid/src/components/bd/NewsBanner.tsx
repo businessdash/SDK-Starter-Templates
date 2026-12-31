@@ -18,7 +18,7 @@ export function NewsBanner(props: { banner: BundleBanner | null }) {
 					<div
 						style={`background: ${
 							msg.urgent ? "var(--danger)" : "var(--accent)"
-						}; color: white; padding: 0.6rem 1.25rem; display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 0.9rem; font-weight: 600;`}
+						}; color: var(--on-accent); padding: 0.6rem 1.25rem; display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 0.9rem; font-weight: 600;`}
 					>
 						<span>{msg.text}</span>
 						<Show when={msg.linkUrl && msg.buttonText}>
@@ -26,7 +26,7 @@ export function NewsBanner(props: { banner: BundleBanner | null }) {
 								href={msg.linkUrl}
 								target={msg.openInNewTab ? "_blank" : undefined}
 								rel={msg.openInNewTab ? "noreferrer" : undefined}
-								style="color: white; border-bottom-color: rgba(255,255,255,0.6); font-weight: 700;"
+								style="display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; text-decoration: underline; font-weight: 700;"
 							>
 								{msg.buttonText}
 							</a>
@@ -35,7 +35,7 @@ export function NewsBanner(props: { banner: BundleBanner | null }) {
 							type="button"
 							aria-label="Dismiss"
 							onClick={() => setDismissed(true)}
-							style="background: transparent; border: none; color: white; font-size: 1.1rem; line-height: 1; padding: 0 0.25rem;"
+							style="background: transparent; border: none; color: inherit; font-size: 1.1rem; line-height: 1; min-width: 2.75rem; min-height: 2.75rem;"
 						>
 							×
 						</button>

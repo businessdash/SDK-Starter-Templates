@@ -1,0 +1,51 @@
+/* The giving page and a donor's monthly gifts (src/views/give.rs). */
+
+.give {
+	display: grid;
+	gap: 1rem;
+	max-width: 32rem;
+	margin: 1rem 0;
+}
+.give p { margin: 0; }
+.give__appeal { max-width: 40rem; white-space: pre-line; }
+.give :is(input:not([type="radio"], [type="checkbox"]), select) {
+	display: block;
+	width: 100%;
+	min-height: 2.75rem;
+	font-size: 1rem;
+}
+.give__gift { display: grid; gap: 1rem; }
+.give__choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.give__choices legend { margin-bottom: 0.35rem; padding: 0; }
+.give__choices label {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-height: 2.75rem;
+	padding: 0 0.9rem;
+	border: 1px solid var(--line);
+	border-radius: 0.5rem;
+	cursor: pointer;
+}
+.give__choices label:has(:checked) {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+/* One time or monthly: only the chosen one's amounts. */
+.give:has(#give-monthly:checked) .give__amounts--once,
+.give:has(#give-once:checked) .give__amounts--monthly { display: none; }
+.give__check { display: flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; }
+.give__fee { display: block; min-height: 1.55em; }
+.give__tax { font-size: 0.92rem; }
+.give button { justify-self: start; min-height: 2.75rem; }
+.give__card { max-width: 32rem; margin: 1rem 0; }
+.give__card details { margin-top: 0.5rem; }
+.give__card summary { min-height: 2rem; cursor: pointer; }
+.give__quiet { border-color: var(--line); background: transparent; color: var(--fg); }

@@ -64,7 +64,7 @@ class SchedulingResource {
   Future<Map<String, dynamic>> booking(String token,
           {String type = 'manage'}) =>
       _client.get(
-        _path('bookings/${Uri.encodeComponent(token)}'),
+        _path('bookings/by-token/${Uri.encodeComponent(token)}'),
         query: {'type': type},
       );
 
@@ -75,7 +75,7 @@ class SchedulingResource {
     String? reason,
   }) =>
       _client.post(
-        _path('bookings/${Uri.encodeComponent(token)}'),
+        _path('bookings/by-token/${Uri.encodeComponent(token)}'),
         body: {
           'action': 'reschedule',
           'newStartAt': newStartAt,
@@ -90,7 +90,7 @@ class SchedulingResource {
   /// recoverable revenue.
   Future<Map<String, dynamic>> cancel(String token, {String? reason}) =>
       _client.post(
-        _path('bookings/${Uri.encodeComponent(token)}'),
+        _path('bookings/by-token/${Uri.encodeComponent(token)}'),
         body: {'action': 'cancel', if (reason != null) 'reason': reason},
       );
 

@@ -1,5 +1,5 @@
 import { Link } from 'expo-router'
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 
 import { getBd } from '@/bd/client'
 import { useLoad } from '@/bd/useBd'
@@ -14,6 +14,10 @@ type Column = { view: ProductView; rating: { avg: number; count: number } | null
 export default function CompareScreen() {
   const picks = useSavedList(compareList)
   const ids = picks.map((item) => item.id)
+  // Larger text gets wider columns.
+  const { fontScale } = useWindowDimensions()
+  const label = { width: Math.min(110 * fontScale, 150) }
+  const cell = { width: Math.min(140 * fontScale, 220) }
 
   const state = useLoad(async () => {
     const bd = getBd()
@@ -41,7 +45,7 @@ export default function CompareScreen() {
     return (
       <View style={styles.empty}>
         <Text style={ui.sectionTitle}>Nothing to compare</Text>
-        <Text style={ui.muted}>Tap ⇄ on up to four products.</Text>
+        <Text style={[ui.muted, { textAlign: 'center' }]}>Tap ⇄ on up to four products.</Text>
       </View>
     )
   }
@@ -73,9 +77,9 @@ export default function CompareScreen() {
             <ScrollView horizontal contentContainerStyle={styles.table}>
               <View>
                 <View style={styles.headRow}>
-                  <View style={styles.labelCell} />
+                  <View style={label} />
                   {columns.map((column) => (
-                    <View key={column.view.id} style={styles.cell}>
+                    <View key={column.view.id} style={[styles.cell, cell]}>
                       <Link href={{ pathname: '/product/[id]', params: { id: column.view.id } }} asChild>
                         <Pressable accessibilityLabel={column.view.name} style={{ gap: 6 }}>
                           <View style={styles.photo}>
@@ -91,7 +95,7 @@ export default function CompareScreen() {
                           </Text>
                         </Pressable>
                       </Link>
-                      <Pressable accessibilityRole="button" onPress={() => compareList.remove(column.view.id)}>
+                      <Pressable accessibilityRole="button" onPress={() => compareList.remove(column.view.id)} style={ui.textButton}>
                         <Text style={ui.link}>Remove</Text>
                       </Pressable>
                     </View>
@@ -99,9 +103,9 @@ export default function CompareScreen() {
                 </View>
                 {rows.map((row) => (
                   <View key={row.label} style={styles.row}>
-                    <Text style={[styles.labelCell, ui.muted]}>{row.label}</Text>
+                    <Text style={[label, ui.muted]}>{row.label}</Text>
                     {columns.map((column) => (
-                      <Text key={column.view.id} style={[styles.cell, styles.value]}>
+                      <Text key={column.view.id} style={[styles.cell, cell, styles.value]}>
                         {row.value(column)}
                       </Text>
                     ))}
@@ -142,12 +146,12 @@ function specRows(columns: Column[]): { group: string; label: string }[] {
 
 const styles = StyleSheet.create({
   empty: { padding: 32, gap: 8, alignItems: 'center' },
-  table: { padding: 16 },
+  // In the middle when there's room to spare.
+  table: { flexGrow: 1, justifyContent: 'center', padding: 16 },
   headRow: { flexDirection: 'row', gap: 12, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: shop.border },
   row: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: shop.border },
-  labelCell: { width: 110 },
-  cell: { width: 140, gap: 6 },
+  cell: { gap: 6 },
   value: { color: shop.text },
-  photo: { width: 140, height: 140, borderRadius: 10, overflow: 'hidden', backgroundColor: shop.soft },
+  photo: { width: '100%', aspectRatio: 1, borderRadius: 10, overflow: 'hidden', backgroundColor: shop.soft },
   name: { fontWeight: '600', color: shop.text },
 })

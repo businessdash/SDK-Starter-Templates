@@ -8,6 +8,10 @@ import "./global.css";
 // The shop's styles: store grid, product page, wishlist, compare.
 import "./bd-shop.css";
 // [/bd:store]
+// [bd:subscriptions]
+// The plans page's styles: the switch, a card per plan, the compare table.
+import "./bd-plans.css";
+// [/bd:subscriptions]
 // [bd:blog]
 // The blog's styles: post list, post body, likes and comments.
 import "./bd-blog.css";

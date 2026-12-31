@@ -13,6 +13,7 @@ const ELEMENT_BUNDLES: Record<string, string> = {
 	"/shop/blog-elements.js": "./src/shop/blog-elements.ts",
 	// [/bd:blog]
 	"/shop/reviews-elements.js": "./src/shop/reviews-elements.ts",
+	"/shop/logo-element.js": "./src/shop/logo-element.ts",
 };
 
 const built = new Map<string, Promise<string | null>>();

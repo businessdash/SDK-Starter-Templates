@@ -1,0 +1,15 @@
+/// The production server, on Linux: Business Dash is reached over OpenSSL 3.
+///
+/// It serves plain HTTP on every address. Put a proxy that speaks HTTPS in
+/// front of it.
+namespace bdserver
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.openssl.Sys, tls.openssl.Live } {
+        let settings = web.read_settings()
+        let port = web.read_port()
+        provide { http.Client.Reactor(web.client_config(settings)), bd.SiteLive(settings), web.DeskLive(web.read_sample("form"), web.read_sample("quiz")), web.Pages } {
+            web.serve(http.ANY_ADDR, port)?
+        }
+    }
+}

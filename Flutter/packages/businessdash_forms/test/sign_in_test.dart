@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:businessdash_forms/businessdash_forms.dart';
+import 'package:businessdash_forms/src/icons.dart' show BdSvg;
+import 'package:businessdash_forms/src/provider_buttons.dart';
 import 'package:crypto/crypto.dart' as crypto;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -133,6 +135,45 @@ void main() {
       // Pure yellow fails 4.5:1 on white, so it darkens; on near-black it reads already.
       expect(palette.linkLight, isNot(const Color(0xffffff00)));
       expect(palette.linkDark, const Color(0xffffff00));
+    });
+  });
+
+  group('BD_OAUTH_PROVIDERS', () {
+    test('reads a setting in the screen\'s order', () {
+      expect(BdOAuthProvider.parse('google, apple,DISCORD'), [
+        BdOAuthProvider.apple,
+        BdOAuthProvider.google,
+        BdOAuthProvider.discord,
+      ]);
+      expect(BdOAuthProvider.parse('github myspace'), [BdOAuthProvider.github]);
+      expect(BdOAuthProvider.parse('vercel, Microsoft linkedin,slack xero'), isEmpty);
+      expect(BdOAuthProvider.values.map((p) => p.wire),
+          ['apple', 'google', 'github', 'discord']);
+      expect(const BdSignInStrings().continueWith(BdOAuthProvider.discord),
+          'Continue with Discord');
+      expect(
+        BdSignInOptions.fromJson({
+          'oauth': ['google', 'friendster', 'microsoft', 'github'],
+        }).oauth,
+        [BdOAuthProvider.google, BdOAuthProvider.github],
+      );
+    });
+
+    test('unset or empty is none', () {
+      for (final off in [null, '', 'none', ' , ']) {
+        expect(BdOAuthProvider.parse(off), isEmpty);
+      }
+    });
+
+    test('filters what BD offers', () {
+      const offered = BdSignInOptions(oauth: BdOAuthProvider.values);
+      expect(identical(offered.allowing(null), offered), isTrue);
+      expect(
+        offered
+            .allowing([BdOAuthProvider.google, BdOAuthProvider.discord]).oauth,
+        [BdOAuthProvider.google, BdOAuthProvider.discord],
+      );
+      expect(offered.allowing(const []).oauth, isEmpty);
     });
   });
 
@@ -301,6 +342,155 @@ void main() {
     expect(signedIn.single.user.email, 'a@b.co');
   });
 
+  group('provider buttons', () {
+    Future<void> pump(WidgetTester tester,
+        {required Brightness brightness,
+        required bool cupertino,
+        bool enabled = true}) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                for (final p in BdOAuthProvider.values)
+                  BdProviderButton(
+                    provider: p,
+                    title: const BdSignInStrings().continueWith(p),
+                    onPressed: enabled ? () {} : null,
+                    cupertino: cupertino,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    BoxDecoration box(WidgetTester tester, BdOAuthProvider p) => tester
+        .widget<Container>(find.descendant(
+            of: find.byWidgetPredicate(
+                (w) => w is BdProviderButton && w.provider == p),
+            matching: find.byType(Container)))
+        .decoration! as BoxDecoration;
+
+    TextStyle title(WidgetTester tester, String text) =>
+        tester.widget<Text>(find.text(text)).style!;
+
+    testWidgets('all the same size: 44 tall on iOS, 48 on Android',
+        (tester) async {
+      for (final (cupertino, height) in [(true, 44.0), (false, 48.0)]) {
+        await pump(tester, brightness: Brightness.light, cupertino: cupertino);
+        final sizes = {
+          for (final e in find.byType(BdProviderButton).evaluate()) e.size
+        };
+        expect(sizes, hasLength(1));
+        expect(sizes.single!.height, height);
+      }
+    });
+
+    testWidgets("each brand's colours on a light screen", (tester) async {
+      await pump(tester, brightness: Brightness.light, cupertino: true);
+      expect(tester.takeException(), isNull);
+      final apple = box(tester, BdOAuthProvider.apple);
+      expect(apple.color, const Color(0xFF000000));
+      final appleTitle = title(tester, 'Continue with Apple');
+      expect(appleTitle.color, const Color(0xFFFFFFFF));
+      expect(appleTitle.fontSize, 19);
+      expect(appleTitle.fontWeight, FontWeight.w500);
+
+      final google = box(tester, BdOAuthProvider.google);
+      expect(google.color, const Color(0xFFFFFFFF));
+      expect((google.border! as Border).top.color, const Color(0xFF747775));
+      expect((google.border! as Border).top.width, 1);
+      final googleTitle = title(tester, 'Continue with Google');
+      expect(googleTitle.color, const Color(0xFF1F1F1F));
+      expect(googleTitle.fontSize, 14);
+      expect(googleTitle.fontFamily, 'packages/businessdash_forms/GoogleSans');
+      final g = tester.widget<Image>(find.byType(Image));
+      expect((g.image as AssetImage).keyName,
+          'packages/businessdash_forms/assets/brand_buttons/g_light.png');
+      expect(tester.getSize(find.byType(Image)), const Size(20, 20));
+
+      final discord = box(tester, BdOAuthProvider.discord);
+      expect(discord.color, const Color(0xFF5865F2));
+      final discordTitle = title(tester, 'Continue with Discord');
+      expect(discordTitle.color, const Color(0xFFFFFFFF));
+      expect(discordTitle.fontWeight, FontWeight.w600);
+      expect(discordTitle.fontSize, 17);
+    });
+
+    testWidgets("each brand's colours on a dark screen", (tester) async {
+      await pump(tester, brightness: Brightness.dark, cupertino: false);
+      expect(tester.takeException(), isNull);
+      expect(box(tester, BdOAuthProvider.apple).color, const Color(0xFFFFFFFF));
+      final appleTitle = title(tester, 'Continue with Apple');
+      expect(appleTitle.color, const Color(0xFF000000));
+      expect(appleTitle.fontSize, 21);
+
+      final google = box(tester, BdOAuthProvider.google);
+      expect(google.color, const Color(0xFF131314));
+      expect((google.border! as Border).top.color, const Color(0xFF8E918F));
+      expect(
+          title(tester, 'Continue with Google').color, const Color(0xFFE3E3E3));
+      final g = tester.widget<Image>(find.byType(Image));
+      expect((g.image as AssetImage).keyName,
+          'packages/businessdash_forms/assets/brand_buttons/g_dark.png');
+      // Google's 40dp button scaled 1.2× to 48dp.
+      expect(tester.getSize(find.byType(Image)), const Size(24, 24));
+
+      // Blurple in the dark too.
+      expect(
+          box(tester, BdOAuthProvider.discord).color, const Color(0xFF5865F2));
+    });
+
+    testWidgets('disabled is 50% opacity, pressed 70%, colours untouched',
+        (tester) async {
+      await pump(tester,
+          brightness: Brightness.light, cupertino: true, enabled: false);
+      for (final o in tester.widgetList<Opacity>(find.descendant(
+          of: find.byType(BdProviderButton), matching: find.byType(Opacity)))) {
+        expect(o.opacity, 0.5);
+      }
+      expect(
+          box(tester, BdOAuthProvider.discord).color, const Color(0xFF5865F2));
+
+      await pump(tester, brightness: Brightness.light, cupertino: true);
+      final discord = find.byWidgetPredicate((w) =>
+          w is BdProviderButton && w.provider == BdOAuthProvider.discord);
+      final gesture = await tester.startGesture(tester.getCenter(discord));
+      await tester.pump();
+      expect(
+          tester
+              .widget<Opacity>(
+                  find.descendant(of: discord, matching: find.byType(Opacity)))
+              .opacity,
+          0.7);
+      await gesture.up();
+      await tester.pump();
+      expect(
+          tester
+              .widget<Opacity>(
+                  find.descendant(of: discord, matching: find.byType(Opacity)))
+              .opacity,
+          1);
+    });
+
+    test("Discord's symbol is the whole of Discord's file, in proportion", () {
+      final bounds = BdSvg.parsePath(bdDiscordSymbolPath).getBounds();
+      // getBounds takes in the curves' control points, which sit just
+      // outside the artwork at its sides.
+      expect(bounds.left, closeTo(0, 2.5));
+      expect(bounds.top, closeTo(0, 0.01));
+      expect(bounds.right, closeTo(bdDiscordSymbolSize.width, 2.5));
+      expect(bounds.bottom, closeTo(bdDiscordSymbolSize.height, 0.1));
+    });
+  });
+
   group('BdBusinessDashSignInBackend', () {
     test('refuses a secret key, in release builds too', () {
       expect(() => BdBusinessDashSignInBackend(publishableKey: 'bd_3ZxQf9'),
@@ -333,6 +523,7 @@ void main() {
       expect(seen.url.toString(),
           'https://bd.example/api/package/v1/auth/customer/sign-in');
       expect(seen.headers['Authorization'], 'Bearer pk_test_1');
+      expect(seen.headers['X-BD-Client'], 'dart-sign-in/2');
     });
 
     test('options: providers, colours and logo', () async {

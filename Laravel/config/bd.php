@@ -45,6 +45,16 @@ return [
     'auth_callback_url' => env('BD_AUTH_CALLBACK_URL'),
 
     /*
+     * The sign-in screen's "Continue with …" buttons, any of google, apple,
+     * github, discord: "google,apple,discord". Empty: email and password only.
+     */
+    'oauth_providers' => env('BD_OAUTH_PROVIDERS', ''),
+
+    /* Where the paywall sends a customer who isn't signed in, or has no plan. */
+    'sign_in_path' => '/my-account',
+    'plans_path' => '/subscriptions',
+
+    /*
      * Origin sent on every server-to-server call. The platform gates
      * publishable tokens and some routes on the requesting host, so this has
      * to be the site's real public origin. Defaults to APP_URL.

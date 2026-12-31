@@ -136,10 +136,17 @@ export async function getStoreProduct(productId: string) {
 // [/bd:store]
 
 // [bd:subscriptions]
-export async function listStoreSubscriptions() {
+/**
+ * Every plan for sale, with all its prices. An empty list before the site has
+ * its keys (the page shows sample plans); null when the plans can't be read.
+ */
+export async function listStorePlans() {
 	const bd = getBd();
-	if (!bd) return null;
-	return readOrUnavailable(() => bd.subscriptions.list(), null);
+	if (!bd) return [];
+	return readOrUnavailable(
+		async () => (await bd.subscriptions.listPlans()).items,
+		null,
+	);
 }
 
 // [/bd:subscriptions]

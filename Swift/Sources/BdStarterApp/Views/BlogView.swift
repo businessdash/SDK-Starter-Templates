@@ -11,7 +11,7 @@ public struct BlogView: View {
     public init() {}
 
     public var body: some View {
-        LoadableView(state: model.state) { posts in
+        LoadableView(state: model.state, retry: model.load) { posts in
             List {
                 if !model.categories.isEmpty || !model.tags.isEmpty {
                     Section {
@@ -42,6 +42,7 @@ public struct BlogView: View {
                     .disabled(model.loadingMore)
                 }
             }
+            .readableList()
             .overlay {
                 if posts.isEmpty {
                     ContentUnavailableView(

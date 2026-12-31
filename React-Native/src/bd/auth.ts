@@ -1,3 +1,4 @@
+import { BD_CLIENT_HEADER, bdClientHeaderValue } from '@businessdash/sdk'
 import {
   type BdOAuthProvider,
   type BdSignInBackend,
@@ -69,6 +70,7 @@ export function appSignInBackend(): BdSignInBackend | null {
         headers: {
           Authorization: `Bearer ${key}`,
           Accept: 'application/json',
+          [BD_CLIENT_HEADER]: bdClientHeaderValue(),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),

@@ -32,6 +32,8 @@ enum FormPage {
         /// Where the form posts. Default `/forms/<slug>`.
         var action: String?
         var submitLabel: String?
+        /// Where the form is, kept with the submission: `blog:my-post`.
+        var source: String?
     }
 
     // MARK: - Where a form comes from
@@ -253,6 +255,7 @@ enum FormPage {
         /// Held file tokens, by the controller's placeholder id.
         let tokens: [String: String]
         let submitLabel: String
+        let source: String
         let action: String
         let formId: String
     }
@@ -267,6 +270,8 @@ enum FormPage {
         var options = options
         let label = post.text("_label")
         if options.submitLabel == nil, !label.isEmpty { options.submitLabel = String(label.prefix(60)) }
+        let source = post.text("_source")
+        if options.source == nil, !source.isEmpty { options.source = String(source.prefix(200)) }
         return await run(slug, post: post, bd: bd, options: options)
     }
 
@@ -280,7 +285,7 @@ enum FormPage {
         }
         let controller = BdFormController(
             schema: schema, backend: backend(slug, bd: bd),
-            submitOptions: BdSubmitOptions(source: "vapor-starter")
+            submitOptions: BdSubmitOptions(source: options.source ?? "vapor-starter")
         )
 
         var reading = Reading(post: post ?? FormPost(), action: post.map(action) ?? .refresh)
@@ -351,6 +356,7 @@ enum FormPage {
             notices: reading.notices,
             tokens: tokens,
             submitLabel: options.submitLabel ?? "Submit",
+            source: options.source ?? "",
             action: options.action ?? "/forms/\(slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? slug)",
             formId: String(slug.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" ? $0 : "-" })
         )
@@ -437,6 +443,7 @@ enum FormPage {
           <input type="hidden" name="_step" value="\(c.currentStep)" />
           <input type="hidden" name="_errors" value="\(errorKeys.joined(separator: ",").html)" />
           <input type="hidden" name="_label" value="\(v.submitLabel.html)" />
+          <input type="hidden" name="_source" value="\(v.source.html)" />
           <div class="bd-form__live" hx-post="\(action)" hx-trigger="change" hx-target="closest form" hx-sync="closest form:replace">
           \(c.schema?.orgIcon.map { "<img class=\"bd-form__org-icon\" src=\"\($0.html)\" alt=\"\" />" } ?? "")
           \(header)

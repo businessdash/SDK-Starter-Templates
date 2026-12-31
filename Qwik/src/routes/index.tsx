@@ -175,10 +175,10 @@ export const useBdData = routeLoader$(async ({ url }) => {
 	const companySection = readSection("companyInfo");
 
 	const heroData: HeroData = {
-		title: (heroSection?.title as string) ?? HERO_DEFAULTS.title,
-		tagline: (heroSection?.tagline as string) ?? HERO_DEFAULTS.tagline,
-		ctaLabel: (heroSection?.ctaLabel as string) ?? HERO_DEFAULTS.ctaLabel,
-		ctaHref: (heroSection?.ctaHref as string) ?? HERO_DEFAULTS.ctaHref,
+		title: (heroSection?.headline as string) ?? HERO_DEFAULTS.title,
+		tagline: (heroSection?.subheadline as string) ?? HERO_DEFAULTS.tagline,
+		ctaLabel: (heroSection?.ctaText as string) ?? HERO_DEFAULTS.ctaLabel,
+		ctaHref: (heroSection?.ctaLink as string) ?? HERO_DEFAULTS.ctaHref,
 	};
 
 	const banner = getBannerFromBundle(bundle);
@@ -189,10 +189,17 @@ export const useBdData = routeLoader$(async ({ url }) => {
 			typeof aboutSection?.body === "string"
 				? aboutSection.body
 				: ABOUT_FALLBACK,
+		aboutHeading: aboutSection?.heading as string | undefined,
+		servicesHeading: servicesSection?.heading as string | undefined,
 		services:
-			Array.isArray(servicesSection?.items) &&
-			(servicesSection.items as Service[]).length > 0
-				? (servicesSection.items as Service[])
+			Array.isArray(servicesSection?.items) && servicesSection.items.length > 0
+				? (servicesSection.items as { type: string; description: string }[]).map(
+						(item, index): Service => ({
+							id: `service-${index}`,
+							title: item.type,
+							description: item.description,
+						}),
+					)
 				: SERVICES_FALLBACK,
 		gallery,
 		// [bd:booking]
@@ -243,8 +250,8 @@ export default component$(() => {
 			<Header />
 			<main>
 				<Hero hero={data.value.hero} />
-				<About body={data.value.about} />
-				<Services services={data.value.services} />
+				<About body={data.value.about} heading={data.value.aboutHeading} />
+				<Services heading={data.value.servicesHeading} services={data.value.services} />
 				<Gallery items={data.value.gallery} />
 				{/* [bd:booking] */}
 				<Booking eventTypes={data.value.eventTypes} />

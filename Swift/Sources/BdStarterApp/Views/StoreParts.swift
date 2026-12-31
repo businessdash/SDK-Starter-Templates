@@ -54,6 +54,7 @@ public struct CategoryChips: View {
                 if let count { Text("\(count)").foregroundStyle(.secondary) }
             }
             .font(.subheadline)
+            .touchSized()
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
@@ -77,16 +78,34 @@ public struct StoreResultsBar: View {
     }
 
     public var body: some View {
-        HStack {
-            Text("\(count) \(count == 1 ? "product" : "products")")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer()
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                total
+                Spacer()
+                controls
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                total
+                controls
+            }
+        }
+    }
+
+    private var total: some View {
+        Text("\(count) \(count == 1 ? "product" : "products")")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 16) {
             Button(action: onFilters) {
                 Label(filterCount == 0 ? "Filters" : "Filters (\(filterCount))", systemImage: "line.3.horizontal.decrease.circle")
+                    .touchTall()
             }
             SortMenu(sort: $sort)
         }
+        .fixedSize()
     }
 }
 
@@ -106,7 +125,7 @@ public struct SortMenu: View {
                 }
             }
         } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
+            Label("Sort", systemImage: "arrow.up.arrow.down").touchTall()
         }
     }
 }
@@ -145,12 +164,14 @@ public struct StoreFiltersSheet: View {
             Form {
                 Section("Price") {
                     HStack {
-                        TextField(placeholder(\.minDollars, rounding: .down, fallback: "Min"), text: $priceMin)
+                        TextField("Lowest price", text: $priceMin, prompt: Text(placeholder(\.minDollars, rounding: .down, fallback: "Min")))
                             .accessibilityLabel("Lowest price")
                         Text("–").foregroundStyle(.secondary)
-                        TextField(placeholder(\.maxDollars, rounding: .up, fallback: "Max"), text: $priceMax)
+                        TextField("Highest price", text: $priceMax, prompt: Text(placeholder(\.maxDollars, rounding: .up, fallback: "Max")))
                             .accessibilityLabel("Highest price")
                     }
+                    // The Mac writes the label beside the field otherwise.
+                    .labelsHidden()
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
@@ -172,6 +193,8 @@ public struct StoreFiltersSheet: View {
                     }
                 }
             }
+            .formStyle(.grouped)
+            .sheetSize()
             .navigationTitle("Filters")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -208,16 +231,33 @@ public struct CartLine: View {
     }
 
     public var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(item.title)
-                // Cart lines arrive DECIMAL, unlike product prices. Two
-                // helpers, on purpose.
-                Text("\(Money.amount(item.unitPrice, currency: currency)) each")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                // Wide enough for its name on one line, or the controls go under it.
+                name.fixedSize(horizontal: true, vertical: false)
+                Spacer()
+                controls
             }
-            Spacer()
+            VStack(alignment: .leading, spacing: 8) {
+                name
+                controls
+            }
+        }
+    }
+
+    private var name: some View {
+        VStack(alignment: .leading) {
+            Text(item.title)
+            // Cart lines arrive DECIMAL, unlike product prices. Two
+            // helpers, on purpose.
+            Text("\(Money.amount(item.unitPrice, currency: currency)) each")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var controls: some View {
+        HStack {
             Stepper("\(item.quantity)", value: $quantity, in: 0...99)
                 .labelsHidden()
             Text("\(item.quantity)").monospacedDigit()

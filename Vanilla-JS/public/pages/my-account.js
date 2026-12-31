@@ -1,4 +1,8 @@
 /** /my-account — customer portal: session, work bundle, review submission. */
+import { jobGroups, jobLine, jobName, jobsNotice, REVIEW_FAILED, REVIEW_THANKS } from "/account-work.js";
+// [bd:subscriptions]
+import { shortDate } from "/account-work.js";
+// [/bd:subscriptions]
 import { bd, el } from "/bd.js";
 import { errBox, pageHead } from "./_ui.js";
 
@@ -34,26 +38,17 @@ export default async function render(root) {
 	const u = data.user ?? {};
 	nodes.push(
 		el("div", { class: "account-head" }, [
-			el("p", {}, ["Signed in as ", el("strong", {}, [u.firstName || u.email || "customer"])]),
+			el("p", {}, [u.firstName ? `Welcome back, ${u.firstName}.` : "Your jobs, quotes, and invoices live here."]),
 			el("a", { class: "btn btn--ghost btn--sm", href: "/api/bd-auth/sign-out" }, ["Sign out"]),
 		]),
 	);
 
-	const work = data.work ?? {};
-	const jobs = work.jobs ?? work.items ?? [];
-	nodes.push(el("h2", { class: "section-title" }, ["Your work"]));
-	if (!jobs.length) {
-		nodes.push(
-			el("p", { class: "muted" }, [work.unlinked ? "Your account isn't linked to any jobs yet." : "No jobs on file yet."]),
-		);
-	} else {
-		nodes.push(el("ul", { class: "job-list" }, jobs.map(jobRow)));
-	}
-
 	// [bd:subscriptions]
 	nodes.push(planSection(data.plan ?? null));
 	// [/bd:subscriptions]
-	nodes.push(reviewForm());
+	const notice = jobsNotice(data.work);
+	if (notice) nodes.push(el("div", { class: "bd-empty account__section" }, [notice]));
+	else nodes.push(...jobGroups(data.work.jobs).map(jobSection));
 	nodes.push(el("p", { class: "muted" }, [el("a", { href: "/api/bd-auth/delete-account" }, ["Delete my account"])]));
 	root.replaceChildren(...nodes);
 }
@@ -65,9 +60,6 @@ function signInReturn() {
 }
 
 // [bd:subscriptions]
-function formatDate(iso) {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(new Date(iso));
-}
 
 /** The customer's plan, with Cancel, or Keep my plan while a cancel is pending. */
 function planSection(plan) {
@@ -91,14 +83,15 @@ function planSection(plan) {
 			el("strong", {}, [plan.plan?.name ?? "Subscription"]),
 			` · ${cancelPending ? "Cancelled" : "Active"}`,
 		]);
+		const members = el("p", {}, [el("a", { class: "btn", href: "/members" }, ["Members page"])]);
 		if (plan.type === "lifetime") {
-			section.replaceChildren(head, name, el("p", { class: "muted" }, ["Yours for good. Nothing renews."]));
+			section.replaceChildren(head, name, el("p", { class: "muted" }, ["Yours for good. Nothing renews."]), members);
 			return;
 		}
 		const line = cancelPending
-			? `It won't renew. You keep everything${until ? ` until ${formatDate(until)}` : ""}.`
+			? `It won't renew. You keep everything${until ? ` until ${shortDate(until)}` : ""}.`
 			: until
-				? `Renews ${formatDate(until)}.`
+				? `Renews ${shortDate(until)}.`
 				: "Renews automatically.";
 		const msg = el("p", { class: "rf__msg" }, []);
 		const btn = el(
@@ -121,7 +114,7 @@ function planSection(plan) {
 			},
 			[cancelPending ? "Keep my plan" : "Cancel plan"],
 		);
-		section.replaceChildren(head, name, el("p", { class: "muted" }, [line]), btn, msg);
+		section.replaceChildren(head, name, el("p", { class: "muted" }, [line]), btn, msg, members);
 	}
 
 	draw();
@@ -129,54 +122,66 @@ function planSection(plan) {
 }
 // [/bd:subscriptions]
 
-function jobRow(j) {
-	return el("li", { class: "job-row" }, [
-		el("span", { class: "job-row__name" }, [j.name ?? j.title ?? j.jobName ?? "Job"]),
-		j.status ? el("span", { class: "job-row__status" }, [String(j.status)]) : null,
+/** Current or past jobs, each with its review form. */
+function jobSection(group) {
+	return el("section", { class: "account__section" }, [
+		el("h2", { class: "account__sectionTitle" }, [group.title]),
+		el("ul", { class: "account__list" }, group.jobs.map((job) =>
+			el("li", { class: "bd-card account-job" }, [
+				el("div", { class: "account-job__head" }, [
+					el("div", {}, [
+						el("h3", {}, [jobName(job)]),
+						el("p", { class: "account-job__meta" }, [jobLine(job)]),
+					]),
+					el("span", { class: group.completed ? "bd-badge" : "bd-badge bd-badge--active" }, [
+						group.completed ? "Completed" : "In progress",
+					]),
+				]),
+				el("details", { class: "account-job__review" }, [
+					el("summary", {}, ["★ Leave a review"]),
+					reviewForm(job.id),
+				]),
+			]),
+		)),
 	]);
 }
 
-function reviewForm() {
+function reviewForm(jobId) {
+	const field = (label, input) => el("label", {}, [el("span", { class: "bd-label" }, [label]), input]);
 	const rating = el(
 		"select",
-		{ class: "rf__rating", "aria-label": "Rating" },
-		[5, 4, 3, 2, 1].map((n) => el("option", { value: String(n) }, [`${n} ★`])),
+		{ class: "bd-select" },
+		[5, 4, 3, 2, 1].map((n) => el("option", { value: String(n) }, [`${"★".repeat(n)} (${n})`])),
 	);
-	const text = el("textarea", { class: "rf__text", rows: "4", placeholder: "Tell us about your experience…" });
-	const msg = el("p", { class: "rf__msg" }, []);
-	const btn = el(
-		"button",
-		{
-			class: "btn btn--primary",
-			type: "button",
-			onClick: async () => {
-				if (!text.value.trim()) {
-					msg.textContent = "Please write a short review first.";
-					return;
-				}
-				btn.disabled = true;
-				msg.textContent = "Submitting…";
-				try {
-					const res = await bd.portal.submitReview({ rating: Number(rating.value), body: text.value.trim() });
-					msg.textContent =
-						res?.status === "pending"
-							? "Thanks! Your review is pending moderation."
-							: "Thanks for your review!";
-					text.value = "";
-				} catch (err) {
-					msg.textContent = err?.message ?? "Couldn't submit your review.";
-				} finally {
-					btn.disabled = false;
-				}
-			},
-		},
-		["Submit review"],
-	);
-	return el("section", { class: "review-form" }, [
-		el("h2", { class: "section-title" }, ["Leave a review"]),
-		el("div", { class: "rf__row" }, [rating]),
-		text,
+	const title = el("input", { class: "bd-input", maxlength: "200" });
+	const text = el("textarea", { class: "bd-textarea", maxlength: "5000", required: "" });
+	const msg = el("p", { class: "account-job__error" }, []);
+	const btn = el("button", { class: "bd-btn", type: "submit" }, ["Submit review"]);
+	const form = el("form", { class: "account-job__form" }, [
+		field("Rating", rating),
+		field("Title (optional)", title),
+		field("Your review", text),
 		btn,
 		msg,
 	]);
+	form.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		btn.disabled = true;
+		btn.textContent = "Submitting…";
+		msg.textContent = "";
+		try {
+			await bd.portal.submitReview({
+				rating: Number(rating.value),
+				title: title.value.trim() || undefined,
+				body: text.value.trim(),
+				jobId,
+			});
+			form.replaceWith(el("p", { class: "account-job__sent" }, [REVIEW_THANKS]));
+		} catch {
+			msg.textContent = REVIEW_FAILED;
+			btn.disabled = false;
+			btn.textContent = "Submit review";
+		}
+	});
+	return form;
 }

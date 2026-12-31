@@ -23,7 +23,8 @@ use stdClass;
  * Pass the tokens the calls need and each call sends the right header:
  * `sessionToken` for anything about a signed-in customer, `cartVisitor` for an
  * anonymous shopper's cart, `portalOrganizationId` to pick one company's
- * portal, `visitorKey` for the consent banner.
+ * portal, `visitorKey` for the consent banner, `donorToken` (the
+ * `bd_donor_token` in a donor's emailed link) for their monthly gifts.
  */
 final class BdApi
 {
@@ -36,6 +37,7 @@ final class BdApi
         'portalOrg' => 'X-BD-Customer-Portal-Org',
         'visitorKey' => 'x-bd-visitor',
         'authSession' => 'x-bd-session',
+        'donorToken' => 'x-bd-donor-token',
     ];
 
     public function __construct(
@@ -44,6 +46,7 @@ final class BdApi
         public readonly ?string $cartVisitor = null,
         public readonly ?string $portalOrganizationId = null,
         public readonly ?string $visitorKey = null,
+        public readonly ?string $donorToken = null,
     ) {}
 
     /** The site id, escaped for a path. Not `site()`: that is a JS SDK group. */
@@ -72,6 +75,7 @@ final class BdApi
                 'cartVisitor' => $this->cartVisitor,
                 'portalOrg' => $this->portalOrganizationId,
                 'visitorKey' => $this->visitorKey,
+                'donorToken' => $this->donorToken,
             };
             if ($value !== null && $value !== '') {
                 $out[self::HEADERS[$kind]] = $value;

@@ -1,0 +1,71 @@
+/* The updates page (/updates): a card per post from the business's Google
+   Business Profile or the dashboard. It sits on bd-pages.css, which has the
+   cards, the badge and the heading, and this starter's colours. */
+
+.update-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+	gap: 1.25rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.update-card {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	overflow: hidden;
+}
+/* Never wider than its card, and so never wider than the screen. */
+.update-card__img {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 9;
+	object-fit: cover;
+	background: var(--bg-soft);
+}
+.update-card__body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 1rem 1.1rem 1.25rem;
+}
+.update-card__meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	color: var(--text-muted);
+	font-size: 0.85rem;
+}
+.update-card__title {
+	font-size: 1.15rem;
+}
+.update-card__runs {
+	color: var(--accent);
+	font-size: 0.9rem;
+	font-weight: 600;
+}
+/* The post's own line breaks, and long addresses wrapped. */
+.update-card__text {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+.update-card__link {
+	align-self: flex-start;
+	color: var(--accent);
+	font-weight: 600;
+	text-decoration: none;
+}
+.update-card__link:hover {
+	text-decoration: underline;
+}
+@media (max-width: 640px), (pointer: coarse) {
+	.update-card__link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
+}

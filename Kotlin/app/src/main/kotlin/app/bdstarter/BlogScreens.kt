@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,11 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -69,16 +74,25 @@ import app.bd.BlogPost
 import app.bd.BlogPostDetail
 import app.bd.PostBlock
 import app.bd.PostBlocks
+import app.bd.PostLayout
 import app.bd.PostLikes
+import app.bd.PostPictureLayout
+import app.bd.PostRow
 import app.bd.PostRun
+import app.bd.brand.BdWrappedImage
+import app.bd.brand.BdWrappedImageSide
+import app.bd.brand.BdWrappedImageSize
 import app.bd.blogCategories
 import app.bd.blogPage
 import app.bd.blogPost
 import app.bd.blogTags
+import app.bd.forms.BdSubmitOptions
+import app.bd.forms.ui.BdForm
 import app.bd.postComment
 import app.bd.postComments
 import app.bd.postLikes
 import app.bd.togglePostLike
+import coil3.compose.rememberAsyncImagePainter
 import kotlinx.coroutines.launch
 
 private const val PAGE_SIZE = 12
@@ -145,7 +159,7 @@ fun BlogScreen(modifier: Modifier = Modifier) {
             return@Scaffold
         }
         val shown = posts
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize().pageWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
             if (categories.isNotEmpty() || tags.isNotEmpty()) {
                 item(key = "filters") {
                     BlogFilters(categories, tags, categoryId, tag, onCategory = { categoryId = it }, onTag = { tag = it })
@@ -271,7 +285,7 @@ fun PostScreen(slug: String) {
                 Modifier.padding(padding),
             )
             shown == null -> Loading(Modifier.padding(padding))
-            else -> LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
+            else -> LazyColumn(Modifier.padding(padding).fillMaxSize().pageWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
                 val post = shown.post
                 item(key = "head") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -282,7 +296,7 @@ fun PostScreen(slug: String) {
                     }
                 }
                 item(key = "body") {
-                    if (shown.isPaywalled) MembersOnly { app.showTab(Tab.Account) } else PostBody(blocks)
+                    if (shown.isPaywalled) MembersOnly { app.showTab(Tab.Account) } else PostBody(blocks, slug)
                 }
                 if (postCtaLink(post) != null) {
                     item(key = "cta") { PostCta(post, Modifier.padding(top = 16.dp)) }
@@ -320,80 +334,186 @@ fun PostScreen(slug: String) {
     }
 }
 
-/** A post's blocks as native text, lists, photos and tables. Links open in the browser or the mail and phone apps. */
+/**
+ * A post's blocks as native text, lists, photos and tables. Links open in the browser or the mail and phone apps.
+ *
+ * A picture sits at the width and side the writer picked ([BdWrappedImage]), with the text beside it when there's
+ * room, as on a tablet, and under it when there isn't, as on a phone.
+ */
 @Composable
-fun PostBody(blocks: List<PostBlock>, modifier: Modifier = Modifier) {
-    val type = MaterialTheme.typography
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        for (block in blocks) {
-            when (block) {
-                is PostBlock.Heading -> Runs(
-                    block.text,
-                    when (block.level) {
-                        1 -> type.headlineSmall
-                        2 -> type.titleLarge
-                        3 -> type.titleMedium
-                        else -> type.titleSmall
-                    },
-                    Modifier.semantics { heading() },
-                )
-                is PostBlock.Paragraph -> Runs(block.text, type.bodyLarge)
-                is PostBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
-                    Runs(block.text, type.bodyLarge.copy(fontStyle = FontStyle.Italic), Modifier.padding(start = 12.dp))
-                }
-                is PostBlock.ItemList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (item in block.items) {
-                        Row(Modifier.padding(start = (16 * item.depth).dp)) {
-                            Text(item.marker, style = type.bodyLarge, modifier = Modifier.width(24.dp))
-                            Runs(item.text, type.bodyLarge, Modifier.weight(1f))
-                        }
+fun PostBody(blocks: List<PostBlock>, slug: String, modifier: Modifier = Modifier) {
+    val rows = remember(blocks) { PostLayout.rows(blocks) }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val column = maxWidth.value.toDouble()
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (row in rows) {
+                when (row) {
+                    is PostRow.One -> PostBlockView(row.block, slug)
+                    is PostRow.Picture -> {
+                        val wraps = row.layout.fit(column).wraps
+                        PostPicture(row, wraps)
+                        // No room beside it: the text goes on under it as usual.
+                        if (!wraps) for (block in row.beside) PostBlockView(block, slug)
                     }
                 }
-                is PostBlock.Code -> Text(
-                    block.text,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    softWrap = false,
-                )
-                is PostBlock.Image -> Photo(
-                    block.url,
-                    Modifier.fillMaxWidth().wrapContentHeight().clip(RoundedCornerShape(10.dp)),
-                    label = block.alt.ifEmpty { null },
-                    contentScale = ContentScale.FillWidth,
-                )
-                is PostBlock.Caption -> Runs(
-                    block.text,
-                    type.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center),
-                    Modifier.fillMaxWidth(),
-                )
-                is PostBlock.Table -> Column(
-                    Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)),
-                ) {
-                    for (row in block.rows) {
-                        Row {
-                            for (cell in row.cells) {
-                                Runs(
-                                    cell,
-                                    if (row.isHeader) type.bodyMedium.copy(fontWeight = FontWeight.Bold) else type.bodyMedium,
-                                    Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-                }
-                PostBlock.Rule -> HorizontalDivider()
             }
         }
+    }
+}
+
+/**
+ * A picture the writer gave a width and side. With [wraps], the text that sits beside it goes around it, keeping
+ * its looks and links.
+ */
+@Composable
+private fun PostPicture(row: PostRow.Picture, wraps: Boolean) {
+    val type = MaterialTheme.typography
+    val linkColor = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val text = remember(row, wraps, type, linkColor, muted) {
+        if (wraps) besideText(row.beside, type, linkColor, muted) else AnnotatedString("")
+    }
+    val caption = remember(row, linkColor) {
+        row.caption?.let { buildAnnotatedString { appendRuns(it.text, linkColor) } }
+    }
+    BdWrappedImage(
+        painter = rememberAsyncImagePainter(row.image.url),
+        contentDescription = row.image.alt.ifEmpty { null },
+        text = text,
+        size = when (row.layout.size) {
+            PostPictureLayout.Size.Third -> BdWrappedImageSize.Third
+            PostPictureLayout.Size.Half -> BdWrappedImageSize.Half
+            PostPictureLayout.Size.Full -> BdWrappedImageSize.Full
+        },
+        side = when (row.layout.side) {
+            PostPictureLayout.Side.Left -> BdWrappedImageSide.Start
+            PostPictureLayout.Side.Right -> BdWrappedImageSide.End
+            PostPictureLayout.Side.Center -> BdWrappedImageSide.Center
+        },
+        style = type.bodyLarge.copy(color = LocalContentColor.current),
+        caption = caption,
+        captionStyle = type.bodySmall.copy(color = muted),
+    )
+}
+
+/** The blocks beside a picture as one text: paragraphs, smaller headings and list items, a blank line apart. */
+private fun besideText(blocks: List<PostBlock>, type: Typography, linkColor: Color, muted: Color): AnnotatedString =
+    buildAnnotatedString {
+        blocks.forEachIndexed { index, block ->
+            if (index > 0) append("\n\n")
+            when (block) {
+                is PostBlock.Heading -> withStyle((if (block.level == 3) type.titleMedium else type.titleSmall).toSpanStyle()) {
+                    appendRuns(block.text, linkColor)
+                }
+                is PostBlock.ItemList -> block.items.forEachIndexed { at, item ->
+                    if (at > 0) append("\n")
+                    val indent = "    ".repeat(item.depth)
+                    append(if (item.marker.isEmpty()) "$indent   " else "$indent${item.marker} ")
+                    appendRuns(item.text, linkColor)
+                }
+                is PostBlock.Caption -> withStyle(type.bodySmall.toSpanStyle().copy(color = muted)) {
+                    appendRuns(block.text, linkColor)
+                }
+                is PostBlock.Paragraph -> appendRuns(block.text, linkColor)
+                else -> Unit
+            }
+        }
+    }
+
+/** One block of a post, on its own. */
+@Composable
+private fun PostBlockView(block: PostBlock, slug: String) {
+    val type = MaterialTheme.typography
+    // Wide enough for "10.", at the customer's text size.
+    val marker = 26.dp * LocalDensity.current.fontScale
+    when (block) {
+        is PostBlock.Heading -> Runs(
+            block.text,
+            when (block.level) {
+                1 -> type.headlineSmall
+                2 -> type.titleLarge
+                3 -> type.titleMedium
+                else -> type.titleSmall
+            },
+            Modifier.semantics { heading() },
+        )
+        is PostBlock.Paragraph -> Runs(block.text, type.bodyLarge)
+        is PostBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            Runs(block.text, type.bodyLarge.copy(fontStyle = FontStyle.Italic), Modifier.padding(start = 12.dp))
+        }
+        is PostBlock.ItemList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (item in block.items) {
+                Row(Modifier.padding(start = (16 * item.depth).dp)) {
+                    Text(item.marker, style = type.bodyLarge, modifier = Modifier.width(marker))
+                    Runs(item.text, type.bodyLarge, Modifier.weight(1f))
+                }
+            }
+        }
+        is PostBlock.Code -> Text(
+            block.text,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .horizontalScroll(rememberScrollState())
+                .padding(12.dp),
+            softWrap = false,
+        )
+        is PostBlock.Image -> Photo(
+            block.url,
+            Modifier.fillMaxWidth().wrapContentHeight().clip(RoundedCornerShape(10.dp)),
+            label = block.alt.ifEmpty { null },
+            contentScale = ContentScale.FillWidth,
+        )
+        is PostBlock.Caption -> Runs(
+            block.text,
+            type.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center),
+            Modifier.fillMaxWidth(),
+        )
+        is PostBlock.Table -> Column(
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)),
+        ) {
+            for (row in block.rows) {
+                Row {
+                    for (cell in row.cells) {
+                        Runs(
+                            cell,
+                            if (row.isHeader) type.bodyMedium.copy(fontWeight = FontWeight.Bold) else type.bodyMedium,
+                            Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        PostBlock.Rule -> HorizontalDivider()
+        is PostBlock.Form -> PostForm(block, slug)
+    }
+}
+
+/**
+ * A form in a post. The source on each submission is the post, so the lead
+ * says which one it came from. Before the app has its key, it's a link to the
+ * form on the web.
+ */
+@Composable
+private fun PostForm(form: PostBlock.Form, post: String) {
+    val url = form.url
+    if (BuildConfig.BD_PK.isNotEmpty()) {
+        BdForm(
+            form = form.slug,
+            publishableKey = BuildConfig.BD_PK,
+            host = BuildConfig.BD_HOST,
+            submitOptions = BdSubmitOptions(source = "blog:$post"),
+            scrollable = false,
+        )
+    } else if (url != null) {
+        Runs(listOf(PostRun(form.name, link = url)), MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -401,25 +521,26 @@ fun PostBody(blocks: List<PostBlock>, modifier: Modifier = Modifier) {
 @Composable
 private fun Runs(runs: List<PostRun>, style: TextStyle, modifier: Modifier = Modifier) {
     val linkColor = MaterialTheme.colorScheme.primary
-    val text: AnnotatedString = remember(runs, linkColor) {
-        buildAnnotatedString {
-            for (run in runs) {
-                val look = SpanStyle(
-                    fontWeight = if (run.bold) FontWeight.Bold else null,
-                    fontStyle = if (run.italic) FontStyle.Italic else null,
-                    fontFamily = if (run.code) FontFamily.Monospace else null,
-                    textDecoration = if (run.strike) TextDecoration.LineThrough else null,
-                )
-                val link = run.link
-                if (link == null) {
-                    withStyle(look) { append(run.text) }
-                } else {
-                    val lines = listOfNotNull(TextDecoration.Underline, TextDecoration.LineThrough.takeIf { run.strike })
-                    val styles = TextLinkStyles(look.merge(SpanStyle(color = linkColor, textDecoration = TextDecoration.combine(lines))))
-                    withLink(LinkAnnotation.Url(link, styles)) { append(run.text) }
-                }
-            }
+    val text: AnnotatedString = remember(runs, linkColor) { buildAnnotatedString { appendRuns(runs, linkColor) } }
+    Text(text, style = style, modifier = modifier)
+}
+
+/** Each run in its own look. A run with a link is underlined and opens it. */
+private fun AnnotatedString.Builder.appendRuns(runs: List<PostRun>, linkColor: Color) {
+    for (run in runs) {
+        val look = SpanStyle(
+            fontWeight = if (run.bold) FontWeight.Bold else null,
+            fontStyle = if (run.italic) FontStyle.Italic else null,
+            fontFamily = if (run.code) FontFamily.Monospace else null,
+            textDecoration = if (run.strike) TextDecoration.LineThrough else null,
+        )
+        val link = run.link
+        if (link == null) {
+            withStyle(look) { append(run.text) }
+        } else {
+            val lines = listOfNotNull(TextDecoration.Underline, TextDecoration.LineThrough.takeIf { run.strike })
+            val styles = TextLinkStyles(look.merge(SpanStyle(color = linkColor, textDecoration = TextDecoration.combine(lines))))
+            withLink(LinkAnnotation.Url(link, styles)) { append(run.text) }
         }
     }
-    Text(text, style = style, modifier = modifier)
 }

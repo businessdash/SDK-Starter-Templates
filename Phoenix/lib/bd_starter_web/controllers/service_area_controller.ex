@@ -7,7 +7,7 @@ defmodule BdStarterWeb.ServiceAreaController do
 
   def show(conn, %{"service" => service, "area" => area}) do
     case Bd.service_area(service, area) do
-      nil -> conn |> put_status(:not_found) |> text("Page not found")
+      nil -> BdStarterWeb.PageController.not_found(conn, %{})
       page -> render(conn, :show, page: page, service: service, area: area)
     end
   end

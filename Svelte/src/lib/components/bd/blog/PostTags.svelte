@@ -25,4 +25,12 @@
 		color: var(--text-muted);
 		font-size: 0.88rem;
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.post__tags a {
+			display: inline-flex;
+			align-items: center;
+			min-width: 2.75rem;
+			min-height: 2.75rem;
+		}
+	}
 </style>

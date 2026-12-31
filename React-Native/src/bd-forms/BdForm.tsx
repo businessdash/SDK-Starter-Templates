@@ -338,7 +338,10 @@ function BdFormBody({
         scrollEventThrottle={16}
       >
         <BdKeyboardRevealContext.Provider value={keyboard.reveal}>
-          <View ref={contentRef}>{children}</View>
+          {/* A readable width on a tablet. */}
+          <View ref={contentRef} style={styles.page}>
+            {children}
+          </View>
         </BdKeyboardRevealContext.Provider>
       </ScrollView>
     ) : (
@@ -929,6 +932,7 @@ function useReduceMotion(): boolean {
 }
 
 const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   flex: { flex: 1 },
   start: { alignSelf: 'flex-start' },
   gap6: { gap: 6 },

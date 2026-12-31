@@ -16,17 +16,26 @@ public struct BdConfiguration: Sendable {
     /// The business's website, for share links (`<site>/store/<id>`,
     /// `<site>/blog/<slug>`). Optional: without it there is nothing to share.
     public let siteURL: URL?
+    /// Which "Continue with …" buttons the sign-in screen shows, as written:
+    /// `google,apple,discord`. nil or empty: email and password only. Read it
+    /// with `BdOAuthProvider.parse` (BdSignIn).
+    public let oauthProviders: String?
 
-    public init(host: URL, publishableKey: String, siteID: String, authCallbackURL: String? = nil, siteURL: URL? = nil) {
+    public init(
+        host: URL, publishableKey: String, siteID: String, authCallbackURL: String? = nil, siteURL: URL? = nil,
+        oauthProviders: String? = nil
+    ) {
         self.host = host
         self.publishableKey = publishableKey
         self.siteID = siteID
         self.authCallbackURL = authCallbackURL
         self.siteURL = siteURL
+        self.oauthProviders = oauthProviders
     }
 
     /// Reads `BDHost`, `BDPublishableKey`, `BDSiteID`, and optionally
-    /// `BDAuthCallbackURL` and `BDSiteURL` from the main bundle.
+    /// `BDAuthCallbackURL`, `BDSiteURL` and `BDOAuthProviders` from the main
+    /// bundle.
     ///
     /// Returns `nil` when they're absent, which is a supported state: the
     /// starter renders local fallback content and shows a setup notice rather
@@ -55,7 +64,8 @@ public struct BdConfiguration: Sendable {
             siteID: siteID,
             authCallbackURL: string("BDAuthCallbackURL"),
             // A value an xcconfig cut at `//` ("https:") has no host: no links.
-            siteURL: string("BDSiteURL").flatMap(URL.init(string:)).flatMap { $0.host() == nil ? nil : $0 }
+            siteURL: string("BDSiteURL").flatMap(URL.init(string:)).flatMap { $0.host() == nil ? nil : $0 },
+            oauthProviders: string("BDOAuthProviders")
         )
     }
 

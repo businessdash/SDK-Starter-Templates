@@ -24,9 +24,9 @@ defmodule BdStarter.MixProject do
 
   defp deps do
     [
-      {:phoenix, "~> 1.7.25"},
+      {:phoenix, "~> 1.7.26"},
       {:phoenix_html, "~> 4.4"},
-      {:phoenix_live_view, "~> 1.0 and >= 1.0.20"},
+      {:phoenix_live_view, "~> 1.2 and >= 1.2.17"},
       {:jason, "~> 1.4"},
       {:bandit, "~> 1.14 and >= 1.14.1"},
       # The only client dependency. There is no Elixir BD package — the

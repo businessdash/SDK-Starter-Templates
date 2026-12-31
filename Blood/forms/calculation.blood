@@ -1,0 +1,129 @@
+/// `calculation` fields and business functions: ports of forms-core's
+/// `calculation.ts` and `business-function.ts`.
+namespace forms
+
+pub struct Computed { ok: bool, value: js.Val, outputs: Option<js.Val>, error: Option<str> }
+pub struct FunctionRun { ok: bool, outputs: js.Val, issues: Vec<str> }
+
+/// What JavaScript forms treat as no answer: missing, null and "".
+pub fn blank(v: js.Ref) -> bool { v.nil() || (v.is_str() && v.s().len() == 0) }
+
+/// A form value as a formula reads it: blank is no value, a list is its
+/// joined text.
+priv fn formula_value(v: js.Ref) -> js.Val {
+    if blank(v) { return .Null }
+    if v.is_list() { .Str(js.string(v)) } else { v.own() }
+}
+
+/// Works out one calculation field over the form's values.
+pub fn compute(config: js.Ref, values: js.Ref, functions: js.Ref, fns: [UserFn]) -> Computed needs { std.sys.Clock } {
+    let scope = js.obj()
+    if config.k("mode").s() == "function" {
+        let wanted = config.k("functionId")
+        let def = js.none()
+        if wanted.is_str() { for d in functions.items() { if d.k("id").s() == wanted.s() { def = d; break } } }
+        if def.nil() { return Computed { ok: false, value: .Null, outputs: .None, error: .Some("Referenced function not found.") } }
+        for b in config.k("inputMap").items() { scope.set(b.k("variable").s(), values.k(b.k("fieldId").s()).own()) }
+        let run = run_function(def, scope.r(), fns)
+        let key = config.k("outputKey").any_text() ?? def.k("outputs").at(0).k("key").s()
+        let issues = joined(run.issues, "; ")
+        return Computed {
+            ok: run.ok
+            value: run.outputs.k(key).own()
+            error: if run.ok { .None } else { .Some(issues) }
+            outputs: .Some(run.outputs.clone())
+        }
+    }
+    let src = txt.trim(config.k("formula").s())
+    if src.len() == 0 { return Computed { ok: false, value: .Null, outputs: .None, error: .Some("No formula.") } }
+    for b in config.k("inputMap").items() { scope.set(b.k("variable").s(), formula_value(values.k(b.k("fieldId").s()))) }
+    match run(src, scope.r(), fns) {
+        .Ok(v) => Computed { ok: true, value: v.clone(), outputs: .None, error: .None }
+        .Err(e) => Computed { ok: false, value: .Null, outputs: .None, error: .Some(e.message.clone()) }
+    }
+}
+
+/// Prefix, value and suffix, with fixed decimals for numbers.
+pub fn format_calc(v: js.Ref, display: js.Ref) -> str {
+    if v.nil() { return "" }
+    let body = if v.is_list() || v.is_obj() { v.own().json() } else { js.string(v) }
+    if v.num() is .Some(n) { if display.k("decimals").int() is .Some(d) { if n.is_finite() { body = js.to_fixed(n, d) } } }
+    "${display.k("prefix").s()}$body${display.k("suffix").s()}"
+}
+
+priv fn looks_dated(s: str) -> bool {
+    shaped((s.get_view(0, 10) ?? "").to_owned(), "9999-99-99") && (s.len() == 10 || s.byte(10) == 'T' || s.byte(10) == ' ')
+}
+
+priv fn coerce(v: js.Ref, kind: str) -> Result<js.Val, str> needs { std.sys.Clock } {
+    match kind {
+        "any" => .Ok(v.own())
+        "object" => if v.is_obj() { .Ok(v.own()) } else { .Err("expected an object") }
+        "number" => { let n = js.number(v); if n.is_nan() { .Err("not a number") } else { .Ok(.Num(n)) } }
+        "boolean" => {
+            if v.boolean() is .Some(b) { return .Ok(.Bool(b)) }
+            if v.s() == "true" || v.num() == .Some(1.0) { return .Ok(.Bool(true)) }
+            if v.s() == "false" || v.num() == .Some(0.0) { return .Ok(.Bool(false)) }
+            .Err("not a boolean")
+        }
+        "date" => { let s = js.string(v); if looks_dated(s) && parse_instant(s).is_some() { .Ok(.Str(s)) } else { .Err("not a date") } }
+        _ => .Ok(.Str(js.string(v)))
+    }
+}
+
+priv fn is_kind(v: js.Ref, kind: str) -> bool {
+    match kind {
+        "any" => true
+        "number" => if v.num() is .Some(n) { !n.is_nan() } else { false }
+        "text" => v.is_str()
+        "boolean" => v.boolean().is_some()
+        "object" => v.is_obj()
+        "date" => v.is_str() && looks_dated(v.s())
+        _ => false
+    }
+}
+
+/// Runs a business function: reads its inputs, then works out each output in
+/// order, so a later one can use an earlier one. An output that fails or comes
+/// out the wrong type takes its fallback.
+pub fn run_function(def: js.Ref, raw: js.Ref, fns: [UserFn]) -> FunctionRun needs { std.sys.Clock } {
+    let vars = js.obj()
+    let outputs = js.obj()
+    let issues: Vec<str> = []
+    for input in def.k("inputs").items() {
+        let key = input.k("key").s()
+        let v = raw.k(key)
+        if blank(v) {
+            if !input.k("default").nil() { vars.set(key, input.k("default").own()) }
+            else if input.k("required").yes() { issues.push("input/$key: required value is missing") }
+            continue
+        }
+        match coerce(v, input.k("type").s()) {
+            .Ok(x) => vars.set(key, x.clone())
+            .Err(why) => issues.push("input/$key: $why")
+        }
+    }
+    for o in def.k("outputs").items() {
+        let key = o.k("key").s()
+        let problem: Option<str> = .None
+        match run(o.k("formula").s(), vars.r(), fns) {
+            .Err(e) => { problem = .Some(e.message.clone()) }
+            .Ok(v) => {
+                if is_kind(v.r(), o.k("type").s()) { outputs.set(key, v.clone()); vars.set(key, v.clone()) }
+                else { problem = .Some("expected ${o.k("type").s()}") }
+            }
+        }
+        if problem is .Some(why) {
+            if o.k("fallback").nil() { issues.push("output/$key: $why") }
+            else { vars.set(key, o.k("fallback").own()); outputs.set(key, o.k("fallback").own()) }
+        }
+    }
+    let ok = issues.len() == 0
+    FunctionRun { ok, outputs, issues }
+}
+
+pub fn joined(list: [str], gap: str) -> str {
+    let out = ""
+    for i in 0..list.len { if i > 0 { out.push(gap) }; out.push(list[i]) }
+    out
+}

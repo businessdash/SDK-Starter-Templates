@@ -12,7 +12,7 @@ plugins {
 // take the app's own theme (including dynamic color).
 android {
     namespace = "app.bd.forms.ui"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

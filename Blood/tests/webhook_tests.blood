@@ -1,0 +1,44 @@
+namespace bd.webhook
+
+priv fn mac(key: [u8], data: str) -> str { std.enc.hex_32(std.crypto.hmac_sha256(key, std.bytes.of_str(data))) }
+
+test "HMAC-SHA256 gives RFC 4231's answers" {
+    let ones: Vec<u8> = Vec.zeroed_u8(0)
+    ones.resize_u8(20, 0x0b)
+    assert mac(ones, "Hi There") == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    assert mac(std.bytes.of_str("Jefe"), "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    let long: Vec<u8> = Vec.zeroed_u8(0)
+    long.resize_u8(131, 0xaa)
+    assert mac(long, "Test Using Larger Than Block-Size Key - Hash Key First") == "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+    assert mac(long, "This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.") == "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"
+    let data: Vec<u8> = Vec.zeroed_u8(0)
+    data.resize_u8(50, 0xdd)
+    let aa: Vec<u8> = Vec.zeroed_u8(0)
+    aa.resize_u8(20, 0xaa)
+    assert std.enc.hex_32(std.crypto.hmac_sha256(aa, data)) == "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
+}
+
+priv fn why(r: Result<Vec<str>, str>) -> str { match r { .Ok(tags) => "ok:${std.text.join(tags.clone(), ",")}", .Err(e) => e.clone() } }
+
+test "webhook: only a fresh, signed, well shaped call drops tags" {
+    let body = "{\"event\":\"content.published\",\"orgId\":\"o\",\"tags\":[\"bd:blog\",\"bd:storefront\"]}"
+    let raw = std.bytes.of_str(body)
+    let now: i64 = 1_800_000_000
+    let good = sign(body, "whsec_x", now)
+    assert why(verify(raw, good, "whsec_x", now)) == "ok:bd:blog,bd:storefront"
+    assert why(verify(raw, good.upper().replace("T=", "t=").replace("V1=", "v1="), "whsec_x", now)) == "ok:bd:blog,bd:storefront"
+    assert why(verify(raw, good, "", now)) == "no_secret_configured"
+    assert why(verify(raw, good, "whsec_y", now)) == "signature_mismatch"
+    assert why(verify(raw, good, "whsec_x", now + 301)) == "replay_window_expired"
+    assert why(verify(raw, good, "whsec_x", now - 301)) == "replay_window_expired"
+    assert why(verify(std.bytes.of_str("$body "), good, "whsec_x", now)) == "signature_mismatch"
+    for bad in ["", "t=", "t=1", "v1=aa", "t=x,v1=aa", ",,,=,=", "t=99999999999999999999,v1=00"] {
+        assert why(verify(raw, bad, "whsec_x", now)) == "missing_or_malformed_signature"
+    }
+    assert why(verify(raw, "t=9223372036854775807,v1=00", "whsec_x", now)) == "replay_window_expired"
+    assert why(verify(raw, "t=$now,v1=zz", "whsec_x", now)) == "signature_mismatch"
+    let odd = "{\"event\":\"other\",\"tags\":[]}"
+    assert why(verify(std.bytes.of_str(odd), sign(odd, "whsec_x", now), "whsec_x", now)) == "body_shape_invalid"
+    let junk = "not json"
+    assert why(verify(std.bytes.of_str(junk), sign(junk, "whsec_x", now), "whsec_x", now)) == "body_not_json"
+}

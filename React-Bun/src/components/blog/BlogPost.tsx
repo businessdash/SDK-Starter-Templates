@@ -1,8 +1,6 @@
 // [bd-file:blog]
-import type {
-	BlogLikeResponse,
-	BlogPublicComment,
-} from "@businessdash/sdk/contracts";
+import type { BlogLikeResponse } from "@businessdash/sdk/contracts";
+import type { BlogPostData, CommentResult } from "../../lib/bd";
 import { BdLink } from "../bd-link";
 import { Comments } from "./Comments";
 import { LikeButton } from "./LikeButton";
@@ -11,33 +9,6 @@ import { PostBody } from "./PostBody";
 import { PostCta } from "./PostCta";
 import { PostMeta } from "./PostMeta";
 import { PostTags } from "./PostTags";
-
-export type BlogPostData = {
-	post: {
-		title: string;
-		slug: string;
-		excerpt: string | null;
-		imageUrl: string | null;
-		publishedAt: string | null;
-		authorName: string | null;
-		authorAvatarUrl: string | null;
-		tags: string[];
-		ctaLabel: string | null;
-		ctaHref: string | null;
-		ctaDescription: string | null;
-	};
-	/** The post body, already rebuilt by `safePostHtml` on the server. */
-	html: string;
-	minutes: number;
-	paywalled: boolean;
-	likes: BlogLikeResponse;
-	comments: BlogPublicComment[];
-	signedIn: boolean;
-};
-
-export type CommentResult =
-	| { ok: true; approved: boolean; comments: BlogPublicComment[] }
-	| { ok: false; error: string };
 
 /**
  * One post: its body, likes and comments. Liking and commenting need a
@@ -87,7 +58,7 @@ export function BlogPost({
 				{data.paywalled ? (
 					<MembersOnly signInHref={signInHref} />
 				) : (
-					<PostBody html={data.html} />
+					<PostBody html={data.html} slug={post.slug} />
 				)}
 
 				{post.ctaHref && post.ctaLabel && (

@@ -3,6 +3,7 @@ package app.bdstarter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 // [bd:devicestore]
 import androidx.compose.ui.platform.LocalContext
 // [/bd:devicestore]
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import app.bd.dataModel
@@ -218,13 +220,14 @@ fun TodosScreen() {
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("My todos") }, navigationIcon = { BackButton() }) }) { padding ->
-        LazyColumn(Modifier.padding(padding)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize().pageWidth()) {
             // [bd:devicestore]
             if (model.showingSavedCopy) {
                 item {
-                    Notice(
+                    Text(
                         "You're offline. These are the todos saved on this device; new ones are sent when you're back online.",
-                        Modifier.padding(16.dp),
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -259,15 +262,13 @@ fun TodosScreen() {
                         Text(todo.title, textDecoration = if (todo.done) TextDecoration.LineThrough else null)
                     },
                     // [bd:devicestore]
-                    supportingContent = when {
-                        todo.refusal != null -> ({ Text(todo.refusal, color = MaterialTheme.colorScheme.error) })
-                        todo.queued -> ({ Text("Waiting to send") })
-                        else -> null
-                    },
-                    trailingContent = if (!todo.queued) null else ({
-                        Row {
-                            if (todo.refusal != null) TextButton(onClick = { scope.launch { model.retry(todo) } }) { Text("Try again") }
-                            TextButton(onClick = { scope.launch { model.discard(todo) } }) { Text("Remove") }
+                    supportingContent = if (!todo.queued) null else ({
+                        Column {
+                            if (todo.refusal != null) Text(todo.refusal, color = MaterialTheme.colorScheme.error) else Text("Waiting to send")
+                            Row {
+                                if (todo.refusal != null) TextButton(onClick = { scope.launch { model.retry(todo) } }) { Text("Try again") }
+                                TextButton(onClick = { scope.launch { model.discard(todo) } }) { Text("Remove") }
+                            }
                         }
                     }),
                     // [/bd:devicestore]

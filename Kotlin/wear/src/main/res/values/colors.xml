@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wear OS screens are black, so the launch and loading screens are too. -->
+    <color name="launch_background">#000000</color>
+    <color name="launcher_icon_background">#2A5BD7</color>
+</resources>

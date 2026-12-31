@@ -29,7 +29,7 @@ import type {
 import type { Cookie } from "@builder.io/qwik-city";
 // [/bd:store]
 // [bd:subscriptions]
-import type { SubscriptionOfferingsListResponse } from "@businessdash/sdk/contracts";
+import { type PlanPage, planPage } from "@businessdash/sdk/plans";
 // [/bd:subscriptions]
 
 import { getBd } from "./bd";
@@ -176,11 +176,17 @@ export async function getStoreProductAddons(
 // [/bd:store]
 
 // [bd:subscriptions]
-export async function listStoreSubscriptions(): Promise<SubscriptionOfferingsListResponse | null> {
+/**
+ * Everything the plans page shows, prices already written out. Until a plan is
+ * published, or while the site has no keys, it holds made-up plans marked
+ * `isSample`. Null when the call failed, so an outage never shows made-up
+ * prices to customers.
+ */
+export async function loadPlans(period: string | null): Promise<PlanPage | null> {
 	const bd = getBd();
-	if (!bd) return null;
+	if (!bd) return planPage([], { period });
 	try {
-		return await bd.subscriptions.list();
+		return planPage((await bd.subscriptions.listPlans()).items, { period });
 	} catch {
 		return null;
 	}
@@ -305,8 +311,6 @@ export function formatDollars(amount: number, currency: string): string {
 	}
 }
 
-// [/bd:store]
-
 /** Cents → display string, e.g. 1299 + "usd" → "$12.99". */
 export function formatMoney(cents: number, currency: string): string {
 	try {
@@ -318,3 +322,4 @@ export function formatMoney(cents: number, currency: string): string {
 		return `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`;
 	}
 }
+// [/bd:store]

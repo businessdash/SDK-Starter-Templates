@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.bd.BdClient
 import app.bd.CartSnapshot
@@ -123,7 +126,7 @@ fun CartScreen(modifier: Modifier = Modifier) {
             }
             else -> Column(Modifier.padding(padding).fillMaxSize()) {
                 val currency = shown.currency ?: "USD"
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                LazyColumn(Modifier.weight(1f).pageWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(shown.items, key = { it.id }) { item ->
                         CartLine(
                             item,
@@ -187,18 +190,22 @@ fun OrderScreen(sessionId: String) {
             val paid = status?.isPaid == true
             val email = status?.customerEmail
             Column(
-                Modifier.padding(padding).fillMaxSize().padding(24.dp),
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(if (paid) "Thank you for your order" else "Your order", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (paid) "Thank you for your order" else "Your order",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
                 Text(
                     when {
                         paid && !email.isNullOrEmpty() -> "Your payment went through. A receipt is on its way to $email."
                         paid -> "Your payment went through."
                         else -> "We're confirming your payment. You'll get an email when it's done."
                     },
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 )
                 Button(onClick = { app.showTab(Tab.Shop) }) { Text("Continue shopping") }
             }

@@ -38,6 +38,9 @@ function apiUrl(path: string): string {
 
 const formsResource: BdClient["forms"] = {
 	async schema(slug: string): Promise<FormSchema> {
+		// The browser loads the form. While the server draws the page there's no
+		// origin to ask, so it leaves the form loading instead of failed.
+		if (typeof window === "undefined") return new Promise(() => {});
 		const res = await fetch(apiUrl(`/api/bd/forms/${encodeURIComponent(slug)}/schema`), {
 			headers: { Accept: "application/json" },
 		});

@@ -1,0 +1,398 @@
+/// The business's sign-in screen, drawn on this server: its logo, name and
+/// colors, email and password, a new account confirmed by an emailed code, a
+/// forgotten password reset by code, and "Continue with ...". The markup and
+/// Public/bd-sign-in.css are the SDK screen's.
+///
+/// In the browser, with htmx:
+///   - leaving a box you typed in checks it, and a box marked wrong is checked
+///     again as you type until it's right;
+///   - the button checks every box here first and sends nothing until they're
+///     right. An answer about a box lands under it, the rest above the
+///     button, without clearing what was typed;
+///   - without JavaScript it is a plain form post.
+///
+/// The code step's details (Business Dash's pending id, and what it takes to
+/// send a new code) travel in one hidden field, sealed with AES-GCM under a
+/// key made from this server's own key: the browser can't read or change them.
+namespace web.signin
+
+priv const POST_PATH: str = "/my-account/sign-in"
+
+pub struct Screen {
+    /// signIn, createAccount, forgot or code
+    step: str = "signIn"
+    /// The code step: pendingId, purpose (signUp, reset, verify), email, ...
+    pending: js.Val = .Null
+    sealed: str = ""
+    /// What was typed and what is wrong, by field name.
+    values: js.Val = .Null
+    errors: js.Val = .Null
+    problem: str = ""
+    notice: str = ""
+    focus: str = ""
+    options: js.Val = .Null
+    /// Where a finished sign-in goes instead of the account page.
+    next: str = ""
+}
+
+// ── requests ─────────────────────────────────────────────────────────────
+
+/// The screen on `/my-account` when nobody is signed in.
+pub fn section(req: http.Request) -> html.Html needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let failed = web.query(req, "bd_oauth_error").is_some()
+    wrap(Screen {
+        step: if web.query(req, "start") == .Some("create") { "createAccount" } else { "signIn" },
+        problem: if failed { web.query(req, "bd_oauth_message") ?? "Sign-in didn't finish. Try again." } else { "" },
+        options: options(),
+        next: web.safe_next(web.query(req, "next")) ?? "",
+    })
+}
+
+priv fn wrap(s: Screen) -> html.Html needs { bd.Site } {
+    html"""
+        <link rel="stylesheet" href="/bd-sign-in.css">
+        <div class="signin-card">${render(s)}</div>
+        <script>document.body.addEventListener("bd-sign-in-focus",function(e){var el=document.getElementById("bd-sign-in-"+e.detail.value);if(el)el.focus();});</script>
+        """
+}
+
+/// The business's name, logo, colors and providers, asked for once a minute.
+priv fn options() -> js.Val needs { bd.Site, http.Client, std.sys.Clock, std.sys.Stdio } {
+    bd.read_for("sign-in:options", ["bd:sign-in"], 60_000, { c =>
+        if web.customer_step(c, "options", .None) is .Answered { body } { .Some(body.clone()) } else { .None }
+    }) ?? .Null
+}
+
+priv fn typed(req: http.Request) -> js.Val {
+    let out = js.obj()
+    for p in web.pairs(web.body_text(req)) { out.set(p.name, .Str(p.value.clone())) }
+    // The code box takes digits only, whatever was pasted.
+    let digits = ""
+    let code = out.k("code").s()
+    for i in 0..code.len() { let b = code.byte(i); if b >= '0' && b <= '9' && digits.len() < 6 { digits.push_byte(b) } }
+    if !out.k("code").nil() { out.set("code", .Str(digits)) }
+    out
+}
+
+priv fn step_of(raw: str) -> str {
+    if raw == "createAccount" || raw == "forgot" || raw == "code" { raw.clone() } else { "signIn" }
+}
+
+/// One box, as the person leaves it.
+pub fn check(req: http.Request) -> http.Response {
+    let form = typed(req)
+    let field = req.header("hx-trigger-name") ?? ""
+    if !web.one_of(FIELDS, field) { return http.Response.status(400) }
+    fragment(error_slot(field, problem(field, form.k(field).s(), step_of(form.k("step").s())), false))
+}
+
+/// The button, a link ("Forgot password?", "Send a new code") or six digits in
+/// the code box.
+pub fn submit(req: http.Request) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    if !web.from_this_site(req) { return web.problem(403, "forbidden", "Forbidden.") }
+    let form = typed(req)
+    let step = step_of(form.k("step").s())
+    let go = form.k("go").s()
+    let pending: js.Val = .Null
+    if step == "code" { pending = unseal(form.k("state").s()) ?? .Null }
+    let s = Screen {
+        step: step.clone(),
+        sealed: if pending.r().is_obj() { form.k("state").s() } else { "" },
+        pending: pending.clone(),
+        values: form.clone(),
+        options: options(),
+        next: web.safe_next(form.k("next").text()) ?? "",
+    }
+    let .Ok(c) = try bd.client() else { s.problem = "Sign-in isn't set up yet."; return refuse(req, s) }
+
+    // The code step's details are gone: expired, or sealed by another server.
+    if step == "code" && !pending.r().is_obj() {
+        return show(req, Screen { problem: "That code has expired. Start again.", focus: "email", options: s.options.clone(), next: s.next.clone() })
+    }
+    // A link: another step, or a new code.
+    if go == "signIn" || go == "createAccount" || go == "forgot" {
+        let carried = js.obj().with_s("email", form.k("email").text() ?? pending.k("email").s())
+            .with_s("firstName", form.k("firstName").s()).with_s("lastName", form.k("lastName").s())
+        return show(req, Screen { step: go.clone(), values: carried, focus: if go == "createAccount" { "firstName" } else { "email" }, options: s.options.clone(), next: s.next.clone() })
+    }
+    if go == "resend" && step == "code" { return resend(req, c, s) }
+
+    // Every box first, then Business Dash.
+    let errors = js.obj()
+    for f in fields(s) { errors.set_opt(f, problem(f, form.k(f).s(), step)) }
+    if errors.r().len() > 0 { s.errors = move errors; return refuse(req, s) }
+
+    let email = txt.trim(form.k("email").s())
+    let password = form.k("password").s()
+    match step {
+        "signIn" => {
+            let ask = js.obj().with_s("email", email).with_s("password", password)
+            // A code back means the email has to be confirmed first.
+            after(req, s, web.customer_step(c, "sign-in", .Some(ask.clone())), ask, "verify", "")
+        }
+        "createAccount" => {
+            let ask = js.obj().with_s("email", email).with_s("password", password)
+                .with("firstName", js.opt_str(txt.some(txt.trim(form.k("firstName").s()))))
+                .with("lastName", js.opt_str(txt.some(txt.trim(form.k("lastName").s()))))
+            after(req, s, web.customer_step(c, "sign-up", .Some(ask.clone())), ask, "signUp", "")
+        }
+        "forgot" => {
+            let ask = js.obj().with_s("email", email)
+            after(req, s, web.customer_step(c, "forgot-password", .Some(ask.clone())), ask, "reset", "")
+        }
+        _ => {
+            let reset = pending.k("purpose").s() == "reset"
+            let ask = js.obj().with_s("pendingId", pending.k("pendingId").s()).with_s("code", form.k("code").s())
+                .with("newPassword", if reset { .Str(form.k("newPassword").s()) } else { .Null })
+            match web.customer_step(c, "verify", .Some(ask)) {
+                .SignedIn { token, seconds, body: _ } => signed_in(req, s, token, seconds)
+                .Refused { status: _, code, message } => failed(req, s, code, message)
+                .Answered { body: _ } => failed(req, s, "unavailable", web.UNAVAILABLE)
+            }
+        }
+    }
+}
+
+priv fn resend(req: http.Request, c: bd.Client, s: Screen) -> http.Response needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let purpose = s.pending.k("purpose").s()
+    let ask = js.obj().with_s("email", s.pending.k("email").s())
+    if purpose != "reset" { ask.set("password", s.pending.k("password").own()) }
+    if purpose == "signUp" {
+        ask.set("firstName", s.pending.k("firstName").own())
+        ask.set("lastName", s.pending.k("lastName").own())
+    }
+    let path = match purpose { "signUp" => "sign-up", "verify" => "sign-in", _ => "forgot-password" }
+    after(req, s, web.customer_step(c, path, .Some(ask.clone())), ask, purpose, "A new code is on its way.")
+}
+
+/// What a step's answer does: signs in, asks for the code, or says what's wrong.
+priv fn after(req: http.Request, s: Screen, step: web.Step, ask: js.Val, purpose: str, notice: str) -> http.Response needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    match step {
+        .SignedIn { token, seconds, body: _ } => signed_in(req, s, token, seconds)
+        .Refused { status: _, code, message } => failed(req, s, code, message)
+        .Answered { body } => {
+            let .Some(id) = body.k("pendingId").text() else { return failed(req, s, "unavailable", web.UNAVAILABLE) }
+            let now = std.sys.Clock.wall().ns / 1_000_000_000
+            let details = ask.clone().with_s("pendingId", id).with_s("purpose", purpose)
+                .with("expires", js.int_of(txt.instant(body.k("expiresAt").s()) ?? (now + 900)))
+            let sealed = seal(details) ?? ""
+            show(req, Screen { step: "code", pending: details, sealed, notice: notice.clone(), focus: "code", options: s.options.clone(), next: s.next.clone() })
+        }
+    }
+}
+
+priv fn signed_in(req: http.Request, s: Screen, token: str, seconds: i64) -> http.Response {
+    let to = txt.or(s.next, "/my-account")
+    let r = if web.is_htmx(req) {
+        http.Response.status(200).with_header("HX-Redirect", to).with_header("Cache-Control", "no-store")
+    } else { web.redirect(to) }
+    web.keep_session(move r, req, token, seconds)
+}
+
+priv fn failed(req: http.Request, s: Screen, code: str, message: str) -> http.Response needs { bd.Site } {
+    let next = s.clone()
+    if field_for(code, fields(s)) is .Some(f) { next.errors = js.obj().with_s(f, message) } else { next.problem = message.clone() }
+    refuse(req, next)
+}
+
+/// A new step, or the same one fresh: the whole screen.
+priv fn show(req: http.Request, s: Screen) -> http.Response needs { bd.Site } {
+    if !web.is_htmx(req) { return web.private_page(200, web.page("My account", web.account_content(wrap(s)))) }
+    let r = fragment(render(s))
+    // `autofocus` alone isn't honored in swapped content.
+    if s.focus.len() > 0 { return (move r).with_header("HX-Trigger-After-Settle", focus_event(s.focus)) }
+    r
+}
+
+/// What's wrong, under the boxes. htmx leaves the typed values where they are.
+priv fn refuse(req: http.Request, s: Screen) -> http.Response needs { bd.Site } {
+    if !web.is_htmx(req) { return show(req, s) }
+    let parts: Vec<html.Html> = []
+    let first = ""
+    for f in fields(s) {
+        let e = s.errors.k(f).text()
+        if e.is_some() && first.len() == 0 { first = f.clone() }
+        parts.push(error_slot(f, e, true))
+    }
+    parts.push(line_slot("problem", "alert", s.problem, true))
+    parts.push(line_slot("notice", "status", "", true))
+    let r = fragment(html.join(parts, none())).with_header("HX-Reswap", "none")
+    if first.len() > 0 { return (move r).with_header("HX-Trigger", focus_event(first)) }
+    r
+}
+
+priv fn none() -> html.Html { html.Html.empty() }
+priv fn focus_event(field: str) -> str { js.obj().with_s("bd-sign-in-focus", field).json() }
+priv fn fragment(body: html.Html) -> http.Response { http.Response.html(200, body.clone()).with_header("Cache-Control", "no-store") }
+
+// ── the sealed details ───────────────────────────────────────────────────
+
+priv fn seal_key() -> [u8; 32] needs { bd.Site } {
+    let key = if bd.Site.settings().client is .Some(c) { c.api_key.clone() } else { "" }
+    std.crypto.sha256(std.bytes.of_str("bd-sign-in-state:$key"))
+}
+
+pub fn seal(details: js.Val) -> Option<str> needs { bd.Site, std.sys.Random } {
+    let .Ok(nonce) = try std.sys.Random.bytes(12) else { return .None }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(nonce.view_of())
+    let sealed = std.bytes.Bytes.new()
+    if (try std.crypto.aes_gcm_seal(seal_key(), nonce.view_of(), [], std.bytes.of_str(details.json()), mut sealed)) is .Err(_) { return .None }
+    out.push_bytes(sealed.view_of())
+    .Some(std.enc.base64_str(out.view_of(), .UrlNoPad))
+}
+
+/// None when it was changed, sealed by another server, or is too old.
+pub fn unseal(text: str) -> Option<js.Val> needs { bd.Site, std.sys.Clock } {
+    let .Ok(raw) = try std.enc.base64_decode_vec(std.bytes.of_str(text), .UrlNoPad) else { return .None }
+    if raw.len() < 28 { return .None }
+    let all = raw.view_of()
+    let open = std.bytes.Bytes.new()
+    if (try std.crypto.aes_gcm_open(seal_key(), all[0..12], [], all[12..raw.len()], mut open)) is .Err(_) { return .None }
+    let .Ok(json) = try std.bytes.to_str(open.view_of()) else { return .None }
+    let .Some(v) = js.parse(json) else { return .None }
+    if v.k("expires").count() <= std.sys.Clock.wall().ns / 1_000_000_000 { return .None }
+    .Some(v)
+}
+
+// ── drawing ──────────────────────────────────────────────────────────────
+
+priv fn fields(s: Screen) -> Vec<str> {
+    match s.step {
+        "createAccount" => ["firstName", "lastName", "email", "password"]
+        "forgot" => ["email"]
+        "code" => if s.pending.k("purpose").s() == "reset" { ["code", "newPassword"] } else { ["code"] }
+        _ => ["email", "password"]
+    }
+}
+
+priv fn error_slot(field: str, message: Option<str>, oob: bool) -> html.Html {
+    html"""
+        <p class="bd-sign-in__error" id="bd-sign-in-${field}-error" aria-live="polite" ${html.attr_if("hx-swap-oob", "true", oob)} ${html.flag("hidden", message.is_none())}>${message ?? ""}</p>
+        """
+}
+
+/// The line above the button: what went wrong, or that a code was sent.
+priv fn line_slot(name: str, role: str, text: str, oob: bool) -> html.Html {
+    html"""
+        <p class="bd-sign-in__${name}" id="bd-sign-in-${name}" role="${role}" ${html.attr_if("hx-swap-oob", "true", oob)} ${html.flag("hidden", text.len() == 0)}>${text}</p>
+        """
+}
+
+priv fn input(field: str, s: Screen) -> html.Html {
+    let error = s.errors.k(field).text()
+    let wrong = error.is_some()
+    let secret = field == "password" || field == "newPassword"
+    let code = field == "code"
+    let fill = match field {
+        "firstName" => "given-name"
+        "lastName" => "family-name"
+        "email" => "email"
+        "password" => if s.step == "createAccount" { "new-password" } else { "current-password" }
+        "code" => "one-time-code"
+        _ => "new-password"
+    }
+    let kind = if field == "email" { "email" } else if secret { "password" } else { "text" }
+    // Passwords are never written back into the page.
+    let value = if secret { "" } else { s.values.k(field).s() }
+    // Six digits sends the code, the whole form, as the button would. Any
+    // other box is checked on leaving it, and one marked wrong as it's typed in.
+    let sends = code && s.pending.k("purpose").s() != "reset"
+    let own = "#bd-sign-in-$field-error"
+    let trigger = if sends { "input[this.value.length===6&&!isNaN(this.value)] changed" } else {
+        "change, input[!document.getElementById('bd-sign-in-$field-error').hidden] changed delay:300ms"
+    }
+    let target = if sends { "#bd-sign-in" } else { own }
+    html"""
+        <div class="${if wrong { "bd-sign-in__field bd-sign-in__field--error" } else { "bd-sign-in__field" }}"><input class="${if code { "bd-sign-in__input bd-sign-in__input--code" } else { "bd-sign-in__input" }}" id="bd-sign-in-${field}" name="${field}" type="${kind}" autocomplete="${fill}" ${html.attr_if("inputmode", if code { "numeric" } else { "email" }, code || field == "email")} ${html.attr_if("maxlength", "6", code)} placeholder="${label(field)}" aria-label="${label(field)}" aria-describedby="bd-sign-in-${field}-error" value="${value}" ${html.attr_if("aria-invalid", "true", wrong)} ${html.flag("autofocus", s.focus == field)} hx-post="${if sends { POST_PATH } else { "/my-account/sign-in/check" }}" ${html.attr_if("hx-params", "step,state,$field", !sends)} hx-trigger="${trigger}" hx-target="${target}" hx-swap="outerHTML" hx-indicator="${target}">${error_slot(field, error, false)}</div>
+        """
+}
+
+priv struct Words { title: str, subtitle: str, primary: str, hint: str, links: Vec<(str, str)> }
+
+priv fn words(s: Screen) -> Words {
+    let name = txt.trim(s.options.k("name").s())
+    let known = name.len() > 0
+    let rule = "At least 10 characters."
+    let back = ("signIn", "Back to sign in")
+    match s.step {
+        "createAccount" => Words {
+            title: if known { "Create your $name account" } else { "Create your account" },
+            subtitle: if known { "Your account with $name. We'll email you a code to confirm it." } else { "We'll email you a code to confirm it." },
+            primary: "Create account", hint: rule, links: [("signIn", "Already have an account? Sign in")],
+        }
+        "forgot" => Words { title: "Reset your password", subtitle: "Enter your email and we'll send you a code.", primary: "Send code", hint: "", links: [back] }
+        "code" => {
+            let reset = s.pending.k("purpose").s() == "reset"
+            Words {
+                title: "Check your email",
+                subtitle: "We sent a 6-digit code to ${s.pending.k("email").s()}.${if reset { " Enter it with your new password." } else { "" }}",
+                primary: "Continue", hint: if reset { rule } else { "" }, links: [("resend", "Send a new code"), back],
+            }
+        }
+        _ => Words {
+            title: if known { "Sign in to $name" } else { "Sign in" },
+            subtitle: "Sign in to see your jobs and invoices.",
+            primary: "Sign in", hint: "",
+            links: if s.options.k("password").boolean() ?? true { [("forgot", "Forgot password?"), ("createAccount", "New here? Create an account")] } else { [] },
+        }
+    }
+}
+
+priv fn providers(s: Screen) -> html.Html needs { bd.Site } {
+    if s.step != "signIn" && s.step != "createAccount" { return none() }
+    let offered = s.options.k("oauth").strs()
+    let chosen = bd.Site.settings().oauth_providers
+    // Back here with `next` kept, so a provider's refusal still shows this screen.
+    let back = if s.next.len() > 0 { "/my-account?next=${bd.esc(s.next)}" } else { "/my-account" }
+    let links: Vec<html.Html> = []
+    for p in PROVIDERS {
+        if offered.contains(p) && chosen.contains(p) {
+            links.push(web.provider_button(p, "/api/bd-auth/customer/oauth/$p?returnTo=${bd.esc(back)}", continue_with(p)))
+        }
+    }
+    if links.len() == 0 { return none() }
+    html"<div class=\"bd-sign-in__providers\"><div class=\"bd-sign-in__divider\">or</div>${links}</div>"
+}
+
+/// The whole screen: the element htmx swaps on each step.
+pub fn render(s: Screen) -> html.Html needs { bd.Site } {
+    let w = words(s)
+    let logo = s.options.k("logoUrl").s()
+    let form = html"""
+        <form class="bd-sign-in__form" method="post" action="/my-account/sign-in" novalidate hx-post="/my-account/sign-in" hx-target="#bd-sign-in" hx-swap="outerHTML" hx-indicator="#bd-sign-in" hx-disabled-elt="find .bd-sign-in__primary">
+          <input type="hidden" name="step" value="${s.step}">
+          ${if s.sealed.len() > 0 { html"<input type=\"hidden\" name=\"state\" value=\"${s.sealed}\">" } else { none() }}
+          ${if s.next.len() > 0 { html"<input type=\"hidden\" name=\"next\" value=\"${s.next}\">" } else { none() }}
+          <fieldset class="bd-sign-in__fieldset">
+            <div class="bd-sign-in__header">
+              ${if logo.starts_with("https://") { html"<img class=\"bd-sign-in__logo\" src=\"${logo}\" alt=\"\" onerror=\"this.hidden=true\">" } else { none() }}
+              <h2 class="bd-sign-in__title">${w.title}</h2>
+              <p class="bd-sign-in__subtitle">${w.subtitle}</p>
+            </div>
+            <div class="bd-sign-in__body">
+              <div class="bd-sign-in__body">
+                ${if s.step == "createAccount" { html"<div class=\"bd-sign-in__row\">${input("firstName", s)}${input("lastName", s)}</div>" } else { none() }}
+                ${html.each(fields(s), { f => if f == "firstName" || f == "lastName" { none() } else { input(f, s) } })}
+                ${if w.hint.len() > 0 { html"<p class=\"bd-sign-in__hint\">${w.hint}</p>" } else { none() }}
+              </div>
+              ${line_slot("problem", "alert", s.problem, false)}
+              ${line_slot("notice", "status", s.notice, false)}
+              <button type="submit" class="bd-sign-in__primary"><span class="bd-sign-in__label">${w.primary}</span><span class="bd-sign-in__spinner" aria-hidden="true"></span></button>
+            </div>
+            ${if w.links.len() > 0 { html"""
+            <div class="bd-sign-in__links">${html.each(w.links, { l => html"<button type=\"submit\" name=\"go\" value=\"${l.0}\" class=\"bd-sign-in__link\">${l.1}</button>" })}</div>
+            """ } else { none() }}
+            ${providers(s)}
+          </fieldset>
+        </form>
+        """
+    let .Some(p) = palette(s.options.k("primaryColor").s(), s.options.k("secondaryColor").s()) else {
+        return html"<div class=\"bd-sign-in\" id=\"bd-sign-in\">${form}</div>"
+    }
+    html"""
+        <div class="bd-sign-in" id="bd-sign-in" style="--bd-sign-in-accent:${css(p.accent)};--bd-sign-in-on-accent:${css(p.on_accent)};--bd-sign-in-link:${css(p.link)};--bd-sign-in-link-dark:${css(p.link_dark)};--bd-sign-in-ring-light:${css(p.ring)};--bd-sign-in-ring-dark:${css(p.ring_dark)}">${form}</div>
+        """
+}
+
+priv fn css(hex: str) -> html.Css.Value { html.Css.Value.hex(hex) ?? html.Css.Value.rgb(0, 0, 0) }

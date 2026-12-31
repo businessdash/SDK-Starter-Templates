@@ -1,4 +1,5 @@
 import 'post_html.dart';
+import 'post_pictures.dart';
 
 /// A post's body as native pieces — a heading, a paragraph, a list, a
 /// photo… — for an app to draw with its own text and image widgets. The HTML
@@ -117,16 +118,22 @@ class PostCode extends PostBlock {
 }
 
 class PostImage extends PostBlock {
-  const PostImage(this.url, this.alt);
+  const PostImage(this.url, this.alt, {this.layout});
   final String url;
   final String alt;
 
-  @override
-  bool operator ==(Object other) =>
-      other is PostImage && other.url == url && other.alt == alt;
+  /// The width and side the writer picked; null on a picture from before.
+  final PostPictureLayout? layout;
 
   @override
-  int get hashCode => Object.hash(url, alt);
+  bool operator ==(Object other) =>
+      other is PostImage &&
+      other.url == url &&
+      other.alt == alt &&
+      other.layout == layout;
+
+  @override
+  int get hashCode => Object.hash(url, alt, layout);
 }
 
 /// A photo's caption (`<figcaption>`) or a table's (`<caption>`).
@@ -150,6 +157,24 @@ class PostRule extends PostBlock {
   int get hashCode => 0;
 }
 
+/// A form the post has in it. [url] is a page to fill it in on the web.
+class PostForm extends PostBlock {
+  const PostForm({required this.slug, required this.name, this.url});
+  final String slug;
+  final String name;
+  final String? url;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PostForm &&
+      other.slug == slug &&
+      other.name == name &&
+      other.url == url;
+
+  @override
+  int get hashCode => Object.hash(slug, name, url);
+}
+
 final _tag = RegExp(r'<(\/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"]*")*)\s*\/?>');
 final _attribute = RegExp(r'([a-z-]+)="([^"]*)"');
 final _space = RegExp(r'[\t\n\r\f ]+');
@@ -162,6 +187,22 @@ const _named = {
   'bull': '•', 'copy': '©', 'reg': '®', 'trade': '™', //
   'times': '×', 'deg': '°', 'euro': '€', 'pound': '£',
 };
+
+/// The form a marker's class names: `bd-form-embed bd-form--SLUG`.
+String? _formSlug(String? classes) {
+  final names = (classes ?? '').split(_space);
+  if (!names.contains('bd-form-embed')) return null;
+  for (final name in names) {
+    if (!name.startsWith('bd-form--')) continue;
+    try {
+      final slug = Uri.decodeComponent(name.substring('bd-form--'.length));
+      return slug.isEmpty ? null : slug;
+    } on Object {
+      return null;
+    }
+  }
+  return null;
+}
 
 class _ListState {
   _ListState({required this.ordered, required this.next});
@@ -194,6 +235,9 @@ class _Reader {
   List<List<PostRun>>? _row;
   var _rowIsHeader = true;
   var _inHead = false;
+
+  /// The slug of the form whose marker is open.
+  String? _form;
 
   void read(String html) {
     var at = 0;
@@ -229,6 +273,12 @@ class _Reader {
           _newLine();
         } else {
           _finishParagraph();
+        }
+        if (name == 'div' &&
+            _lists.isEmpty &&
+            _row == null &&
+            _quoteDepth == 0) {
+          _form = _formSlug(attrs['class']);
         }
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
         _finishParagraph();
@@ -274,7 +324,8 @@ class _Reader {
         _finishParagraph();
         final src = attrs['src'] ?? '';
         if (RegExp(r'^https?://', caseSensitive: false).hasMatch(src)) {
-          _emit(PostImage(src, attrs['alt'] ?? ''));
+          _emit(PostImage(src, attrs['alt'] ?? '',
+              layout: PostPictureLayout.fromClasses(attrs['class'])));
         }
       case 'hr':
         _finishParagraph();
@@ -299,7 +350,21 @@ class _Reader {
   void _close(String name) {
     switch (name) {
       case 'p' || 'div':
-        if (_items.isEmpty && _row == null) _finishParagraph();
+        final slug = _form;
+        if (name == 'div' && slug != null) {
+          final links = _inline.map((run) => run.link).whereType<String>();
+          final block = PostForm(
+              slug: slug,
+              name: plainText(_inline).trim(),
+              url: links
+                  .where((link) => link.toLowerCase().startsWith('http'))
+                  .firstOrNull);
+          _inline = [];
+          _form = null;
+          _emit(block);
+        } else if (_items.isEmpty && _row == null) {
+          _finishParagraph();
+        }
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
         _finishParagraph();
         _heading = null;

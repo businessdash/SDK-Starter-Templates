@@ -136,7 +136,7 @@ async function bannerHtml(): Promise<Raw> {
 
 function navBar(): Raw {
 	return html`<header class="docnav">
-		<a class="docnav__brand" href="/">Your&nbsp;Business</a>
+		<a class="docnav__brand" href="/"><bd-logo>Your&nbsp;Business</bd-logo></a>
 		<nav class="docnav__links">
 			<!-- [bd:store] -->
 			<a href="/store">Store</a>
@@ -175,8 +175,8 @@ export function setupBannerHtml(): string {
 	const wizard = `${BD_HOST}/login?returnTo=/dashboard/settings/web-content`;
 	return `<div id="bd-setup-banner" hidden style="position:fixed;inset-inline:0;bottom:0;z-index:9999;display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem;padding:0.75rem 1rem;background:#111827;color:#fff;border-top:1px solid var(--accent,#047857);font-size:0.875rem;">
 	<span style="flex:1 1 260px;min-width:0;"><strong style="color:#6ee7b7;">Not connected to BD yet.</strong> Add your <code>.env.local</code> to render live content — grab every variable from the guided wizard.</span>
-	<a href="${wizard}" target="_blank" rel="noreferrer" style="flex-shrink:0;border-radius:0.5rem;border:1px solid var(--accent,#047857);background:rgba(4,120,87,0.18);padding:0.4rem 0.8rem;color:#a7f3d0;font-weight:600;text-decoration:none;">Open setup wizard ↗</a>
-	<button id="bd-setup-banner-dismiss" type="button" aria-label="Dismiss" style="flex-shrink:0;border:none;background:transparent;color:rgba(255,255,255,0.6);cursor:pointer;font-size:1.1rem;line-height:1;padding:0.25rem;">✕</button>
+	<a href="${wizard}" target="_blank" rel="noreferrer" style="flex-shrink:0;border-radius:0.5rem;border:1px solid var(--accent,#047857);background:rgba(4,120,87,0.18);padding:0.65rem 0.8rem;color:#a7f3d0;font-weight:600;text-decoration:none;">Open setup wizard ↗</a>
+	<button id="bd-setup-banner-dismiss" type="button" aria-label="Dismiss" style="flex-shrink:0;border:none;background:transparent;color:rgba(255,255,255,0.6);cursor:pointer;font-size:1.1rem;line-height:1;min-width:2.75rem;min-height:2.75rem;">✕</button>
 </div>
 <script>(function(){var K="bd-sdk-setup-banner-dismissed",e=document.getElementById("bd-setup-banner");if(!e)return;try{if(localStorage.getItem(K)==="1"){e.remove();return;}}catch(x){}e.hidden=false;var b=document.getElementById("bd-setup-banner-dismiss");if(b)b.addEventListener("click",function(){try{localStorage.setItem(K,"1");}catch(x){}e.remove();});})();</script>`;
 }
@@ -236,6 +236,7 @@ export async function page(opts: {
 		integrity="sha384-SsScJKzATF/w6suEEdLbgYGsYFLzeKfOA6PY+/C5ZPxOSuA+ARquqtz/BZz9JWU8"
 		crossorigin="anonymous"
 	></script>
+	<script type="module" src="/shop/logo-element.js"></script>
 	${(opts.modules ?? []).map((src) => html`<script type="module" src="${src}"></script>`)}
 	${raw(jsonLd)}
 </head>

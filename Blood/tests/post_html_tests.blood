@@ -1,0 +1,41 @@
+/// `post_html.safe` must give what `safePostHtml` in the TypeScript starters
+/// gives. The fixture holds the TypeScript's answers.
+namespace post_html
+
+priv fn fixture(name: str) -> js.Val needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("tests/fixtures/$name.json") ?? ""
+    js.parse(text) ?? .Null
+}
+
+test "post HTML matches the TypeScript, case by case" {
+    provide { std.sys.SystemFs } {
+        let file = fixture("post-html-parity")
+        let cases = file.k("cases").items()
+        let ran: u64 = 0
+        let wrong: Vec<str> = []
+        for c in cases {
+            let input = c.k("input").s()
+            let got = safe(input)
+            if got != c.k("output").s() { wrong.push("in:   $input\ngot:  $got\nwant: ${c.k("output").s()}") }
+            ran += 1
+        }
+        let report = std.text.join(wrong, "\n")
+        assert report == ""
+        assert ran == file.k("cases").len()
+        assert ran >= 20
+    }
+}
+
+test "post HTML holds up against broken markup" {
+    for s in ["<", "<a", "<a href=\"", "<!--", "<!-", "</", "<é>", "é<", "&#", "&#x", "<a href='&#x110000;'>", "<p>\u{1F600}<", "<!---->x", "<a =\"é\">"] {
+        let _ = safe(s)
+        let _ = reading_minutes(s)
+    }
+    assert safe("<img src=\"java\nscript:alert(1)\">") == "<img loading=\"lazy\">"
+    assert safe("a<!---->b") == "ab"
+}
+
+test "reading time" {
+    assert reading_minutes("<p>${"word ".repeat(700)}</p>") == 3
+    assert reading_minutes("") == 1
+}

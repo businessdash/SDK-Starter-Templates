@@ -5,7 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
+import 'account_parts.dart';
 import 'app_state.dart';
+import 'bd_scope.dart';
+import 'layout.dart';
+import 'members_page.dart';
+import 'plans_page.dart';
 import 'todos_page.dart';
 
 /// The app's URL scheme. "Continue with Google / Apple / GitHub / Discord"
@@ -13,6 +18,11 @@ import 'todos_page.dart';
 /// `CallbackActivity` has to be registered for it in AndroidManifest.xml
 /// (see the README). iOS needs nothing.
 const bdCallbackScheme = 'bdstarter';
+
+/// Which "Continue with …" buttons to show:
+/// `--dart-define=BD_OAUTH_PROVIDERS=google,apple,discord`. Unset or empty:
+/// email and password only.
+const _oauthProviders = String.fromEnvironment('BD_OAUTH_PROVIDERS');
 
 /// The customer's account. Signed out, it's the business's own sign-in
 /// screen (`BdSignIn` from businessdash_forms): its name, logo and brand
@@ -113,6 +123,9 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  void _open(WidgetBuilder page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+
   Future<void> _signOut() async {
     final app = AppScope.read(context);
     // [bd:devicestore]
@@ -154,7 +167,19 @@ class _AccountPageState extends State<AccountPage> {
     final app = AppScope.of(context);
     final session = app.session;
     return Scaffold(
-      appBar: AppBar(title: const Text('Account')),
+      appBar: AppBar(
+        title: const Text('Account'),
+        actions: [
+          TextButton(
+            onPressed: () => _open((_) => const PlansPage()),
+            child: const Text('Plans'),
+          ),
+          TextButton(
+            onPressed: () => _open((_) => const MembersPage()),
+            child: const Text('Members'),
+          ),
+        ],
+      ),
       body: switch ((backend, session)) {
         (null, _) => const Center(
             child: Padding(
@@ -168,39 +193,53 @@ class _AccountPageState extends State<AccountPage> {
             tagline: 'Sign in to see your jobs, quotes and invoices.',
             authenticate: _authenticate,
             callbackScheme: bdCallbackScheme,
-            onSignedIn: (signedIn) => app.session = signedIn,
+            oauthProviders: BdOAuthProvider.parse(_oauthProviders),
+            onSignedIn: (signedIn) {
+              final wanted = app.takeAfterSignIn();
+              app.session = signedIn;
+              if (wanted != null) _open(wanted);
+            },
           ),
-        (_, final session?) => Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 12,
-              children: [
-                Text('Signed in as ${session.user.email ?? 'a customer'}.'),
-                // Your custom database: the todos this customer added.
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const TodosPage())),
-                  child: const Text('My todos'),
-                ),
-                FilledButton.tonal(
+        (_, final session?) => ListView(
+            padding: pageInsets(context, const EdgeInsets.all(24)),
+            children: [
+              Text('My account',
+                  style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 4),
+              Text(AccountText.greeting(session.user.firstName)),
+              Text('Signed in as ${session.user.email ?? 'a customer'}.',
+                  style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.tonal(
                   onPressed: _signOut,
                   child: const Text('Sign out'),
                 ),
-                // Google Play and the App Store require it in the app, not on a website.
-                TextButton(
-                  onPressed: _deleting ? null : () => _confirmDelete(session),
-                  style: TextButton.styleFrom(
-                      foregroundColor: Theme.of(context).colorScheme.error),
-                  child: const Text('Delete account'),
-                ),
-                Text(
-                  'Deletes your account with us. Records of past orders and invoices stay with us, as the law asks.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 24),
+              if (BdScope.of(context).client ?? _client case final client?)
+                AccountDashboard(client: client),
+              const SizedBox(height: 24),
+              // Your custom database: the todos this customer added.
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const TodosPage())),
+                child: const Text('My todos'),
+              ),
+              // Google Play and the App Store require it in the app, not on a website.
+              TextButton(
+                onPressed: _deleting ? null : () => _confirmDelete(session),
+                style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error),
+                child: const Text('Delete my account'),
+              ),
+              Text(
+                'Deletes your account with us. Records of past orders and invoices stay with us, as the law asks.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ),
       },
     );

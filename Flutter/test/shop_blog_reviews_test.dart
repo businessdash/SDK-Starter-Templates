@@ -139,13 +139,13 @@ class FakeBd {
               'id': 'o2',
               'crossVariantTitleId': 't1',
               'value': 'M',
-              'price': 120
+              'price': 0
             },
             {
               'id': 'o1',
               'crossVariantTitleId': 't1',
               'value': 'S',
-              'price': 120
+              'price': 0
             },
           ],
           'specifications': {

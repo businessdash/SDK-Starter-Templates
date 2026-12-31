@@ -30,5 +30,15 @@ bd.form=
 # "Copy link". Leave empty to hide the button.
 bd.siteUrl=
 
+# The "Continue with …" buttons on the sign-in screen, any of google, apple,
+# github, discord, separated by commas: google,apple,discord
+# Empty: email and password only. Each one shows once BusinessDash offers it.
+bd.oauthProviders=
+
+# Whether customers can buy a plan from the app. `browser` opens checkout in
+# the browser. Leave it `off` on Google Play unless its current payments policy
+# allows your app to sell this way.
+bd.planCheckout=off
+
 # The Android SDK location Gradle needs. Android Studio writes this for you.
 # sdk.dir=/Users/you/Library/Android/sdk

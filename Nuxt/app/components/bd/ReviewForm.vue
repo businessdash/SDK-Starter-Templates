@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, useId } from "vue";
+import { REVIEW_FAILED, REVIEW_THANKS } from "~/utils/account-work";
 
 /**
  * Customer review form. Posts to `/api/bd/portal/submit-review`,
  * which validates and submits the review as the signed-in customer via
  * the BD customer portal. The review lands as `pending` until staff
  * moderates it. Only useful when the visitor is signed in — the page
- * gates rendering on session presence.
+ * gates rendering on session presence. `jobId` ties it to one of their jobs.
  */
+const props = defineProps<{ jobId?: string }>();
+const id = useId();
 const rating = ref(5);
 const title = ref("");
 const body = ref("");
@@ -20,24 +23,25 @@ async function handleSubmit() {
 	success.value = null;
 	error.value = null;
 	try {
-		const res = await $fetch<{ ok: boolean; status: string }>(
+		await $fetch<{ ok: boolean; status: string }>(
 			"/api/bd/portal/submit-review",
 			{
 				method: "POST",
-				body: { rating: rating.value, title: title.value, body: body.value },
+				body: {
+					rating: rating.value,
+					title: title.value,
+					body: body.value,
+					jobId: props.jobId,
+				},
 			},
 		);
-		success.value =
-			"Thanks! Your review was submitted and will appear once it's approved.";
-		void res;
+		success.value = REVIEW_THANKS;
 		title.value = "";
 		body.value = "";
 		rating.value = 5;
 	} catch (err) {
-		const message =
-			(err as { statusMessage?: string })?.statusMessage ??
-			(err instanceof Error ? err.message : "Couldn't submit your review.");
-		error.value = message;
+		error.value =
+			(err as { statusMessage?: string })?.statusMessage || REVIEW_FAILED;
 	} finally {
 		submitting.value = false;
 	}
@@ -45,12 +49,11 @@ async function handleSubmit() {
 </script>
 
 <template>
-	<form class="bd-card review-form" @submit.prevent="handleSubmit">
-		<h3>Leave a review</h3>
-
+	<p v-if="success" class="account-job__sent">{{ success }}</p>
+	<form v-else class="account-job__form" @submit.prevent="handleSubmit">
 		<div>
-			<label class="bd-label" for="review-rating">Rating</label>
-			<select id="review-rating" v-model.number="rating" class="bd-select">
+			<label class="bd-label" :for="`${id}-rating`">Rating</label>
+			<select :id="`${id}-rating`" v-model.number="rating" class="bd-select">
 				<option v-for="n in 5" :key="n" :value="6 - n">
 					{{ "★".repeat(6 - n) }} ({{ 6 - n }})
 				</option>
@@ -58,9 +61,9 @@ async function handleSubmit() {
 		</div>
 
 		<div>
-			<label class="bd-label" for="review-title">Title (optional)</label>
+			<label class="bd-label" :for="`${id}-title`">Title (optional)</label>
 			<input
-				id="review-title"
+				:id="`${id}-title`"
 				v-model="title"
 				class="bd-input"
 				maxlength="200"
@@ -69,9 +72,9 @@ async function handleSubmit() {
 		</div>
 
 		<div>
-			<label class="bd-label" for="review-body">Your review</label>
+			<label class="bd-label" :for="`${id}-body`">Your review</label>
 			<textarea
-				id="review-body"
+				:id="`${id}-body`"
 				v-model="body"
 				class="bd-textarea"
 				maxlength="5000"
@@ -83,24 +86,11 @@ async function handleSubmit() {
 		<button
 			class="bd-btn"
 			:disabled="submitting || !body.trim()"
-			style="align-self: flex-start"
 			type="submit"
 		>
 			{{ submitting ? "Submitting…" : "Submit review" }}
 		</button>
 
-		<p v-if="success" class="review-form__success">{{ success }}</p>
-		<div
-			v-if="error"
-			style="
-				color: var(--danger);
-				background: var(--danger-bg);
-				padding: 0.75rem 1rem;
-				border-radius: 0.5rem;
-				font-size: 0.9rem;
-			"
-		>
-			{{ error }}
-		</div>
+		<p v-if="error" class="account-job__error">{{ error }}</p>
 	</form>
 </template>

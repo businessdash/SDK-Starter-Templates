@@ -5,7 +5,10 @@
 /// CLI). The Flutter widgets live in `lib/ui/`.
 library;
 
+export 'src/access.dart';
+export 'src/account.dart';
 export 'src/api.dart';
+export 'src/branding.dart';
 export 'src/bundle.dart';
 export 'src/chat.dart';
 export 'src/client.dart';
@@ -14,9 +17,12 @@ export 'src/donations.dart';
 export 'src/errors.dart';
 export 'src/models.dart';
 export 'src/money.dart';
+export 'src/paywall.dart';
+export 'src/plans.dart';
 export 'src/portal.dart';
 export 'src/post_blocks.dart';
 export 'src/post_html.dart';
+export 'src/post_pictures.dart';
 export 'src/resources.dart';
 export 'src/reviews.dart';
 export 'src/scheduling.dart';

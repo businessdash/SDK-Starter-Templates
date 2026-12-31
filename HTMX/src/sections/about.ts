@@ -27,10 +27,10 @@ export async function renderAbout(req?: Request): Promise<string> {
 				(raw as { ok: boolean }).ok
 			) {
 				const data = (
-					raw as unknown as { data: { blocks?: Array<{ heading: string; body: string }> } }
+					raw as unknown as { data: { heading?: string; body?: string } }
 				).data;
-				if (Array.isArray(data?.blocks) && data.blocks.length > 0) {
-					blocks = data.blocks;
+				if (data?.heading && data.body) {
+					blocks = [{ heading: data.heading, body: data.body }];
 				}
 			}
 		} catch {

@@ -165,15 +165,21 @@ export const load: PageServerLoad = async () => {
 		configured: true as const,
 		unavailable: false as const,
 		hero: {
-			title: (heroSection?.title as string) ?? HERO_DEFAULTS.title,
-			tagline: (heroSection?.tagline as string) ?? HERO_DEFAULTS.tagline,
-			ctaLabel: (heroSection?.ctaLabel as string) ?? HERO_DEFAULTS.ctaLabel,
-			ctaHref: (heroSection?.ctaHref as string) ?? HERO_DEFAULTS.ctaHref
+			title: (heroSection?.headline as string) ?? HERO_DEFAULTS.title,
+			tagline: (heroSection?.subheadline as string) ?? HERO_DEFAULTS.tagline,
+			ctaLabel: (heroSection?.ctaText as string) ?? HERO_DEFAULTS.ctaLabel,
+			ctaHref: (heroSection?.ctaLink as string) ?? HERO_DEFAULTS.ctaHref
 		},
 		about: typeof aboutSection?.body === 'string' ? aboutSection.body : ABOUT_FALLBACK,
+		aboutHeading: aboutSection?.heading as string | undefined,
+		servicesHeading: servicesSection?.heading as string | undefined,
 		services:
 			Array.isArray(servicesSection?.items) && servicesSection.items.length > 0
-				? (servicesSection.items as typeof SERVICES_FALLBACK)
+				? (servicesSection.items as { type: string; description: string }[]).map((item, index) => ({
+						id: `service-${index}`,
+						title: item.type,
+						description: item.description
+					}))
 				: SERVICES_FALLBACK,
 		gallery,
 		// [bd:booking]
@@ -190,7 +196,7 @@ export const load: PageServerLoad = async () => {
 			name: (companySection?.name as string) ?? COMPANY_NAME,
 			siteUrl: SITE_URL,
 			description:
-				(heroSection?.tagline as string) ??
+				(heroSection?.subheadline as string) ??
 				(companySection?.name as string) ??
 				HERO_DEFAULTS.tagline,
 			telephone: companySection?.phone as string | undefined,

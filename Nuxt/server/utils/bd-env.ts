@@ -52,3 +52,8 @@ export function getAuthCallbackUrl(): string | null {
 	const url = useRuntimeConfig().bdAuthCallbackUrl as string;
 	return url ? url : null;
 }
+
+/** BD_OAUTH_PROVIDERS as written ("google,apple,discord"); "" offers none. */
+export function getOAuthProviders(): string {
+	return (useRuntimeConfig().bdOauthProviders as string | undefined) ?? "";
+}

@@ -278,27 +278,27 @@ struct MoneyTests {
 struct JSONValueTests {
     private func bundle() throws -> JSONValue {
         let json = """
-        {"sections":{"hero":{"headline":"Real headline","subhead":""},"about":{}}}
+        {"sections":{"hero":{"ok":true,"data":{"headline":"Real headline","subheadline":""}},"about":{}}}
         """
         return try JSONDecoder.bd.decode(JSONValue.self, from: Data(json.utf8))
     }
 
     @Test("A key path reads through nested objects")
     func keyPath() throws {
-        #expect(try bundle().string("sections", "hero", "headline") == "Real headline")
+        #expect(try bundle().string("sections", "hero", "data", "headline") == "Real headline")
     }
 
     /// An author who cleared a field wants the local default back, not a blank
     /// heading — so an empty string reads as missing.
     @Test("An empty string is treated as missing")
     func emptyStringIsMissing() throws {
-        #expect(try bundle().string("sections", "hero", "subhead") == nil)
+        #expect(try bundle().string("sections", "hero", "data", "subheadline") == nil)
     }
 
     @Test("A missing key path is nil, not a crash")
     func missingPath() throws {
-        #expect(try bundle().string("sections", "nope", "headline") == nil)
-        #expect(try bundle().string("sections", "about", "title") == nil)
+        #expect(try bundle().string("sections", "nope", "data", "headline") == nil)
+        #expect(try bundle().string("sections", "about", "data", "heading") == nil)
     }
 }
 
@@ -363,5 +363,52 @@ struct DonationsTests {
         #expect(checkout.totalAmountCents == 2606)
         #expect(recorder.request?.httpMethod == "POST")
         #expect(recorder.request?.url?.path().hasSuffix("/donations/checkout") == true)
+    }
+}
+
+// MARK: - Monthly gifts
+
+@Suite("Monthly gifts")
+struct RecurringGiftsTests {
+    let gift = #"""
+    {"id":"g1","status":"paused","amountCents":2500,"coveredFeeCents":106,"totalAmountCents":2606,
+     "currency":"usd","nextGiftAt":null,"pause":{"since":"2026-11-24T08:00:00.000Z","resumesOn":null},
+     "startedAt":"2026-01-15T10:00:00.000Z","endedAt":null}
+    """#
+
+    @Test("Lists gifts with the manage-link token")
+    func list() async throws {
+        let recorder = StubTransport.Recorder()
+        let client = makeClient(StubTransport(json: #"{"gifts":[\#(gift)]}"#, recorder: recorder))
+        let gifts = try await client.donations.recurring.list(.manageToken("tok.sig"))
+        #expect(gifts.first?.status == "paused")
+        #expect(gifts.first?.pause?.resumesOn == nil)
+        #expect(recorder.request?.url?.path().hasSuffix("/donations/recurring") == true)
+        #expect(recorder.request?.value(forHTTPHeaderField: "x-bd-donor-token") == "tok.sig")
+        #expect(recorder.request?.value(forHTTPHeaderField: "x-bd-session") == nil)
+    }
+
+    @Test("Pausing until resumed sends months: null, not nothing")
+    func pauseUntilResumed() async throws {
+        let recorder = StubTransport.Recorder()
+        let client = makeClient(StubTransport(json: gift, recorder: recorder))
+        _ = try await client.donations.recurring.pause(.session("sess"), giftID: "g1", months: nil)
+        #expect(recorder.request?.url?.path().hasSuffix("/donations/recurring/g1/pause") == true)
+        #expect(recorder.request?.httpBody.map { String(decoding: $0, as: UTF8.self) } == #"{"months":null}"#)
+        #expect(recorder.request?.value(forHTTPHeaderField: "x-bd-session") == "sess")
+    }
+
+    @Test("Changing the amount posts the new gift")
+    func changeAmount() async throws {
+        let recorder = StubTransport.Recorder()
+        let client = makeClient(StubTransport(json: gift, recorder: recorder))
+        _ = try await client.donations.recurring.changeAmount(
+            .manageToken("t"), giftID: "g1", amountCents: 5000, coverFees: true
+        )
+        #expect(recorder.request?.url?.path().hasSuffix("/donations/recurring/g1/amount") == true)
+        let body = try #require(recorder.request?.httpBody)
+        let sent = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        #expect(sent?["amountCents"] as? Int == 5000)
+        #expect(sent?["coverFees"] as? Bool == true)
     }
 }

@@ -1,0 +1,202 @@
+/// Quizzes, drawn on this server like the forms.
+///
+///     /quiz               BD_QUIZ (a practice quiz), or the bundled sample
+///     /quiz/<slug>        any practice quiz ("Practice on your site" in BD)
+///     /quiz/sample        the sample: graded here, never sent anywhere
+///     /quiz-invite/<t>    an invitation. Its emails link here when the quiz's
+///                         invite domain is this site
+///     /quiz-timer/<run>   the running clock, read again once a second
+///
+/// A run waits on this server between requests, with its answers, verdicts
+/// and clock. The page carries the run's id. Answers post when they change and
+/// buttons post their action. Without JavaScript it is plain form posts, and
+/// the clock shows the time at each page.
+namespace web
+
+pub const SAMPLE_QUIZ: str = "sample"
+priv const RUN_COOKIE: str = "bd_quiz_run"
+/// "I don't know" is one more choice in a single-answer question.
+pub const DONT_KNOW: str = "~dont-know"
+
+/// Where a quiz lives, and where it posts.
+pub fn quiz_at(s: bd.QuizSource) -> str {
+    match s {
+        .Sample => "/quiz/$SAMPLE_QUIZ"
+        .Practice { slug } => "/quiz/${bd.esc(slug)}"
+        .Invitation { token } => "/quiz-invite/${bd.esc(token)}"
+    }
+}
+
+/// `/quiz`: `BD_QUIZ` once Business Dash is connected, else the sample.
+pub fn default_quiz() -> bd.QuizSource needs { bd.Site } {
+    let slug = bd.Site.settings().quiz
+    if bd.configured() && slug.len() > 0 { .Practice { slug } } else { .Sample }
+}
+
+pub fn quiz_named(slug: str) -> bd.QuizSource { if slug == SAMPLE_QUIZ { .Sample } else { .Practice { slug: slug.clone() } } }
+
+fn same_quiz(a: bd.QuizSource, b: bd.QuizSource) -> bool { quiz_at(a) == quiz_at(b) }
+
+/// What a request gets: the quiz, its title, and a run to come back to.
+struct QuizAnswer { body: html.Html, title: str, remember: Option<str> = .None }
+
+priv struct Loaded { page: js.Val, options: js.Val = .Null, kept: js.Val = .Null }
+
+priv fn not_there() -> Loaded {
+    Loaded { page: js.obj().with("gate", js.obj().with_s("kind", "invalid").with_s("body", "This quiz doesn't exist or isn't open.")) }
+}
+
+/// The quiz from Business Dash, or the sample. No options means there is
+/// nothing to take here. None: it couldn't be read just now.
+priv fn load_quiz(source: bd.QuizSource, session: Option<str>) -> Option<Loaded> needs { Desk, bd.Site, http.Client } {
+    match source {
+        .Sample => {
+            let about = js.obj().with_s("name", "Sample quiz").with_s("description", "Bundled with the starter and graded on this server. Set BD_QUIZ and your BD keys to take one of your practice quizzes.").with("estimatedMinutes", js.int_of(2)).with("timeLimitMinutes", js.int_of(5))
+            let options = js.obj().with("fields", Desk.sample("quiz").k("fields").own()).with_s("feedbackMode", "immediate").with("timeLimitMinutes", js.int_of(5)).with("allowDontKnow", .Bool(true)).with("local", .Bool(true)).with("canRestart", .Bool(true))
+            .Some(Loaded { page: forms.practice_page(about.r()), options })
+        }
+        .Practice { slug: _ } => match bd.quiz_read(source, session) {
+            .Ok(p) => .Some(Loaded { page: forms.practice_page(p.r()), options: forms.practice_options(p.r()) })
+            .Err(t) => if t.gone { .Some(not_there()) } else { .None }
+        }
+        .Invitation { token: _ } => match bd.quiz_read(source, session) {
+            .Ok(i) => {
+                let links = forms.QuizLinks { sign_in: .Some("/my-account?next=${bd.esc(quiz_at(source))}"), switch_account: .Some("/api/bd-auth/sign-out") }
+                let page = forms.invitation_page(i.r(), links)
+                if !page.k("gate").nil() { return .Some(Loaded { page }) }
+                .Some(Loaded { page, options: forms.invitation_options(i.r(), links), kept: i.clone() })
+            }
+            .Err(t) => if t.gone { .Some(Loaded { page: forms.invitation_page(js.none(), forms.QuizLinks {}) }) } else { .None }
+        }
+    }
+}
+
+/// A practice run or the sample picks up where this browser left off. An
+/// invitation is read again each time, because Business Dash keeps it.
+fn open_quiz(source: bd.QuizSource, session: Option<str>, remembered: str) -> QuizAnswer needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let invited = source is .Invitation { token: _ }
+    if !invited && remembered.len() > 0 {
+        if Desk.see_run(remembered, std.sys.Clock.now()) is .Some(run) {
+            if same_quiz(run.source, source) { return QuizAnswer { body: draw_quiz(run), title: run_title(run) } }
+        }
+    }
+    let .Some(got) = load_quiz(source, session) else {
+        return QuizAnswer { title: "Quiz", body: html"<div class=\"bd-quiz\"><div class=\"bd-quiz__status\"><p>We couldn't load this quiz.</p><div class=\"bd-quiz__actions\"><a class=\"bd-quiz__button\" href=\"${quiz_at(source)}\">Try again</a></div></div></div>" }
+    }
+    let title = txt.or(got.page.k("header").k("title").s(), "Quiz")
+    if got.options.r().nil() { return QuizAnswer { body: quiz_gate(got.page.r()), title } }
+    let run = new_run(source, got.page.k("header").own(), got.options, got.kept.r(), session)
+    Desk.keep_run(run, std.sys.Clock.now())
+    let remember: Option<str> = if invited { .None } else { .Some(run.id.clone()) }
+    QuizAnswer { body: draw_quiz(run), title, remember }
+}
+
+priv fn run_title(run: QuizRun) -> str { txt.or(run.header.k("title").s(), "Quiz") }
+
+/// A post from the quiz: its answers, then a button's action.
+fn post_quiz(source: bd.QuizSource, post: forms.Post, session: Option<str>) -> QuizAnswer needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let id = post.text("_run")
+    // Another post, or the clock, may hold this run for a moment.
+    for i in 0..200 {
+        let asked = Desk.take_run(id, std.sys.Clock.now())
+        match asked {
+            .Gone => { break }
+            .Taken { run } => {
+                if !same_quiz(run.source, source) { break }
+                if i == 199 { return QuizAnswer { body: draw_quiz(run), title: run_title(run) } }
+                std.sys.Clock.sleep(std.time.millis(100))
+            }
+            .Yours { run } => {
+                let r = run.clone()
+                let mine = same_quiz(r.source, source)
+                if mine {
+                    r.session = session.clone()
+                    read_answers(mut r, post)
+                    r.save_draft()
+                    press(mut r, post.text("_action"))
+                }
+                Desk.give_run(r, std.sys.Clock.now())
+                if mine { return QuizAnswer { body: draw_quiz(r), title: run_title(r) } }
+                break
+            }
+        }
+    }
+    // The run is gone: this server restarted, or it sat for hours. Start again.
+    open_quiz(source, session, "")
+}
+
+/// Each answer the page showed and didn't lock, when it changed.
+priv fn read_answers(mut r: QuizRun, post: forms.Post) needs { std.sys.Clock } {
+    let screen = r.screen()
+    for q in screen.k("questions").items() {
+        let id = q.k("field").s()
+        let name = "q.$id"
+        if q.k("locked").yes() || !post.has("$name.~") { continue }
+        let unsure = r.state.dont_know.contains(id)
+        if !q.k("choices").nil() && q.k("multiple").yes() {
+            let picked = post.texts(name)
+            let ticked = post.has("$name.dk")
+            let before: Vec<str> = []
+            for x in q.k("value").items() { before.push(js.string(x)) }
+            let same = picked.len() == before.len()
+            for x in picked { if !before.contains(x) { same = false } }
+            if ticked && !unsure { r.dont_know(id) } else if if unsure { picked.len() > 0 || !ticked } else { !same } {
+                let list = js.list()
+                for x in picked { list.push(.Str(x.clone())) }
+                r.answer(id, list)
+            }
+            continue
+        }
+        let typed = post.text(name)
+        if q.k("choices").nil() {
+            if typed != js.string(q.k("value")) { r.answer(id, .Str(typed)) }
+        } else if typed == DONT_KNOW {
+            if !unsure { r.dont_know(id) }
+        } else if typed.len() > 0 && (unsure || typed != js.string(q.k("value"))) { r.answer(id, .Str(typed)) }
+    }
+}
+
+/// One of the buttons on the screen, or "primary" for Enter in a box.
+priv fn press(mut r: QuizRun, action: str) needs { bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    if action.len() == 0 { return }
+    let screen = r.screen()
+    for a in screen.k("actions").items() {
+        if !a.k("enabled").yes() || !a.k("href").nil() { continue }
+        if if action == "primary" { a.k("primary").yes() } else { a.k("id").s() == action } { r.perform(a.k("id").s()); return }
+    }
+}
+
+/// The quiz page, read or posted to.
+pub fn quiz_page(req: http.Request, source: bd.QuizSource) -> http.Response needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let session = cookie(req, SESSION_COOKIE)
+    let got = if posted(req) {
+        if !from_this_site(req) { return refuse(403, "That form came from another site.") }
+        post_quiz(source, forms.read_post(req.header("content-type") ?? "", req.body_bytes()), session)
+    } else { open_quiz(source, session, cookie(req, RUN_COOKIE) ?? "") }
+    let r = if posted(req) && is_htmx(req) { text(200, got.body.as_str().to_owned(), "text/html; charset=utf-8") } else { send(200, page(got.title, html"<div class=\"quiz-page\">${got.body}</div>")) }
+    r = move r.with_header("cache-control", "no-store")
+    if got.remember is .Some(id) { r = set_cookie(move r, req, RUN_COOKIE, id, "/", RUN_SECONDS) }
+    r
+}
+
+/// The clock. Once the time is up the run has submitted itself, and this
+/// answers with the whole quiz instead. 286 tells htmx to stop asking.
+pub fn quiz_timer(id: str) -> http.Response needs { Desk, bd.Site, http.Client, std.sys.Clock } {
+    let run = match Desk.take_run(id, std.sys.Clock.now()) {
+        .Gone => { return http.Response.status(286) }
+        // Something else is at work on it. Show the time and leave it be.
+        .Taken { run } => run.clone()
+        .Yours { run } => {
+            let r = run.clone()
+            r.tick()
+            Desk.give_run(r, std.sys.Clock.now())
+            r
+        }
+    }
+    let s = run.screen()
+    if s.k("timer").nil() || s.k("phase").s() == "done" || run.state.time_up {
+        return text(200, draw_quiz(run).as_str().to_owned(), "text/html; charset=utf-8")
+            .with_header("cache-control", "no-store").with_header("hx-retarget", "#bd-quiz-${run.id}").with_header("hx-reswap", "morph:{ignoreActiveValue:true}")
+    }
+    text(200, quiz_clock(run, s.r()).as_str().to_owned(), "text/html; charset=utf-8").with_header("cache-control", "no-store")
+}

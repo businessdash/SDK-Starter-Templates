@@ -1,0 +1,62 @@
+---
+// [bd-file:subscriptions]
+/** Which plan has what. Nothing with fewer than two plans to compare. */
+import type { PlanPage, PlanView } from "@businessdash/sdk/plans";
+
+interface Props {
+	page: PlanPage;
+}
+
+const { page } = Astro.props;
+const comparable =
+	page.plans.filter((plan) => plan.features.length > 0).length > 1;
+const featureOf = (plan: PlanView, text: string) =>
+	plan.features.find((feature) => feature.text === text);
+---
+
+{
+	comparable ? (
+		<>
+			<h2 class="bd-plans__compare-title" id="compare-plans">
+				Compare plans
+			</h2>
+			{/* Focusable, so the keyboard can scroll it on a narrow screen. */}
+			<section class="bd-plans__compare" aria-labelledby="compare-plans" tabindex="0">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Feature</th>
+							{page.plans.map((plan) => (
+								<th scope="col">{plan.name}</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{page.comparison.map(({ text }) => (
+							<tr>
+								<th scope="row">{text}</th>
+								{page.plans.map((plan) => {
+									const feature = featureOf(plan, text);
+									return (
+										<td>
+											{feature?.comingSoon ? (
+												"Coming soon"
+											) : (
+												<>
+													<span aria-hidden="true">{feature ? "✓" : "–"}</span>
+													<span class="bd-plans__sr">
+														{feature ? "Included" : "Not included"}
+													</span>
+												</>
+											)}
+										</td>
+									);
+								})}
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</section>
+		</>
+	) : null
+}

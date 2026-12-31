@@ -57,6 +57,8 @@ extension BdApiEndpoints on BdApi {
   DonationsEndpoints get donations => DonationsEndpoints._(this);
   /// `voice` in the JS SDK.
   VoiceEndpoints get voice => VoiceEndpoints._(this);
+  /// `recurringGifts` in the JS SDK.
+  RecurringGiftsEndpoints get recurringGifts => RecurringGiftsEndpoints._(this);
   /// `chatbot` in the JS SDK.
   ChatbotEndpoints get chatbot => ChatbotEndpoints._(this);
   /// `customerPortal` in the JS SDK.
@@ -405,6 +407,13 @@ class SubscriptionsEndpoints {
   /// `GET subscriptions`
   Future<Map<String, dynamic>> listPlans() =>
       _api._send('GET', 'subscriptions', query: const {'include': 'prices'});
+
+  /// The App Store products the business's app sells its plans as, each with
+  /// the plan and price it stands for.
+  ///
+  /// `GET app-store/products`
+  Future<Map<String, dynamic>> listAppStoreProducts({Map<String, String?> query = const {}}) =>
+      _api._send('GET', 'app-store/products', query: query);
 
   /// One plan that's for sale, with every way to pay (see `listPlans`).
   ///
@@ -765,6 +774,51 @@ class VoiceEndpoints {
       _api._send('POST', 'voice/transcriptions', body: body ?? const <String, Object?>{});
 }
 
+/// `recurringGifts` in the JS SDK.
+class RecurringGiftsEndpoints {
+  const RecurringGiftsEndpoints._(this._api);
+
+  final BdApi _api;
+
+  /// The donor's monthly gifts with this org, live ones first.
+  ///
+  /// `GET donations/recurring`
+  Future<Map<String, dynamic>> list() =>
+      _api._send('GET', 'donations/recurring', headers: const [_H.authSession, _H.donorToken]);
+
+  /// Email the donor a private link to manage their gifts, valid 24 hours.
+  ///
+  /// `POST donations/recurring/manage-link`
+  Future<Map<String, dynamic>> requestManageLink({Object? body}) =>
+      _api._send('POST', 'donations/recurring/manage-link', body: body ?? const <String, Object?>{});
+
+  /// Pause a gift: `1`, `2` or `3` skips that many months and restarts on its
+  /// own (BusinessDash emails the donor a few days before); `null` pauses until
+  /// `resume`.
+  ///
+  /// `POST donations/recurring/{giftId}/pause`
+  Future<Map<String, dynamic>> pause(String giftId, {Object? body}) =>
+      _api._send('POST', 'donations/recurring/${_segment(giftId)}/pause', body: body ?? const <String, Object?>{}, headers: const [_H.authSession, _H.donorToken]);
+
+  /// Restart a paused gift now; the next one goes out on its usual day.
+  ///
+  /// `POST donations/recurring/{giftId}/resume`
+  Future<Map<String, dynamic>> resume(String giftId) =>
+      _api._send('POST', 'donations/recurring/${_segment(giftId)}/resume', headers: const [_H.authSession, _H.donorToken]);
+
+  /// Change the monthly amount (the gift, before any covered fee).
+  ///
+  /// `POST donations/recurring/{giftId}/amount`
+  Future<Map<String, dynamic>> changeAmount(String giftId, {Object? body}) =>
+      _api._send('POST', 'donations/recurring/${_segment(giftId)}/amount', body: body ?? const <String, Object?>{}, headers: const [_H.authSession, _H.donorToken]);
+
+  /// End a gift now: nothing more is charged.
+  ///
+  /// `POST donations/recurring/{giftId}/end`
+  Future<Map<String, dynamic>> end(String giftId) =>
+      _api._send('POST', 'donations/recurring/${_segment(giftId)}/end', headers: const [_H.authSession, _H.donorToken]);
+}
+
 /// `chatbot` in the JS SDK.
 class ChatbotEndpoints {
   const ChatbotEndpoints._(this._api);
@@ -777,7 +831,7 @@ class ChatbotEndpoints {
   Future<Map<String, dynamic>> createSession() =>
       _api._send('POST', 'chatbot/session');
 
-  /// Reads the org's persisted chatbot config (system prompt, KB, model).
+  /// Reads the org's persisted chatbot config.
   ///
   /// `GET chatbot/config`
   Future<Map<String, dynamic>> getConfig() =>
@@ -1127,6 +1181,27 @@ class CustomerPortalEndpoints {
   Future<Map<String, dynamic>> getUnlocks() =>
       _api._send('GET', 'customer-portal/unlocks', headers: const [_H.session, _H.portalOrg]);
 
+  /// Whether this customer may see something kept for paying customers: an
+  /// unlock or a plan by `name`, or any plan with `null`.
+  ///
+  /// `GET customer-portal/paywall`
+  Future<Map<String, dynamic>> checkPaywall({Map<String, String?> query = const {}}) =>
+      _api._send('GET', 'customer-portal/paywall', query: query, headers: const [_H.session, _H.portalOrg]);
+
+  /// What the business's app needs right before it starts an App Store
+  /// purchase.
+  ///
+  /// `GET customer-portal/app-store`
+  Future<Map<String, dynamic>> getAppStore({Map<String, String?> query = const {}}) =>
+      _api._send('GET', 'customer-portal/app-store', query: query, headers: const [_H.session, _H.portalOrg]);
+
+  /// Gives the customer the plan they bought in the app, from StoreKit's signed
+  /// transaction.
+  ///
+  /// `POST customer-portal/app-store/purchases`
+  Future<Map<String, dynamic>> recordAppStorePurchase({Object? body}) =>
+      _api._send('POST', 'customer-portal/app-store/purchases', body: body ?? const <String, Object?>{}, headers: const [_H.session, _H.portalOrg]);
+
   /// Starts the customer's free trial of an unlock (`{ name: "plus" }`) and
   /// answers what `getUnlocks()` does, the unlock now open and the trial in
   /// `trials`.
@@ -1384,6 +1459,20 @@ class CustomerAuthEndpoints {
   /// `POST auth/customer/delete-account`
   Future<Map<String, dynamic>> deleteAccount() =>
       _api._send('POST', 'auth/customer/delete-account', headers: const [_H.authSession]);
+
+  /// The signed-in person's alerts: rows added to collections the business
+  /// chose to tell them about (a collection's alerts, "In your app"), newest
+  /// first.
+  ///
+  /// `GET auth/customer/alerts`
+  Future<Map<String, dynamic>> alerts({Map<String, String?> query = const {}}) =>
+      _api._send('GET', 'auth/customer/alerts', query: query, headers: const [_H.authSession]);
+
+  /// Marks the person's alerts read: these `ids`, or `all`.
+  ///
+  /// `POST auth/customer/alerts/read`
+  Future<Map<String, dynamic>> markAlertsRead({Object? body}) =>
+      _api._send('POST', 'auth/customer/alerts/read', body: body ?? const <String, Object?>{}, headers: const [_H.authSession]);
 }
 
 /// `auth` in the JS SDK.

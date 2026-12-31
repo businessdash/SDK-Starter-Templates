@@ -1,23 +1,77 @@
+<!-- The customer's dashboard: their plan, their jobs (each can be reviewed),
+     and their account. The words come from CustomerAccount. Signed out, it's
+     the sign-in screen (SignInController). -->
 #extend("base"):
   #export("title"):My account#endexport
   #export("content"):
-    <h1>My account</h1>
-    #if(signedIn):
-      <p>Signed in as #(email). <a href="/api/bd-auth/sign-out">Sign out</a> · <a href="/api/bd-auth/delete-account">Delete my account</a></p>
-      <section>
-        <h2>Your work</h2>
-        #if(count(jobs) > 0):
-          <ul>
-            #for(job in jobs):
-              <li>#(job.name) — #(job.status)</li>
-            #endfor
-          </ul>
-        #else:
-          <p class="muted">Nothing here yet.</p>
-        #endif
-      </section>
-    #else:
+    #if(!signedIn):
+      <h1>My account</h1>
       #unsafeHTML(signIn)
+    #else:
+      <div class="account-head">
+        <div>
+          <h1>My account</h1>
+          #if(firstName):<p>Welcome back, #(firstName).</p>#else:<p>Your jobs, quotes, and invoices live here.</p>#endif
+          <p class="muted">Signed in as #(email).</p>
+        </div>
+        <a href="/api/bd-auth/sign-out">Sign out</a>
+      </div>
+
+      #if(reviewSent):<p class="notice" role="status">#(reviewSent)</p>#endif
+
+      #if(planSection):
+        <section>
+          <h2>Your plan</h2>
+          <div class="card">
+            #if(planSection.plan):
+              <div class="account-head">
+                <h3>#(planSection.plan.name)</h3>
+                <span class="account-badge#if(planSection.plan.active): account-badge-on#endif">#(planSection.plan.badge)</span>
+              </div>
+              <p class="muted">#(planSection.plan.text)</p>
+              #if(planSection.plan.intent):
+                <form method="post" action="/my-account/plan">
+                  <input type="hidden" name="intent" value="#(planSection.plan.intent)">
+                  <button type="submit">#(planSection.plan.button)</button>
+                </form>
+              #endif
+            #elseif(planSection.none):
+              <p class="muted">You don't have a plan yet.</p>
+              #if(planSection.offers):<a class="button" href="/subscriptions">See plans</a>#endif
+            #endif
+            #if(planSection.failed):<p class="notice notice-error" role="alert">We couldn't change your plan. Please try again.</p>#endif
+          </div>
+        </section>
+      #endif
+
+      #if(!loaded):
+        <p class="notice notice-error" role="alert">We couldn't load your jobs just now. Please try again in a minute.</p>
+      #elseif(unlinked):
+        <p class="muted">We couldn't find any jobs linked to your account yet. Once we've started work for you, it'll show up here.</p>
+      #elseif(noJobs):
+        <p class="muted">You don't have any jobs yet.</p>
+      #else:
+        #if(count(current) > 0):
+          <section>
+            <h2>Current jobs</h2>
+            <ul class="account-jobs">#for(job in current):#extend("account/job-card")#endfor</ul>
+          </section>
+        #endif
+        #if(count(past) > 0):
+          <section>
+            <h2>Past jobs</h2>
+            <ul class="account-jobs">#for(job in past):#extend("account/job-card")#endfor</ul>
+          </section>
+        #endif
+      #endif
+
+      <section>
+        <h2>Review our business</h2>
+        #with(form):#extend("account/review-form")#endwith
+      </section>
+
+      <p><a href="/members">Members page</a></p>
+      <p class="muted"><a href="/api/bd-auth/delete-account">Delete my account</a></p>
     #endif
   #endexport
 #endextend

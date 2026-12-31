@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The controls: BdForm, BdQuiz and BdSignIn. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>BusinessDash.Wpf</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Google's G and its button font, for "Continue with Google". The font's licence ships beside the app. -->
+    <Resource Include="SignIn/Assets/*.png;SignIn/Assets/*.ttf" />
+    <None Include="SignIn/Assets/GoogleSans-OFL.txt" Link="GoogleSans-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BusinessDash.Sdk/BusinessDash.Sdk.csproj" />
+  </ItemGroup>
+</Project>

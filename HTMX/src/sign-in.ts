@@ -236,12 +236,28 @@ const PROVIDER_LABEL: Record<BdOAuthProvider, string> = {
 	discord: S.continueWithDiscord,
 };
 
-/** The same marks the SDK's screen uses. */
+/**
+ * The Apple logo: the ONE place this starter draws it.
+ * PLACEHOLDER: this is not Apple's artwork. Apple only allows its own logo
+ * files (Apple Design Resources, "logo for a button with text"), and their
+ * licence has to be accepted by the account owner first. When
+ * sdk/brand-buttons/apple/apple-logo-{white,black}.svg exist in the
+ * BusinessDash repo, replace this with them (white on the black button,
+ * black on the white one in dark mode). Never draw a new Apple logo here.
+ */
+const APPLE_LOGO =
+	'<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M16.37 12.6c-.02-2.2 1.8-3.26 1.88-3.31-1.03-1.5-2.62-1.7-3.18-1.73-1.35-.14-2.64.8-3.33.8-.69 0-1.74-.78-2.87-.76-1.47.02-2.83.86-3.59 2.18-1.53 2.66-.39 6.6 1.1 8.75.73 1.05 1.6 2.24 2.73 2.2 1.1-.05 1.51-.71 2.84-.71 1.32 0 1.7.71 2.86.69 1.18-.02 1.93-1.07 2.65-2.13.84-1.22 1.18-2.4 1.2-2.46-.03-.01-2.3-.88-2.32-3.5zM14.2 6.13c.6-.73 1.01-1.75.9-2.76-.87.04-1.92.58-2.54 1.3-.56.64-1.05 1.67-.92 2.66.97.08 1.96-.49 2.56-1.2z"/></svg>';
+
+/**
+ * The providers' marks. Google's G is Google's own image (public/brand-buttons;
+ * the light one only, as this site's pages are light only) and Discord's
+ * symbol is Discord's own file, unaltered: sdk/brand-buttons/README.md.
+ */
 const PROVIDER_MARK: Record<BdOAuthProvider, string> = {
-	apple: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M16.37 12.6c-.02-2.2 1.8-3.26 1.88-3.31-1.03-1.5-2.62-1.7-3.18-1.73-1.35-.14-2.64.8-3.33.8-.69 0-1.74-.78-2.87-.76-1.47.02-2.83.86-3.59 2.18-1.53 2.66-.39 6.6 1.1 8.75.73 1.05 1.6 2.24 2.73 2.2 1.1-.05 1.51-.71 2.84-.71 1.32 0 1.7.71 2.86.69 1.18-.02 1.93-1.07 2.65-2.13.84-1.22 1.18-2.4 1.2-2.46-.03-.01-2.3-.88-2.32-3.5zM14.2 6.13c.6-.73 1.01-1.75.9-2.76-.87.04-1.92.58-2.54 1.3-.56.64-1.05 1.67-.92 2.66.97.08 1.96-.49 2.56-1.2z"/></svg>',
+	apple: APPLE_LOGO,
 	github: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>',
-	discord: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="#5865F2"><path d="M20.32 4.37A19.8 19.8 0 0 0 15.39 2.8a13.7 13.7 0 0 0-.63 1.29 18.4 18.4 0 0 0-5.52 0 13 13 0 0 0-.64-1.29 19.7 19.7 0 0 0-4.93 1.53C.53 9.05-.32 13.6.1 18.09a19.9 19.9 0 0 0 6.04 3.05c.49-.66.92-1.36 1.29-2.1a12.9 12.9 0 0 1-2.03-.97l.5-.38a14.2 14.2 0 0 0 12.2 0l.5.38c-.65.38-1.33.71-2.04.97.37.74.8 1.44 1.29 2.1a19.9 19.9 0 0 0 6.05-3.05c.5-5.2-.84-9.71-3.58-13.72zM8.02 15.33c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.96 2.42-2.16 2.42zm7.96 0c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.95 2.42-2.16 2.42z"/></svg>',
-	google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.56-5.17 3.56-8.81z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.92l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.29 14.28a7.2 7.2 0 0 1 0-4.56v-3.1H1.28a12 12 0 0 0 0 10.76l4.01-3.1z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.34.6 4.59 1.8l3.44-3.44A11.97 11.97 0 0 0 12 0 12 12 0 0 0 1.28 6.62l4.01 3.1C6.23 6.88 8.88 4.77 12 4.77z"/></svg>',
+	discord: '<svg viewBox="0 0 126.644 96" width="23.75" height="18" aria-hidden="true" fill="#fff"><path d="M81.15,0c-1.2376,2.1973-2.3489,4.4704-3.3591,6.794-9.5975-1.4396-19.3718-1.4396-28.9945,0-.985-2.3236-2.1216-4.5967-3.3591-6.794-9.0166,1.5407-17.8059,4.2431-26.1405,8.0568C2.779,32.5304-1.6914,56.3725.5312,79.8863c9.6732,7.1476,20.5083,12.603,32.0505,16.0884,2.6014-3.4854,4.8998-7.1981,6.8698-11.0623-3.738-1.3891-7.3497-3.1318-10.8098-5.1523.9092-.6567,1.7932-1.3386,2.6519-1.9953,20.281,9.547,43.7696,9.547,64.0758,0,.8587.7072,1.7427,1.3891,2.6519,1.9953-3.4601,2.0457-7.0718,3.7632-10.835,5.1776,1.97,3.8642,4.2683,7.5769,6.8698,11.0623,11.5419-3.4854,22.3769-8.9156,32.0509-16.0631,2.626-27.2771-4.496-50.9172-18.817-71.8548C98.9811,4.2684,90.1918,1.5659,81.1752.0505l-.0252-.0505ZM42.2802,65.4144c-6.2383,0-11.4159-5.6575-11.4159-12.6535s4.9755-12.6788,11.3907-12.6788,11.5169,5.708,11.4159,12.6788c-.101,6.9708-5.026,12.6535-11.3907,12.6535ZM84.3576,65.4144c-6.2637,0-11.3907-5.6575-11.3907-12.6535s4.9755-12.6788,11.3907-12.6788,11.4917,5.708,11.3906,12.6788c-.101,6.9708-5.026,12.6535-11.3906,12.6535Z"/></svg>',
+	google: '<img src="/brand-buttons/g_light@1x.png" srcset="/brand-buttons/g_light@1x.png 1x, /brand-buttons/g_light@2x.png 2x" width="20" height="20" alt="">',
 };
 
 // ── Rendering ─────────────────────────────────────────────────────────
@@ -421,7 +437,26 @@ export function signInCss(): Response {
 .bd-sign-in.htmx-request .bd-sign-in__primary .bd-sign-in__label{visibility:hidden}
 .bd-sign-in__field:has(>.bd-sign-in__error:not([hidden])) .bd-sign-in__input{border-color:var(--bd-sign-in-danger);box-shadow:0 0 0 3px color-mix(in srgb,var(--bd-sign-in-danger) 14%,transparent)}
 /* This site's pages are light only (public/styles.css), so the screen stays light too. */
-@media (prefers-color-scheme:dark){.bd-sign-in{--bd-sign-in-accent:#111827;--bd-sign-in-on-accent:#fff;--bd-sign-in-link-color:var(--bd-sign-in-link,var(--bd-sign-in-accent));--bd-sign-in-ring:var(--bd-sign-in-ring-light,var(--bd-sign-in-accent));--bd-sign-in-text:#111827;--bd-sign-in-muted:#6b7280;--bd-sign-in-field:rgba(118,118,128,.12);--bd-sign-in-line:rgba(60,60,67,.18);--bd-sign-in-danger:#dc2626}.bd-sign-in__provider--apple{background:#000;color:#fff}}
+@media (prefers-color-scheme:dark){.bd-sign-in{--bd-sign-in-accent:#111827;--bd-sign-in-on-accent:#fff;--bd-sign-in-link-color:var(--bd-sign-in-link,var(--bd-sign-in-accent));--bd-sign-in-ring:var(--bd-sign-in-ring-light,var(--bd-sign-in-accent));--bd-sign-in-text:#111827;--bd-sign-in-muted:#6b7280;--bd-sign-in-field:rgba(118,118,128,.12);--bd-sign-in-line:rgba(60,60,67,.18);--bd-sign-in-danger:#dc2626}}
+/* The provider buttons follow each brand's own rules, not the site's colours
+   (sdk/brand-buttons/README.md): 44 tall, opacity alone for hover, pressed and
+   disabled. Light only, like the rest of this site, so no dark variants: these
+   also win over any the SDK's sheet has. */
+.bd-sign-in .bd-sign-in__provider{height:44px;min-height:44px;padding:0 12px;border:1px solid var(--bd-sign-in-line);background:transparent;color:inherit;text-decoration:none;box-sizing:border-box;white-space:nowrap}
+.bd-sign-in .bd-sign-in__provider:hover{background:transparent;opacity:.85}
+.bd-sign-in .bd-sign-in__provider:active{opacity:.7}
+.bd-sign-in .bd-sign-in__fieldset:disabled .bd-sign-in__provider,.bd-sign-in .bd-sign-in__provider[aria-disabled="true"]{opacity:.5;cursor:default}
+.bd-sign-in .bd-sign-in__provider svg{width:18px;height:18px;flex:none}
+/* Apple: black with a white logo and title; title 43% of the height. */
+.bd-sign-in .bd-sign-in__provider--apple,.bd-sign-in .bd-sign-in__provider--apple:hover{border:0;background:#000;color:#fff;gap:6px;font:500 19px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.bd-sign-in .bd-sign-in__provider--apple svg{width:auto;height:20px}
+/* Google: its own fill, 1px inside stroke, title colour and font; the official G, 20x20. */
+.bd-sign-in .bd-sign-in__provider--google,.bd-sign-in .bd-sign-in__provider--google:hover{border:1px solid #747775;background:#fff;color:#1f1f1f;gap:10px;font:500 14px/20px "Google Sans",Roboto,system-ui,sans-serif}
+.bd-sign-in .bd-sign-in__provider--google picture{display:flex;flex:none}
+.bd-sign-in .bd-sign-in__provider--google img{display:block;flex:none;width:20px;height:20px}
+/* Discord: Blurple in light and dark, its white symbol 18 tall, white title. */
+.bd-sign-in .bd-sign-in__provider--discord,.bd-sign-in .bd-sign-in__provider--discord:hover{border:0;background:#5865f2;color:#fff;gap:12px;font:600 17px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.bd-sign-in .bd-sign-in__provider--discord svg{width:auto;height:18px}
 `;
 	return new Response(BD_SIGN_IN_CSS + extra, {
 		headers: { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=300" },

@@ -28,6 +28,7 @@ defmodule BdStarterWeb.BdCustomerAuthController do
   alias BdStarter.Bd
   alias BdStarter.Bd.Client
   alias BdStarter.Bd.CustomerAuth
+  alias BdStarter.Bd.SignInCore
 
   @providers ~w(apple google github discord)
   @pkce_cookie "bd_oauth_pkce"
@@ -66,6 +67,17 @@ defmodule BdStarterWeb.BdCustomerAuthController do
       method == "POST" and Map.has_key?(conn.body_params, "_json") ->
         problem(conn, 400, "invalid_json", "Check the form and try again.")
 
+      path == "id-token" and conn.body_params["provider"] not in SignInCore.chosen_providers() ->
+        problem(
+          conn,
+          400,
+          "provider_off",
+          "That sign-in isn't offered here. Use your email instead."
+        )
+
+      path == "options" ->
+        client |> CustomerAuth.forward(path) |> chosen_options() |> reply(conn)
+
       method == "POST" ->
         client |> CustomerAuth.forward(path, conn.body_params) |> reply(conn)
 
@@ -73,6 +85,19 @@ defmodule BdStarterWeb.BdCustomerAuthController do
         client |> CustomerAuth.forward(path) |> reply(conn)
     end
   end
+
+  # Only the providers BD_OAUTH_PROVIDERS chose.
+  defp chosen_options({:answered, body}) when is_map(body) do
+    chosen = SignInCore.chosen_providers()
+
+    {:answered,
+     body
+     |> Map.put("oauth", Enum.filter(List.wrap(body["oauth"]), &(&1 in chosen)))
+     |> Map.put("apple", body["apple"] == true and "apple" in chosen)
+     |> Map.put("google", body["google"] == true and "google" in chosen)}
+  end
+
+  defp chosen_options(other), do: other
 
   defp reply({:answered, body}, conn), do: send_json(conn, 200, body)
   defp reply({:refused, status, code, message}, conn), do: problem(conn, status, code, message)
@@ -89,9 +114,21 @@ defmodule BdStarterWeb.BdCustomerAuthController do
     })
   end
 
-  # ── "Continue with Google / Apple / GitHub / Discord" ──────────────────────
+  # ── "Continue with Google / Apple / GitHub / Discord" ─────────────────────────
 
   defp oauth_start(%{method: "GET"} = conn, client, provider) when provider in @providers do
+    if provider in SignInCore.chosen_providers(),
+      do: start_provider(conn, client, provider),
+      else: problem(conn, 404, "not_found", "Not found.")
+  end
+
+  defp oauth_start(%{method: "GET"} = conn, _client, _provider),
+    do: problem(conn, 404, "not_found", "Not found.")
+
+  defp oauth_start(conn, _client, provider),
+    do: problem(conn, 405, "method_not_allowed", "Use GET for customer/oauth/#{provider}.")
+
+  defp start_provider(conn, client, provider) do
     return_to = same_path(conn.params["returnTo"]) || "/my-account"
     verifier = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
     challenge = Base.url_encode64(:crypto.hash(:sha256, verifier), padding: false)
@@ -127,12 +164,6 @@ defmodule BdStarterWeb.BdCustomerAuthController do
         })
     end
   end
-
-  defp oauth_start(%{method: "GET"} = conn, _client, _provider),
-    do: problem(conn, 404, "not_found", "Not found.")
-
-  defp oauth_start(conn, _client, provider),
-    do: problem(conn, 405, "method_not_allowed", "Use GET for customer/oauth/#{provider}.")
 
   defp oauth_callback(%{method: "GET"} = conn, client) do
     params = conn.params

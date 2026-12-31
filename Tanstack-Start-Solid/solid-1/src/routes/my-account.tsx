@@ -1,10 +1,22 @@
-import { BdSignIn } from "@businessdash/sdk/solid";
+import {
+	BdSignIn,
+	createPaywall, // [bd-line:subscriptions]
+} from "@businessdash/sdk/solid";
 import { createFileRoute } from "@tanstack/solid-router";
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import {
+	jobGroups,
+	jobLine,
+	jobName,
+	jobsNotice,
+	REVIEW_FAILED,
+	REVIEW_THANKS,
+	shortDate, // [bd-line:subscriptions]
+} from "../lib/account-work";
 import {
 	changePlan, // [bd-line:subscriptions]
 	getMyAccount,
-	type MyAccountData, // [bd-line:subscriptions]
+	type MyAccountData,
 	submitCustomerReview,
 } from "../lib/bd-server-fns";
 
@@ -54,6 +66,13 @@ function MyAccount() {
 				<div class="bd-section__lead">
 					<span class="bd-section__eyebrow">Account</span>
 					<h1 class="bd-section__title">My account</h1>
+					<Show when={session()}>
+						<p class="bd-section__sub">
+							{session()?.firstName
+								? `Welcome back, ${session()?.firstName}.`
+								: "Your jobs, quotes, and invoices live here."}
+						</p>
+					</Show>
 				</div>
 
 				<Show
@@ -112,7 +131,7 @@ function MyAccount() {
 						<PlanCard plan={data().plan} />
 						{/* [/bd:subscriptions] */}
 
-						<ReviewForm />
+						<Jobs work={work()} />
 
 						<p style="margin-top: 2rem; font-size: 0.875rem;">
 							<a
@@ -129,38 +148,23 @@ function MyAccount() {
 	);
 }
 
-function WorkSummary(props: { work: unknown }) {
-	const w = props.work as {
-		unlinked?: boolean;
-		summary?: {
-			openJobCount: number;
-			pendingQuoteCount: number;
-			unpaidInvoiceCount: number;
-			awaitingSignatureCount: number;
-		};
-	} | null;
+function WorkSummary(props: { work: MyAccountData["work"] }) {
+	const w = () => props.work;
 	return (
-		<Show
-			when={w && !w.unlinked}
-			fallback={
-				<div class="bd-empty" style="margin: 0;">
-					No work records are linked to this account yet.
-				</div>
-			}
-		>
+		<Show when={w() && !w()?.unlinked}>
 			<div class="bd-grid-4">
-				<Stat label="Open jobs" value={w?.summary?.openJobCount ?? 0} />
+				<Stat label="Open jobs" value={w()?.summary?.openJobCount ?? 0} />
 				<Stat
 					label="Pending quotes"
-					value={w?.summary?.pendingQuoteCount ?? 0}
+					value={w()?.summary?.pendingQuoteCount ?? 0}
 				/>
 				<Stat
 					label="Unpaid invoices"
-					value={w?.summary?.unpaidInvoiceCount ?? 0}
+					value={w()?.summary?.unpaidInvoiceCount ?? 0}
 				/>
 				<Stat
 					label="Awaiting signature"
-					value={w?.summary?.awaitingSignatureCount ?? 0}
+					value={w()?.summary?.awaitingSignatureCount ?? 0}
 				/>
 			</div>
 		</Show>
@@ -180,111 +184,111 @@ function Stat(props: { label: string; value: number }) {
 	);
 }
 
-function ReviewForm() {
-	const [rating, setRating] = createSignal(5);
-	const [title, setTitle] = createSignal("");
-	const [body, setBody] = createSignal("");
+/** The review form in a job's card. */
+function ReviewForm(props: { jobId: string }) {
 	const [busy, setBusy] = createSignal(false);
-	const [done, setDone] = createSignal<string | null>(null);
+	const [done, setDone] = createSignal(false);
 	const [error, setError] = createSignal<string | null>(null);
 
-	async function submit(e: Event) {
-		e.preventDefault();
-		if (!body().trim()) {
-			setError("Please write a few words.");
-			return;
-		}
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		const form = new FormData(event.currentTarget as HTMLFormElement);
 		setBusy(true);
 		setError(null);
 		const res = await submitCustomerReview({
-			data: { rating: rating(), title: title() || undefined, body: body() },
-		});
+			data: {
+				rating: Number(form.get("rating")),
+				title: String(form.get("title") ?? "") || undefined,
+				body: String(form.get("body") ?? ""),
+				jobId: props.jobId,
+			},
+		}).catch(() => ({ ok: false as const, error: REVIEW_FAILED }));
 		setBusy(false);
-		if (res.ok) {
-			setDone(
-				`Thanks! Your review was submitted (${res.status}) and will appear once approved.`,
-			);
-			setBody("");
-			setTitle("");
-		} else {
-			setError(res.error);
-		}
+		if (res.ok) setDone(true);
+		else setError(res.error);
 	}
 
 	return (
-		<div class="bd-card" style="padding: 1.5rem; margin-top: 1.5rem;">
-			<h2 style="font-size: 1.15rem; margin-bottom: 1rem;">Leave a review</h2>
-			<Show
-				when={!done()}
-				fallback={
-					<div style="color: var(--success); background: var(--success-bg); padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.9rem;">
-						{done()}
-					</div>
-				}
-			>
-				<form
-					onSubmit={submit}
-					style="display: flex; flex-direction: column; gap: 1rem;"
-				>
-					<div>
-						<label class="bd-label" for="rating">
-							Rating
-						</label>
-						<select
-							id="rating"
-							class="bd-select"
-							value={String(rating())}
-							onChange={(e) => setRating(Number(e.currentTarget.value))}
-						>
-							<option value="5">★★★★★ (5)</option>
-							<option value="4">★★★★ (4)</option>
-							<option value="3">★★★ (3)</option>
-							<option value="2">★★ (2)</option>
-							<option value="1">★ (1)</option>
-						</select>
-					</div>
-					<div>
-						<label class="bd-label" for="review-title">
-							Title (optional)
-						</label>
-						<input
-							id="review-title"
-							class="bd-input"
-							value={title()}
-							onInput={(e) => setTitle(e.currentTarget.value)}
-						/>
-					</div>
-					<div>
-						<label class="bd-label" for="review-body">
-							Your review
-						</label>
-						<textarea
-							id="review-body"
-							class="bd-textarea"
-							value={body()}
-							onInput={(e) => setBody(e.currentTarget.value)}
-						/>
-					</div>
-					<button type="submit" class="bd-btn" disabled={busy()}>
-						{busy() ? "Submitting…" : "Submit review"}
-					</button>
-					<Show when={error()}>
-						<div style="color: var(--danger); background: var(--danger-bg); padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.9rem;">
-							{error()}
-						</div>
-					</Show>
-				</form>
-			</Show>
-		</div>
+		<Show
+			when={!done()}
+			fallback={<p class="account-job__sent">{REVIEW_THANKS}</p>}
+		>
+			<form class="account-job__form" onSubmit={submit}>
+				<label>
+					<span class="bd-label">Rating</span>
+					<select class="bd-select" name="rating">
+						<For each={[5, 4, 3, 2, 1]}>
+							{(n) => (
+								<option value={n}>
+									{"★".repeat(n)} ({n})
+								</option>
+							)}
+						</For>
+					</select>
+				</label>
+				<label>
+					<span class="bd-label">Title (optional)</span>
+					<input class="bd-input" maxlength={200} name="title" />
+				</label>
+				<label>
+					<span class="bd-label">Your review</span>
+					<textarea class="bd-textarea" maxlength={5000} name="body" required />
+				</label>
+				<button class="bd-btn" disabled={busy()} type="submit">
+					{busy() ? "Submitting…" : "Submit review"}
+				</button>
+				<Show when={error()}>
+					<p class="account-job__error">{error()}</p>
+				</Show>
+			</form>
+		</Show>
+	);
+}
+
+/** Their current and past jobs, or why there are none to list. */
+function Jobs(props: { work: MyAccountData["work"] }) {
+	return (
+		<Show
+			when={!jobsNotice(props.work)}
+			fallback={
+				<div class="bd-empty account__section">{jobsNotice(props.work)}</div>
+			}
+		>
+			<For each={jobGroups(props.work?.jobs ?? [])}>
+				{(group) => (
+					<section class="account__section">
+						<h2 class="account__sectionTitle">{group.title}</h2>
+						<ul class="account__list">
+							<For each={group.jobs}>
+								{(job) => (
+									<li class="bd-card account-job">
+										<div class="account-job__head">
+											<div>
+												<h3>{jobName(job)}</h3>
+												<p class="account-job__meta">{jobLine(job)}</p>
+											</div>
+											<span
+												class={`bd-badge ${group.completed ? "" : "bd-badge--active"}`}
+											>
+												{group.completed ? "Completed" : "In progress"}
+											</span>
+										</div>
+										<details class="account-job__review">
+											<summary>★ Leave a review</summary>
+											<ReviewForm jobId={job.id} />
+										</details>
+									</li>
+								)}
+							</For>
+						</ul>
+					</section>
+				)}
+			</For>
+		</Show>
 	);
 }
 
 // [bd:subscriptions]
-function formatDate(iso: string): string {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-		new Date(iso),
-	);
-}
 
 /** The customer's plan, with Cancel, or Keep my plan while a cancel is pending. */
 function PlanCard(props: { plan: MyAccountData["plan"] }) {
@@ -298,6 +302,10 @@ function PlanCard(props: { plan: MyAccountData["plan"] }) {
 	const [error, setError] = createSignal<string | null>(null);
 	const cancelPending = () =>
 		change()?.cancelAtPeriodEnd ?? props.plan?.cancelledButActive ?? false;
+	// One answer for the whole site, kept in the browser, and asked again when
+	// the customer comes back from checkout.
+	const access = createPaywall();
+	const isMember = () => access()?.allowed ?? props.plan?.hasAccess ?? false;
 	const until = () => change()?.accessUntil ?? props.plan?.expiresAt ?? null;
 
 	async function toggle() {
@@ -324,12 +332,7 @@ function PlanCard(props: { plan: MyAccountData["plan"] }) {
 			<Show
 				when={props.plan?.hasAccess}
 				fallback={
-					<>
-						<p style="color: var(--text-muted);">You don't have a plan yet.</p>
-						<a class="bd-btn" href="/subscriptions">
-							See plans
-						</a>
-					</>
+					<p style="color: var(--text-muted);">You don't have a plan yet.</p>
 				}
 			>
 				<div style="font-weight: 700; color: var(--title);">
@@ -348,9 +351,9 @@ function PlanCard(props: { plan: MyAccountData["plan"] }) {
 				>
 					<p style="color: var(--text-muted);">
 						{cancelPending()
-							? `It won't renew. You keep everything${until() ? ` until ${formatDate(until() ?? "")}` : ""}.`
+							? `It won't renew. You keep everything${until() ? ` until ${shortDate(until())}` : ""}.`
 							: until()
-								? `Renews ${formatDate(until() ?? "")}.`
+								? `Renews ${shortDate(until())}.`
 								: "Renews automatically."}
 					</p>
 					<button
@@ -362,6 +365,18 @@ function PlanCard(props: { plan: MyAccountData["plan"] }) {
 						{cancelPending() ? "Keep my plan" : "Cancel plan"}
 					</button>
 				</Show>
+			</Show>
+			<Show
+				when={isMember()}
+				fallback={
+					<a class="bd-btn" href="/subscriptions">
+						See plans
+					</a>
+				}
+			>
+				<a class="bd-btn bd-btn--ghost" href="/members">
+					Members
+				</a>
 			</Show>
 			<Show when={error()}>
 				<div style="color: var(--danger); font-size: 0.9rem;">{error()}</div>

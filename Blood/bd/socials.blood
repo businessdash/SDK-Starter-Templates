@@ -1,0 +1,50 @@
+/// Social links. The platform table (`social_platforms`) is generated from the
+/// JS SDK, so every starter makes the same link from the same stored handle.
+namespace bd
+
+pub struct SocialProfile { key: str, label: str, icon_slug: Option<str>, url: str }
+
+/// Owners type these by hand: `https://instagram.com/acme`, `acme`, `@acme`
+/// or `instagram.com/acme`. A full link is left alone, a known platform gets
+/// its prefix, and anything else is taken for a bare domain.
+pub fn social_href(value: str, platform: SocialPlatform) -> str {
+    let v = txt.trim(value)
+    let low = v.ascii_lower_str()
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("mailto:") || low.starts_with("tel:") {
+        return v
+    }
+    if platform.href_prefix is .Some(prefix) {
+        let handle = v.strip_prefix("@") ?? v.clone()
+        return "$prefix$handle"
+    }
+    let bare = v.clone()
+    while bare.starts_with("/") { bare = bare.strip_prefix("/") ?? "" }
+    "https://$bare"
+}
+
+/// A company profile's `socials` as a list to draw, in the table's order, so
+/// the row doesn't reshuffle when an unrelated field changes. Empty values and
+/// unknown keys are left out.
+pub fn resolve_socials(socials: js.Ref) -> Vec<SocialProfile> {
+    let out: Vec<SocialProfile> = []
+    for p in social_platforms() {
+        for key in socials.keys() {
+            let value = txt.trim(socials.k(key).s())
+            if value.len() == 0 || !key.eq_ignore_ascii_case(p.key) { continue }
+            out.push(SocialProfile { key: p.key.clone(), label: p.label.clone(), icon_slug: p.icon_slug.clone(), url: social_href(value, p) })
+            break
+        }
+    }
+    out
+}
+
+test "social links" {
+    let v = js.parse("""
+        {"twitterx":"@acme","instagram":"https://instagram.com/x","bluesky":"//acme.bsky.social","nope":"x","yelp":" "}
+        """) ?? js.obj()
+    let links = resolve_socials(v.r())
+    assert links.len() == 3
+    assert links[0].url == "https://instagram.com/x"
+    assert links[1].url == "https://x.com/acme"
+    assert links[2].url == "https://acme.bsky.social"
+}

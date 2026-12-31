@@ -1,5 +1,7 @@
 <?php
 
+use App\Bd\BdServiceProvider;
+use App\Http\Middleware\Paywall;
 use App\Support\PhpSecurity;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -10,7 +12,11 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         health: '/up',
     )
+    ->withProviders([BdServiceProvider::class])
     ->withMiddleware(function (Middleware $middleware) {
+        // Routes for paying customers: ->middleware('paywall:pro').
+        $middleware->alias(['paywall' => Paywall::class]);
+
         // The revalidate webhook is a server-to-server call authenticated by
         // HMAC over the raw body, not by session — there is no CSRF token to
         // present, and requiring one would reject every legitimate event.
@@ -21,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             'api/bd/revalidate',
             'api/bd-auth/customer/*',
+            'api/bd-auth/access/*',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

@@ -82,7 +82,7 @@ struct MyPost: View {
             BlogFilters(categories: [], tags: ["gear"], categoryID: nil, tag: nil, onCategory: { _ in }, onTag: { _ in })
             PostCard(post: post, lead: true)
             PostMeta(post: post, minutes: 3)
-            PostBodyView(blocks: PostBlocks.from(post.content))
+            PostBodyView(blocks: PostBlocks.from(post.content), slug: post.slug)
             PostCTA(post: post)
             PostTags(tags: post.tags)
             LikeButton(signedIn: false, likes: PostLikes(liked: false, likesCount: 2), onToggle: {}, onSignIn: {})

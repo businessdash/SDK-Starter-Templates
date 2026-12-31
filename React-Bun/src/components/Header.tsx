@@ -1,3 +1,4 @@
+import { BdLogo } from "@businessdash/sdk/react";
 import { Link } from "../lib/router";
 
 export function Header() {
@@ -5,7 +6,7 @@ export function Header() {
 		<header className="app-header">
 			<div className="app-header__inner">
 				<Link className="app-header__brand" to="/">
-					Your Business
+					<BdLogo height={32}>Your Business</BdLogo>
 				</Link>
 				<nav>
 					{/* [bd:store] */}

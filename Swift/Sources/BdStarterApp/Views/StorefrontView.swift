@@ -1,3 +1,4 @@
+import BdBrand
 import BusinessDashKit
 import SwiftUI
 
@@ -12,11 +13,15 @@ public struct StorefrontView: View {
     @Environment(BdEnvironment.self) private var bd
     @State private var model = StorefrontViewModel()
     @State private var showingFilters = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    // Two cards across a small phone; fewer, wider ones when the text is large.
+    @ScaledMetric private var phoneCard: CGFloat = 136
+    @ScaledMetric private var wideCard: CGFloat = 190
 
     public init() {}
 
     public var body: some View {
-        LoadableView(state: model.state) { listing in
+        LoadableView(state: model.state, retry: model.load) { listing in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let summary = model.reviewSummary {
@@ -43,7 +48,7 @@ public struct StorefrontView: View {
                                 : "Add and publish products in the BD dashboard and they'll appear here.")
                         )
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 14)], spacing: 18) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: min(sizeClass == .compact ? phoneCard : wideCard, 280)), spacing: 14, alignment: .top)], spacing: 18) {
                             ForEach(listing.products) { product in
                                 NavigationLink {
                                     ProductDetailView(productID: product.id)
@@ -52,7 +57,7 @@ public struct StorefrontView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .overlay(alignment: .topTrailing) {
-                                    SaveButtons(product: SavedProduct(product), compact: true).padding(6)
+                                    SaveButtons(product: SavedProduct(product), compact: true)
                                 }
                             }
                         }
@@ -61,9 +66,29 @@ public struct StorefrontView: View {
                 .padding()
             }
         }
+        // Loading or not, the compare bar stays at the bottom.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Shop")
         .searchable(text: $model.filters.search, prompt: "Search products")
         .toolbar {
+            // The business's logo, once there's one (BdBrand keeps it current).
+            if let client = bd.client, BdLogos.shared.image(.app, client: client) != nil {
+                ToolbarItem(placement: .navigation) {
+                    BdLogo(.app, client: client)
+                        .frame(width: 32, height: 32)
+                        .clipShape(.rect(cornerRadius: 8))
+                }
+                #if !os(visionOS)
+                .sharedBackgroundVisibility(.hidden)
+                #endif
+            }
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink {
+                    PlansView()
+                } label: {
+                    Label("Plans", systemImage: "star.circle")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 NavigationLink {
                     WishlistView()

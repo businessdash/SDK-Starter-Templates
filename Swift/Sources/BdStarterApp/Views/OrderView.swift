@@ -16,30 +16,37 @@ struct OrderView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                if !loaded {
-                    ProgressView()
-                } else if status?.isPaid == true {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 54)).foregroundStyle(.green)
-                    Text("Thank you for your order").font(.title2.bold())
-                    Text(status?.customerEmail.map { "Your payment went through. A receipt is on its way to \($0)." }
-                        ?? "Your payment went through.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Image(systemName: "clock").font(.system(size: 54)).foregroundStyle(.secondary)
-                    Text("Your order").font(.title2.bold())
-                    Text("We're confirming your payment. You'll get an email when it's done.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 16) {
+                    if !loaded {
+                        ProgressView()
+                    } else if status?.isPaid == true {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 54)).foregroundStyle(.green)
+                        Text("Thank you for your order").font(.title2.bold()).multilineTextAlignment(.center)
+                        Text(status?.customerEmail.map { "Your payment went through. A receipt is on its way to \($0)." }
+                            ?? "Your payment went through.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "clock").font(.system(size: 54)).foregroundStyle(.secondary)
+                        Text("Your order").font(.title2.bold()).multilineTextAlignment(.center)
+                        Text("We're confirming your payment. You'll get an email when it's done.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        bd.tab = .shop
+                        dismiss()
+                    } label: {
+                        Text("Continue shopping").touchSized()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                Button("Continue shopping") {
-                    bd.tab = .shop
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
+                .padding(32)
+                .readablePage(520)
             }
-            .padding(32)
+            .defaultScrollAnchor(.center, for: .alignment)
+            .sheetSize()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }

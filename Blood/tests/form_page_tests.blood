@@ -1,0 +1,375 @@
+/// The form page end to end, against a stand-in for Business Dash.
+namespace web
+
+const KEY: str = "sk_test_never_shown"
+
+fn test_settings() -> bd.Settings {
+    bd.Settings { client: .Some(bd.Client { base_url: "https://bd.test/api/package/v1", api_key: KEY, site_id: "site 1", origin: "https://shop.test" }), origin: "https://shop.test" }
+}
+
+/// The first of `wants` that isn't in `text`, or "".
+fn lacks(text: str, wants: [str]) -> str { for w in wants { if !text.contains(w) { return w.clone() } }; "" }
+
+fn post_of(values: [(str, str)]) -> Option<forms.Post> {
+    let p = forms.no_post()
+    for v in values { p.add(v.0, v.1) }
+    .Some(p)
+}
+
+/// One field of every type the platform publishes.
+priv const EVERY: str = """
+    {"id":"f","slug":"every","name":"Every <field>","settings":{},"businessFunctions":[],"fields":[
+    {"id":"title","type":"title","label":"T <i>"},{"id":"sub","type":"subtitle","label":"S"},{"id":"sep","type":"separator"},
+    {"id":"rich","type":"richtext","content":"<p onclick=\\"x()\\">Hi <script>alert(1)</script></p>"},{"id":"img","type":"image","imageConfig":{"src":"javascript:alert(1)","alt":"\\"><b>"}},
+    {"id":"list","type":"bullet_list","listConfig":{"title":"L","items":[{"text":"<one>"}]}},
+    {"id":"tab","type":"table","tableConfig":{"columns":[{"header":"A","type":"check"},{"header":"B"}],"rows":[{"cells":["yes","<two>"]}]}},
+    {"id":"text","type":"text","label":"First name","key":"firstName"},{"id":"area","type":"textarea","label":"Area"},{"id":"html","type":"rich_text_input","label":"Html"},
+    {"id":"sel","type":"select","label":"Sel","options":["a","b\\"c"]},{"id":"rad","type":"radio","label":"Rad","options":["a","b"]},{"id":"chk","type":"checkbox","label":"Chk","options":["a","b","c"]},
+    {"id":"svc","type":"service_selector","label":"Svc","serviceConfig":{"options":[{"id":"s1","title":"Mow","estimatedHours":2}]}},
+    {"id":"boo","type":"boolean","label":"Boo"},{"id":"dat","type":"date","label":"Dat"},{"id":"ema","type":"email","label":"Ema"},{"id":"pho","type":"phone","label":"Pho"},
+    {"id":"num","type":"number","label":"Num"},{"id":"cur","type":"currency","label":"Cur"},{"id":"stp","type":"stepper","label":"Stp"},{"id":"sli","type":"slider","label":"Sli","sliderConfig":{"min":1,"max":9}},
+    {"id":"sta","type":"star_rating","label":"Sta"},{"id":"hap","type":"happiness_rating","label":"Hap"},{"id":"col","type":"color_picker","label":"Col","options":["#fff","red;x:y"]},
+    {"id":"car","type":"choice_cards","label":"Car","choiceConfig":{"mode":"multi","options":[{"label":"x"},{"label":"y"}]}},
+    {"id":"ran","type":"date_range","label":"Ran"},{"id":"mon","type":"month_year","label":"Mon"},{"id":"tim","type":"time_picker","label":"Tim"},
+    {"id":"blk","type":"time_picker","label":"Blk","timeConfig":{"mode":"time_block"}},{"id":"app","type":"time_picker","label":"App","timeConfig":{"mode":"appointment"}},
+    {"id":"sch","type":"schedule","label":"Sch"},{"id":"boo2","type":"schedule","label":"Book","scheduleConfig":{"mode":"auto"}},
+    {"id":"nam","type":"name","label":"Nam"},{"id":"adr","type":"address","label":"Adr"},{"id":"lnk","type":"url","label":"Lnk"},{"id":"pic","type":"image_input","label":"Pic"},
+    {"id":"ico","type":"icon_select","label":"Ico"},{"id":"tag","type":"tags","label":"Tag"},{"id":"mea","type":"measurement","label":"Mea"},
+    {"id":"cal","type":"calculation","label":"Cal","calculationConfig":{"formula":"n * 2","inputMap":[{"variable":"n","fieldId":"num"}]}},
+    {"id":"rec","type":"collection_select","label":"Rec"},
+    {"id":"rep","type":"multi_populator","label":"Rep","children":[{"id":"kid","type":"text","label":"Kid","required":true},{"id":"doc","type":"file_upload","label":"Doc"}]},
+    {"id":"fil","type":"file_upload","label":"Fil","fileConfig":{"maxFiles":2,"allowedTypes":["text/plain"]}},
+    {"id":"cond","type":"condition_block","conditionRule":{"fieldId":"rad","operator":"eq","value":"b"},"children":[{"id":"why","type":"text","label":"Why","required":true}]},
+    {"id":"sig","type":"credit_card","label":"Card","paymentConfig":{"mode":"deposit","amountCents":2550,"description":"<i>Hold</i>"}},{"id":"new","type":"from_the_future","label":"New"}]}
+    """
+
+/// Every field answered, as a browser would post it.
+fn every_answer() -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [
+        ("f.text", "<b>\"Jo'"), ("f.area", "</textarea><script>"), ("f.html", "x"), ("f.sel", "b\"c"), ("f.rad", "a"), ("f.chk", "a"), ("f.chk", "c"), ("f.svc", "s1")
+        ("f.boo", "false"), ("f.boo", "true"), ("f.dat", "2026-01-02"), ("f.ema", "a@b.co"), ("f.pho", "(555) 123-4567"), ("f.num", "21"), ("f.cur", "4.5"), ("f.stp", "3"), ("f.sli", "7")
+        ("f.sta", "4"), ("f.hap", "0"), ("f.col", "#fff"), ("f.car", "y"), ("f.ran.start", "2026-01-01"), ("f.ran.end", "2026-01-03"), ("f.mon", "2026-05"), ("f.tim", "09:30")
+        ("f.blk.start", "09:00"), ("f.blk.end", "10:00"), ("f.app.date", "2026-01-02"), ("f.app.time", "11:00"), ("f.sch.asap", "true"), ("f.sch.days", "mon"), ("f.sch.times", "morning")
+        ("f.boo2", "2026-01-05T15:00:00Z"), ("f.nam.first", " Ann "), ("f.nam.last", "Lee"), ("f.adr.line1", "1 Main"), ("f.adr.city", "Rome"), ("f.adr.state", "NY"), ("f.adr.zip", "13440")
+        ("f.lnk", "example.com"), ("f.pic", "https://x.test/a.png"), ("f.ico", "calendar-days"), ("f.tag", "a, b"), ("f.mea.value", "2"), ("f.mea.unit", "km"), ("f.rec", "r1")
+        ("f.rep.rows", "2"), ("f.rep.0.kid", "Bo"), ("f.rep.1.kid", "Cy"), ("f.rep.0.kid.~", "1"), ("f.rep.1.kid.~", "1"), ("f.rep.0.doc.~", "1"), ("f.rep.1.doc.~", "1"), ("f.new", "later")
+    ]
+    for id in ["text", "area", "html", "sel", "rad", "chk", "svc", "boo", "dat", "ema", "pho", "num", "cur", "stp", "sli", "sta", "hap", "col", "car", "ran", "mon", "tim", "blk", "app", "sch", "boo2", "nam", "adr", "lnk", "pic", "ico", "tag", "mea", "rec", "rep", "fil", "why", "sig", "new"] { out.push(("f.$id.~", "1")) }
+    out
+}
+
+fn answer_with(more: [(str, str)]) -> Vec<(str, str)> { let out = every_answer(); for m in more { out.push((m.0.clone(), m.1.clone())) }; out }
+
+test "every field type draws, posts and submits" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        http.ClientStubCtrl.on_get("/api/package/v1/forms/every", 200, EVERY)
+        http.ClientStubCtrl.on_get("/api/package/v1/forms/every/collection-options", 200, "{\"options\":[{\"value\":\"r1\",\"label\":\"One <1>\"},{\"value\":7}]}")
+        http.ClientStubCtrl.on_get("/api/package/v1/forms/every/schedule-slots", 200, "{\"slots\":[{\"startAt\":\"2026-01-05T15:00:00Z\"}]}")
+        http.ClientStubCtrl.on_post("/api/package/v1/forms/every", 201, "{\"submissionId\":\"s\"}")
+        http.ClientStubCtrl.on_post("/api/package/v1/forms/every/upload-url", 200, "{\"uploadUrl\":\"https://files.test/put?sig=1\",\"storageId\":\"st1\",\"publicUrl\":\"https://files.test/a\"}")
+        http.ClientStubCtrl.on_put("/put", 200, "")
+
+        let first = first_form("every", FormOptions {}).into_str()
+        assert lacks(first, ["Every &lt;field&gt;", "T &lt;i&gt;"]) == ""
+        assert lacks(first, ["<option value=\"b&quot;c\"", "<option value=\"km\"", "<option value=\"09:30\" >9:30 AM</option>", "value=\"2026-01-05T15:00:00Z\"", "<bd-local-time data-at=\"2026-01-05T15:00:00Z\">Mon, Jan 5, ", "Deposit · 25.50 USD", "&lt;i&gt;Hold", "Card entry isn't set up"]) == ""
+        assert !first.contains("onclick") && !first.contains("<script") && !first.contains("javascript:")
+        assert lacks(first, ["&lt;one&gt;", "&lt;two&gt;", "One &lt;1&gt;"]) == ""
+        assert !first.contains("color: red")
+        assert lacks(first, ["autocomplete=\"given-name\""]) == ""
+        assert !first.contains(KEY)
+        for id in ["text", "chk", "svc", "sch", "boo2", "mon", "rep", "fil", "new"] { assert lacks(first, ["name=\"f.$id.~\""]) == "" }
+
+        // A change: the calculation is worked out and nothing is scolded.
+        let changed = run_form("every", post_of(answer_with([("_action", "")])), FormOptions {}).into_str()
+        assert changed.contains(">42</output>")
+        assert !changed.contains("bd-field--error")
+        assert changed.contains("&lt;b&gt;&quot;Jo") && changed.contains("&lt;/textarea&gt;")
+        assert !changed.contains("<script")
+
+        // A picked file waits here, by token, until submit.
+        let with_file = post_of(answer_with([("_action", "")])) ?? forms.no_post()
+        with_file.files.insert("f.fil.add", [forms.Picked { name: "a.txt", mime: "text/plain", data: [65, 66] }, forms.Picked { name: "b.exe", mime: "application/x", data: [1] }])
+        let held = run_form("every", .Some(with_file), FormOptions {}).into_str()
+        assert held.contains("a.txt") && held.contains("sends with the form")
+        assert held.contains("File type not allowed: application/x")
+        let mark = "&quot;token&quot;:&quot;"
+        let from = held.find(mark)? + mark.len()
+        let token = (held.get_view(from, from + 32) ?? "").to_owned()
+        assert Desk.held(token, std.sys.Clock.now()).is_some()
+
+        http.ClientStubCtrl.clear_requests()
+        let sent = run_form("every", post_of(answer_with([("_action", "submit"), ("f.fil", "[{\"pending\":true,\"token\":\"$token\",\"name\":\"a.txt\",\"size\":2}]")])), FormOptions {}).into_str()
+        assert sent.contains("Thanks, we got it.")
+        assert Desk.held(token, std.sys.Clock.now()).is_none()
+        let body = js.obj()
+        for r in http.ClientStubCtrl.requests() {
+            if r.url.contains("files.test") { assert r.headers.get("authorization").is_none() } else { assert r.headers.get("authorization") == .Some("Bearer $KEY") && r.headers.get("x-bd-client") == .Some("blood/1") }
+            if r.url.ends_with("/forms/every") && r.method is .Post { if r.body is .Json { data } { body = js.parse(data) ?? js.obj() } }
+        }
+        let data = body.k("data")
+        assert data.k("firstName").s() == "<b>\"Jo'"
+        assert data.k("chk").own().json() == "[\"a\",\"c\"]" && data.k("svc").own().json() == "[\"s1\"]" && data.k("car").own().json() == "[\"y\"]"
+        assert data.k("boo").yes() && data.k("num").num() == .Some(21.0) && data.k("cal").num() == .Some(42.0) && data.k("hap").num() == .Some(0.0)
+        assert data.k("mea").k("base").num() == .Some(2000.0)
+        assert data.k("nam").k("full").s() == "Ann Lee"
+        assert data.k("sch").own().json() == "{\"asap\":true,\"days\":[\"mon\"],\"times\":[\"morning\"]}"
+        assert data.k("boo2").k("slotStartAt").s() == "2026-01-05T15:00:00Z"
+        assert data.k("rep").len() == 2 && data.k("rep").at(1).k("kid").s() == "Cy"
+        assert data.k("fil").at(0).k("storageId").s() == "st1"
+        assert body.k("source").s() == "blood-starter"
+    }
+}
+
+test "steps, rows, conditions and the platform's own errors" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(read_sample_text(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        // The sample: three steps. Next checks the first.
+        let one: Vec<(str, str)> = [("_action", "next"), ("_step", "0"), ("f.who.~", "1"), ("f.who", ""), ("f.by.~", "1"), ("f.by", "b")]
+        let stuck = run_form("demo", post_of(one), FormOptions {}).into_str()
+        assert stuck.contains("Who is required.") && stuck.contains("name=\"_step\" value=\"0\"")
+        // The condition shows the reason box, and it is required too.
+        assert stuck.contains("Why is required.")
+        // Fixing one box clears it, and leaves the other marked.
+        let fixing = run_form("demo", post_of([("_errors", "who,why"), ("f.who.~", "1"), ("f.who", "Al"), ("f.by.~", "1"), ("f.by", "b")]), FormOptions {}).into_str()
+        assert !fixing.contains("Who is required.") && fixing.contains("Why is required.")
+        let moved = run_form("demo", post_of([("_action", "next"), ("_step", "0"), ("f.who.~", "1"), ("f.who", "Al"), ("f.by.~", "1"), ("f.by", "a")]), FormOptions {}).into_str()
+        assert moved.contains("name=\"_step\" value=\"1\"")
+        // Enter on the first step means Next, never Submit.
+        assert run_form("demo", post_of([("_action", "default"), ("f.who.~", "1"), ("f.who", "Al")]), FormOptions {}).into_str().contains("name=\"_step\" value=\"1\"")
+        assert run_form("demo", post_of([("_action", "back"), ("_step", "1")]), FormOptions {}).into_str().contains("name=\"_step\" value=\"0\"")
+        assert run_form("demo", post_of([("_action", "step:0"), ("_step", "1")]), FormOptions {}).into_str().contains("name=\"_step\" value=\"0\"")
+        // Submit on the last step goes back to the first problem.
+        assert run_form("demo", post_of([("_action", "submit"), ("_step", "1")]), FormOptions {}).into_str().contains("name=\"_step\" value=\"0\"")
+
+        let rows = run_form("demo", post_of([("_action", "add-row:kids"), ("_step", "1"), ("f.kids.~", "1"), ("f.kids.rows", "1"), ("f.kids.0.kid.~", "1"), ("f.kids.0.kid", "Bo")]), FormOptions {}).into_str()
+        assert rows.contains("name=\"f.kids.rows\" value=\"2\"") && rows.contains("name=\"f.kids.1.kid\"")
+        let fewer = run_form("demo", post_of([("_action", "remove-row:kids:0"), ("_step", "1"), ("f.kids.~", "1"), ("f.kids.rows", "2"), ("f.kids.0.kid.~", "1"), ("f.kids.0.kid", "Bo"), ("f.kids.1.kid.~", "1"), ("f.kids.1.kid", "Cy")]), FormOptions {}).into_str()
+        assert fewer.contains("value=\"Cy\"") && !fewer.contains("value=\"Bo\"")
+
+        // Nothing went out for the sample.
+        assert http.ClientStubCtrl.request_count() == 0
+
+        http.ClientStubCtrl.on_get("/api/package/v1/forms/one", 200, "{\"fields\":[{\"id\":\"e1\",\"type\":\"email\",\"label\":\"Email\",\"key\":\"mail\"}]}")
+        http.ClientStubCtrl.on_post("/api/package/v1/forms/one", 422, "{\"error\":\"validation_failed\",\"issues\":[{\"id\":\"mail\",\"reason\":\"business_email\"}]}")
+        let refused = run_form("one", post_of([("_action", "submit"), ("f.e1.~", "1"), ("f.e1", "a@b.co")]), FormOptions {}).into_str()
+        assert refused.contains("id=\"bd-one-e1-error\">Please use your work email address.")
+
+        // The gate answers 200 and saves nothing: that is not a success.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_post("/api/package/v1/forms/one", 200, "{\"available\":false,\"message\":\"Not on this plan\"}")
+        let shut = run_form("one", post_of([("_action", "submit"), ("f.e1.~", "1"), ("f.e1", "a@b.co")]), FormOptions {}).into_str()
+        assert !shut.contains("Thanks") && shut.contains("Not on this plan")
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_error(.Post, .Exact("/api/package/v1/forms/one"), .Timeout { phase: .Connect })
+        let down = run_form("one", post_of([("_action", "submit"), ("f.e1.~", "1"), ("f.e1", "a@b.co")]), FormOptions {}).into_str()
+        assert down.contains("Could not reach BD.")
+    }
+}
+
+fn read_sample_text() -> js.Val {
+    js.parse("""
+        {"id":"demo","name":"Demo","settings":{"isConsecutive":true,"showProgress":true},"fields":[
+        {"id":"s1","type":"input_group","label":"You","children":[{"id":"who","type":"text","label":"Who","required":true},{"id":"by","type":"radio","label":"By","options":["a","b"]},
+        {"id":"c","type":"condition_block","conditionRule":{"fieldId":"by","operator":"eq","value":"b"},"children":[{"id":"why","type":"text","label":"Why","required":true}]}]},
+        {"id":"s2","type":"input_group","label":"More","children":[{"id":"kids","type":"multi_populator","label":"Kids","children":[{"id":"kid","type":"text","label":"Kid"}]}]}]}
+        """) ?? js.obj()
+}
+
+test "hostile posts never stop the server" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(bd.Settings {}), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs } {
+        provide { DeskLive(read_sample("form"), js.obj()) } {
+        let long = "9".repeat(400)
+        let deep = "[".repeat(20_000)
+        for bad in ["-1", "99999999999999999999999", long, "NaN", "Infinity", "1e999", "", "é", "0x", deep, "{\"pending\":true}", "[{\"pending\":true,\"token\":7}]", "[1,null,{}]", "\u{0}", "%", "2026-99-99", "9999-12-31T99:99"] {
+            for action in ["submit", "next", "step:$bad", "remove-row:pages:$bad", "remove-file:files:$bad", "add-row:$bad", "$bad:$bad"] {
+                let post: Vec<(str, str)> = [("_action", action.clone()), ("_step", bad.clone()), ("_errors", bad.clone()), ("_label", bad.clone())]
+                for id in ["name", "email", "phone", "contact_by", "call_time", "address", "service", "features", "industry", "hours", "rate", "start", "brand", "pages", "brief", "files", "rating", "mood", "consent"] {
+                    post.push(("f.$id.~", "1"))
+                    post.push(("f.$id", bad.clone()))
+                    post.push(("f.$id.rows", bad.clone()))
+                }
+                assert run_form("demo", post_of(post), FormOptions {}).into_str().contains("bd-form")
+            }
+        }
+        assert run_form("demo", .Some(forms.no_post()), FormOptions {}).into_str().contains("bd-form")
+        assert run_form("../../etc/passwd", .None, FormOptions {}).into_str().contains("configured (BD_API_KEY")
+    }
+    }
+}
+
+/// The ids drawn more than once, and the radios and checkboxes without one.
+fn id_trouble(text: str) -> str {
+    let out = ""
+    let seen = std.Map.new<str, bool>()
+    for part in text.split(" id=\"") {
+        let .Ok(end) = try part.find("\"") else { continue }
+        let id = (part.get_view(0, end) ?? "").to_owned()
+        if part.starts_with("<") || id.contains("<") { continue }
+        if seen.contains_str(id) { out.push("twice: $id ") }
+        seen.insert(id, true)
+    }
+    for tag in text.split("<input ") {
+        let .Ok(end) = try tag.find(">") else { continue }
+        let one = (tag.get_view(0, end) ?? "").to_owned()
+        if (one.contains("type=\"radio\"") || one.contains("type=\"checkbox\"")) && !one.contains(" id=\"") { out.push("none: $one ") }
+    }
+    out
+}
+
+test "every radio and checkbox has an id of its own" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs } {
+        provide { DeskLive(js.obj(), read_sample("quiz")) } {
+            http.ClientStubCtrl.on_get("/api/package/v1/forms/every", 200, EVERY)
+            let form = id_trouble(first_form("every", FormOptions {}).into_str())
+            assert form == ""
+            let run = open_quiz(.Sample, .None, "").remember ?? ""
+            let quiz = id_trouble(quiz_post(.Sample, run, [("_action", "start")]))
+            assert quiz == ""
+        }
+    }
+}
+
+priv const THREE: str = """
+    {"fields":[{"id":"pic","type":"image_input","label":"Photo","required":true,"imageInputConfig":{"allowedTypes":["image/png"],"maxSize":1}},
+    {"id":"web","type":"image_input","label":"Link","imageInputConfig":{"sources":"url"}},{"id":"up","type":"image_input","label":"Up","imageInputConfig":{"sources":"upload"}},
+    {"id":"ico","type":"icon_select","label":"Icon"},{"id":"few","type":"icon_select","label":"Few","iconConfig":{"allowedIcons":["sun","moon"]}},
+    {"id":"at","type":"schedule","label":"When","scheduleConfig":{"mode":"auto"}},
+    {"id":"rep","type":"multi_populator","label":"Rows","children":[{"id":"shot","type":"image_input","label":"Shot"}]}]}
+    """
+
+const PNG: [u8; 4] = [137, 80, 78, 71]
+
+fn with_picture(values: [(str, str)], box: str, name: str, mime: str, size: u64) -> forms.Post {
+    let p = post_of(values) ?? forms.no_post()
+    let data = PNG.to_vec()
+    while data.len() < size { data.push(0) }
+    p.files.insert(box.clone(), [forms.Picked { name: name.clone(), mime: mime.clone(), data }])
+    p
+}
+
+/// The token of the first held picture on a page.
+fn held_token(page: str) -> str {
+    let .Ok(p) = try page.split_once("&quot;token&quot;:&quot;") else { return "" }
+    (p.after.get_view(0, 32) ?? "").to_owned()
+}
+
+fn stub_three() needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.on_get("/api/package/v1/forms/three", 200, THREE)
+    http.ClientStubCtrl.on_get("/api/package/v1/forms/three/schedule-slots", 200, "{\"slots\":[{\"startAt\":\"2026-01-05T15:00:00Z\"}]}")
+    http.ClientStubCtrl.on_get("/api/icons", 200, "{\"icons\":[\"calendar\",\"calendar-days\",\"hammer\",\"\\\"><script>\",7]}")
+    http.ClientStubCtrl.on_post("/api/package/v1/forms/three", 201, "{}")
+    http.ClientStubCtrl.on_post("/api/package/v1/forms/three/upload-url", 200, "{\"uploadUrl\":\"https://files.test/put\",\"storageId\":\"st1\",\"publicUrl\":\"https://files.test/a.png\"}")
+    http.ClientStubCtrl.on_put("/put", 200, "")
+}
+
+/// What the last submit sent.
+fn sent_data() -> js.Val needs { http.ClientStubCtrl } {
+    let body = js.obj()
+    for r in http.ClientStubCtrl.requests() { if r.url.ends_with("/forms/three") && r.method is .Post { if r.body is .Json { data } { body = js.parse(data) ?? js.obj() } } }
+    body.k("data").own()
+}
+
+test "a picture: picked, held, sent as its address" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        stub_three()
+        let first = first_form("three", FormOptions {}).into_str()
+        assert lacks(first, ["name=\"f.pic.add\"", "accept=\"image/png\"", "name=\"f.pic\"", "name=\"f.web\"", "name=\"f.up.add\"", "accept=\"image/*\"", "name=\"f.rep.0.shot.add\""]) == ""
+        assert !first.contains("name=\"f.web.add\"") && !first.contains("name=\"f.up\"")
+
+        let page = run_form("three", .Some(with_picture([("f.pic.~", "1")], "f.pic.add", "me.png", "image/png", 4)), FormOptions {}).into_str()
+        let held = held_token(page)
+        assert held.len() == 32 && page.contains("me.png") && page.contains("sends with the form") && !page.contains("name=\"f.pic.add\"")
+        assert Desk.held(held, std.sys.Clock.now()).is_some()
+        let kept = "{\"token\":\"$held\",\"name\":\"me.png\"}"
+
+        // A second picture takes the first one's place.
+        let again = run_form("three", .Some(with_picture([("f.pic.~", "1"), ("f.pic.kept", kept)], "f.pic.add", "two.png", "image/png", 4)), FormOptions {}).into_str()
+        assert again.contains("two.png") && Desk.held(held, std.sys.Clock.now()).is_none()
+        let second = held_token(again)
+        let now_kept = "{\"token\":\"$second\",\"name\":\"two.png\"}"
+
+        // A failed upload keeps the picture, and the next try sends it.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_post("/api/package/v1/forms/three/upload-url", 500, "{}")
+        let failed = run_form("three", post_of([("_action", "submit"), ("f.pic.~", "1"), ("f.pic.kept", now_kept.clone())]), FormOptions {}).into_str()
+        assert !failed.contains("Thanks") && failed.contains("bd-three-pic-error") && held_token(failed) == second
+        http.ClientStubCtrl.clear_routes()
+        stub_three()
+        http.ClientStubCtrl.clear_requests()
+        let row = with_picture([("_action", "submit"), ("f.pic.~", "1"), ("f.pic.kept", now_kept.clone()), ("f.rep.~", "1"), ("f.rep.rows", "1"), ("f.rep.0.shot.~", "1")], "f.rep.0.shot.add", "row.png", "image/png", 4)
+        assert run_form("three", .Some(row), FormOptions {}).into_str().contains("Thanks, we got it.")
+        assert Desk.held(second, std.sys.Clock.now()).is_none()
+        let data = sent_data()
+        assert data.k("pic").s() == "https://files.test/a.png"
+        assert data.k("rep").at(0).k("shot").s() == "https://files.test/a.png"
+
+        let gone = run_form("three", .Some(with_picture([("f.pic.~", "1")], "f.pic.add", "x.png", "image/png", 4)), FormOptions {}).into_str()
+        let third = held_token(gone)
+        let removed = run_form("three", post_of([("_action", "remove-file:pic:0"), ("f.pic.~", "1"), ("f.pic.kept", "{\"token\":\"$third\"}")]), FormOptions {}).into_str()
+        assert removed.contains("name=\"f.pic.add\"") && Desk.held(third, std.sys.Clock.now()).is_none()
+    }
+}
+
+test "a picture that doesn't fit is refused, whatever the browser says" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        stub_three()
+        let cases: Vec<(str, str, u64, str)> = [("a.exe", "application/x-msdownload", 4, "File type not allowed: application/x-msdownload"), ("a.svg", "image/svg+xml", 4, "File type not allowed: image/svg+xml"), ("<b>.png", "image/png", 1_048_577, "&lt;b&gt;.png&quot; exceeds the 1 MB limit.")]
+        for c in cases {
+            let page = run_form("three", .Some(with_picture([("f.pic.~", "1")], "f.pic.add", c.0, c.1, c.2)), FormOptions {}).into_str()
+            assert page.contains(c.3) && held_token(page) == ""
+        }
+        // An address-only field takes no file.
+        assert held_token(run_form("three", .Some(with_picture([("f.web.~", "1")], "f.web.add", "a.png", "image/png", 4)), FormOptions {}).into_str()) == ""
+        // Another field's held file can't be passed off as a picture.
+        Desk.hold("0123456789abcdef0123456789abcdef", forms.Picked { name: "a.txt", mime: "text/plain", data: [1] }, std.sys.Clock.now())
+        let deep = "[".repeat(20_000)
+        for kept in ["{\"token\":\"0123456789abcdef0123456789abcdef\"}", "{\"token\":\"nobody\"}", "{\"token\":7}", "[1]", "null", "{", deep, "{\"pending\":true,\"localId\":\"x\"}"] {
+            let page = run_form("three", post_of([("_action", "submit"), ("f.pic.~", "1"), ("f.pic.kept", kept.clone())]), FormOptions {}).into_str()
+            assert !page.contains("Thanks") && held_token(page) == ""
+        }
+        // Not an address: refused, and never drawn as a picture.
+        let bad = run_form("three", post_of([("_action", "submit"), ("f.pic.~", "1"), ("f.pic", "javascript:alert(1)")]), FormOptions {}).into_str()
+        assert !bad.contains("Thanks") && !bad.contains("bd-imageinput__preview")
+        assert run_form("three", post_of([("f.pic.~", "1"), ("f.pic", "https://x.test/a.png")]), FormOptions {}).into_str().contains("bd-imageinput__preview")
+    }
+}
+
+test "icons: searched, picked and kept" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        stub_three()
+        let first = first_form("three", FormOptions {}).into_str()
+        assert lacks(first, ["name=\"f.ico.search\"", "https://businessdash.us/api/icons/calendar-days.svg", "value=\"hammer\"", "value=\"moon\""]) == ""
+        assert !first.contains("name=\"f.few.search\"") && !first.contains("<script") && id_trouble(first) == ""
+        // The list is public: no key goes with it.
+        for r in http.ClientStubCtrl.requests() { if r.url.ends_with("/api/icons") { assert r.headers.get("authorization").is_none() } }
+
+        let found = run_form("three", post_of([("f.ico.~", "1"), ("f.ico", "hammer"), ("f.ico.search", " CALENDAR-d")]), FormOptions {}).into_str()
+        assert lacks(found, ["value=\"calendar-days\"", "value=\"hammer\" checked", "value=\" CALENDAR-d\"", "No icon"]) == "" && !found.contains("value=\"calendar\"")
+        for bad in ["<script>alert(1)</script>", "é", "\u{0}", "zzz".repeat(3000)] {
+            let page = run_form("three", post_of([("f.ico.~", "1"), ("f.ico", bad.clone()), ("f.ico.search", bad.clone())]), FormOptions {}).into_str()
+            assert page.contains("No icons found.") && !page.contains("<script")
+        }
+        let sent = run_form("three", post_of([("_action", "submit"), ("f.pic.~", "1"), ("f.pic", "https://x.test/a.png"), ("f.ico.~", "1"), ("f.ico", "hammer"), ("f.ico.search", "cal")]), FormOptions {}).into_str()
+        assert sent.contains("Thanks") && sent_data().k("ico").s() == "hammer" && !sent_data().json().contains("search")
+    }
+    // No list: the name can still be typed.
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        http.ClientStubCtrl.on_get("/api/package/v1/forms/three", 200, THREE)
+        let page = run_form("three", post_of([("f.ico.~", "1"), ("f.ico", "hammer")]), FormOptions {}).into_str()
+        assert page.contains("type=\"text\" id=\"bd-three-ico\" name=\"f.ico\" value=\"hammer\"")
+    }
+}
+
+test "a booked time goes out with the visitor's time zone, when it is one" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        stub_three()
+        let zones: Vec<(str, str)> = [("America/Boise", "America/Boise"), ("Etc/GMT+5", "Etc/GMT+5"), ("", ""), ("<script>", ""), ("A\r\nB", ""), ("é", ""), ("a".repeat(65), "")]
+        for z in zones {
+            let page = run_form("three", post_of([("_action", "submit"), ("_tz", z.0.clone()), ("f.pic.~", "1"), ("f.pic", "https://x.test/a.png"), ("f.at.~", "1"), ("f.at", "2026-01-05T15:00:00Z")]), FormOptions {}).into_str()
+            assert page.contains("Thanks")
+            let at = sent_data().k("at").own()
+            assert at.k("slotStartAt").s() == "2026-01-05T15:00:00Z" && at.k("timezone").s() == z.1
+        }
+        let drawn = run_form("three", post_of([("f.at.~", "1"), ("f.at", "2026-01-05T15:00:00Z")]), FormOptions {}).into_str()
+        assert lacks(drawn, ["value=\"2026-01-05T15:00:00Z\" checked", "data-selected=\"true\"", "UTC"]) == ""
+    }
+}

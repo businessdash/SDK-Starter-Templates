@@ -88,4 +88,15 @@
 		font-size: 0.78rem;
 		color: var(--text-muted);
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.store-facet__item {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+		}
+	}
+	.store-facet__item span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 </style>

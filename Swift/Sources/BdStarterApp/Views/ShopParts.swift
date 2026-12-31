@@ -51,12 +51,18 @@ public struct FlowLayout: Layout {
         for row in arrange(subviews, width: bounds.width) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                let size = fitted(subviews[index], width: bounds.width)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
             y += row.height + spacing
         }
+    }
+
+    /// One wider than the whole row wraps inside it.
+    private func fitted(_ subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let size = subview.sizeThatFits(.unspecified)
+        return size.width <= width ? size : subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 
     private struct Row {
@@ -68,7 +74,7 @@ public struct FlowLayout: Layout {
     private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
         var rows: [Row] = [Row()]
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = fitted(subviews[index], width: width)
             let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
             if needed > width, !rows[rows.count - 1].indices.isEmpty {
                 rows.append(Row())
@@ -144,13 +150,15 @@ public struct SaveButtons: View {
     public var body: some View {
         let saved = bd.saved.wishlist.contains(product.id)
         let comparing = bd.saved.compare.contains(product.id)
-        HStack(spacing: 8) {
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(FlowLayout())
+        layout {
             Button {
                 bd.saved.wishlist.toggle(product)
             } label: {
                 Label(saved ? "Saved" : "Save", systemImage: saved ? "heart.fill" : "heart")
             }
             .tint(saved ? .pink : .primary)
+            .foregroundStyle(saved ? .pink : .primary)
 
             Button {
                 bd.saved.compare.toggle(product)
@@ -158,13 +166,12 @@ public struct SaveButtons: View {
                 Label(comparing ? "Comparing" : "Compare", systemImage: "arrow.left.arrow.right")
             }
             .tint(comparing ? .accentColor : .primary)
+            .foregroundStyle(comparing ? Color.accentColor : .primary)
             // The table fits four.
             .disabled(!comparing && bd.saved.compare.isFull)
         }
         .labelStyle(SaveLabelStyle(compact: compact))
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(compact ? .small : .regular)
+        .modifier(SaveButtonShape(compact: compact))
     }
 }
 
@@ -172,11 +179,28 @@ private struct SaveLabelStyle: LabelStyle {
     let compact: Bool
     func makeBody(configuration: Configuration) -> some View {
         if compact {
-            Label(configuration)
-                .labelStyle(.iconOnly)
+            // A small circle on the photo, in a target a finger can hit.
+            configuration.icon
+                .font(.subheadline)
+                .frame(width: 32, height: 32)
+                .background(.regularMaterial, in: .circle)
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
         } else {
             Label(configuration)
                 .labelStyle(.titleAndIcon)
+                .touchSized()
+        }
+    }
+}
+
+private struct SaveButtonShape: ViewModifier {
+    let compact: Bool
+    func body(content: Content) -> some View {
+        if compact {
+            content.buttonStyle(.plain)
+        } else {
+            content.buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
     }
 }
@@ -207,7 +231,8 @@ public struct ProductCardView: View {
                 }
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // The old price goes under a long one.
+            FlowLayout(spacing: 6) {
                 Text(priceLabel)
                     .font(.subheadline.weight(.bold).monospacedDigit())
                     .foregroundStyle(Color.accentColor)
@@ -231,7 +256,7 @@ public struct ProductCardView: View {
     }
 
     @ViewBuilder private var badges: some View {
-        HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             if product.isBestSeller == true { Badge("Best seller") }
             if product.isNew == true { Badge("New") }
             if product.isOnSale == true { Badge("Sale", tint: .red) }
@@ -262,6 +287,7 @@ public struct Badge: View {
 /// The compare picks along the bottom of the store, with the way to the table.
 public struct CompareBar: View {
     @Environment(BdEnvironment.self) private var bd
+    @Environment(\.verticalSizeClass) private var heightClass
 
     public init() {}
 
@@ -269,31 +295,34 @@ public struct CompareBar: View {
         let items = bd.saved.compare.items
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(items) { item in
-                            Button {
-                                bd.saved.compare.remove(item.id)
-                            } label: {
-                                Label(item.name, systemImage: "xmark")
-                                    .labelStyle(TrailingIconLabelStyle())
-                                    .font(.caption)
+                // A phone on its side keeps the room for products.
+                if heightClass != .compact {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(items) { item in
+                                Button {
+                                    bd.saved.compare.remove(item.id)
+                                } label: {
+                                    Label(item.name, systemImage: "xmark")
+                                        .labelStyle(TrailingIconLabelStyle())
+                                        .font(.caption)
+                                        .touchSized()
+                                }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .accessibilityLabel("Remove \(item.name) from compare")
                             }
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
-                            .controlSize(.small)
-                            .accessibilityLabel("Remove \(item.name) from compare")
                         }
                     }
                 }
                 HStack {
-                    Button("Clear") { bd.saved.compare.clear() }
+                    Button { bd.saved.compare.clear() } label: { Text("Clear").touchSized() }
                         .buttonStyle(.bordered)
                     Spacer()
                     NavigationLink {
                         CompareView()
                     } label: {
-                        Text(items.count < 2 ? "Pick one more to compare" : "Compare \(items.count)")
+                        Text(items.count < 2 ? "Pick one more to compare" : "Compare \(items.count)").touchSized()
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(items.count < 2)

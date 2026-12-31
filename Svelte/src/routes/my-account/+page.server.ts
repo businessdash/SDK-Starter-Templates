@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 import type { Actions, PageServerLoad } from './$types';
 
+import { REVIEW_FAILED, REVIEW_THANKS } from '#lib/account-work.ts';
+
 import { SESSION_COOKIE } from '#lib/server/bd-portal.ts';
 import {
 	getCustomerSession,
@@ -62,8 +64,9 @@ export const load: PageServerLoad = async ({ cookies }) => {
  *  page narrow on `status` and reach `fieldErrors` without type errors. */
 export type ReviewFieldErrors = Partial<Record<'rating' | 'title' | 'body', string | undefined>>;
 export type ReviewState =
-	| { status: 'success'; message: string; reviewStatus?: string }
-	| { status: 'error'; message: string; fieldErrors: ReviewFieldErrors };
+	// `jobId`: which job's form was sent, so the answer shows on that one.
+	| { status: 'success'; message: string; jobId: string; reviewStatus?: string }
+	| { status: 'error'; message: string; jobId: string; fieldErrors: ReviewFieldErrors };
 
 // [bd:subscriptions]
 /** Result of cancelling a plan, or taking the cancel back. */
@@ -112,21 +115,23 @@ export const actions: Actions = {
 	// [/bd:subscriptions]
 	/** Validate + submit a customer review via the BD portal. */
 	submitReview: async ({ request, cookies }) => {
+		const form = await request.formData();
+		const jobId = String(form.get('jobId') ?? '');
 		if (!isCustomerPortalConfigured()) {
 			return fail(503, {
 				review: {
 					status: 'error',
+					jobId,
 					message: "Reviews aren't available right now.",
 					fieldErrors: {}
 				} satisfies ReviewState
 			});
 		}
-		const form = await request.formData();
 		const parsed = reviewSchema.safeParse({
 			rating: form.get('rating'),
 			title: form.get('title') || undefined,
 			body: form.get('body'),
-			jobId: form.get('jobId') || undefined
+			jobId: jobId || undefined
 		});
 		if (!parsed.success) {
 			const flat = z.flattenError(parsed.error).fieldErrors;
@@ -138,6 +143,7 @@ export const actions: Actions = {
 			return fail(400, {
 				review: {
 					status: 'error',
+					jobId,
 					message: 'Please fix the highlighted fields.',
 					fieldErrors
 				} satisfies ReviewState
@@ -148,7 +154,8 @@ export const actions: Actions = {
 			return {
 				review: {
 					status: 'success',
-					message: "Thanks! Your review was submitted and will appear once it's approved.",
+					jobId,
+					message: REVIEW_THANKS,
 					reviewStatus: res.status
 				} satisfies ReviewState
 			};
@@ -156,7 +163,8 @@ export const actions: Actions = {
 			return fail(400, {
 				review: {
 					status: 'error',
-					message: "We couldn't submit your review. You may need to be signed in.",
+					jobId,
+					message: REVIEW_FAILED,
 					fieldErrors: {}
 				} satisfies ReviewState
 			});

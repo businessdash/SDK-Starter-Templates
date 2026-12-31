@@ -22,17 +22,18 @@ export function useVisitorToken(): string | null {
 export type Load<T> =
   | { status: 'loading' }
   | { status: 'loaded'; value: T }
-  | { status: 'failed'; message: string; isUnavailable: boolean }
+  | { status: 'failed'; isUnavailable: boolean; retry: () => void }
 
 /**
  * Runs an async read and maps failures into a shape screens can render.
  *
  * `isUnavailable` separates "the org's site is lapsed or suspended" from "the
  * network blipped" — a distinction the SDK's error classes already draw, and
- * one a customer reads very differently.
+ * one a customer reads very differently. `retry` runs the read again.
  */
 export function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
   const [state, setState] = useState<Load<T>>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -47,9 +48,9 @@ export function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
         const name = error instanceof Error ? error.name : ''
         setState({
           status: 'failed',
-          message: error instanceof Error ? error.message : 'Something went wrong.',
           isUnavailable:
             name === 'BdPaymentLapsedError' || name === 'BdServiceSuspendedError',
+          retry: () => setAttempt((n) => n + 1),
         })
       })
 
@@ -57,7 +58,7 @@ export function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
+  }, [...deps, attempt])
 
   return state
 }

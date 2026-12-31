@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from "@angular/core";
 import { RouterLink, RouterLinkActive } from "@angular/router";
+import { BdLogoComponent } from "@businessdash/sdk/angular";
 
 /**
  * Site header. The brand + "Home" use routerLink so cross-route navigation
@@ -9,10 +10,10 @@ import { RouterLink, RouterLinkActive } from "@angular/router";
 @Component({
 	selector: "bd-header",
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	imports: [RouterLink, RouterLinkActive],
+	imports: [BdLogoComponent, RouterLink, RouterLinkActive],
 	template: `
 		<header class="header">
-			<a class="brand" routerLink="/">Your Business</a>
+			<a class="brand" routerLink="/"><bd-logo [height]="32">Your Business</bd-logo></a>
 			<nav>
 				<a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
 				<!-- [bd:store] -->

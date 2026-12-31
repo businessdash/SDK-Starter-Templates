@@ -4,7 +4,12 @@ import android.annotation.SuppressLint
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -26,8 +32,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.bd.AccountText
+import app.bd.BdClient
 import app.bd.BdException
 import app.bd.BdHttpException
+import app.bd.BdLogoKind
+import app.bd.brand.rememberBdLogo
+import app.bd.signin.BdOAuthProvider
 import app.bd.signin.BdSignIn
 import app.bd.signin.BdSignInBrand
 import app.bd.signin.BdSignInSession
@@ -44,7 +55,7 @@ import kotlinx.coroutines.launch
 sealed interface AccountState {
     data object Checking : AccountState
     data object SignedOut : AccountState
-    data class SignedIn(val name: String) : AccountState
+    data class SignedIn(val name: String, val firstName: String?) : AccountState
 }
 
 /**
@@ -81,29 +92,38 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                 store.clear()
                 AccountState.SignedOut
             } else {
-                store.saveName(session.user.displayName, session.user.id)
+                store.saveName(session.user.displayName, session.user.firstName, session.user.id)
                 _token.value = token
                 _userId.value = session.user.id
-                AccountState.SignedIn(session.user.displayName)
+                AccountState.SignedIn(session.user.displayName, session.user.firstName)
             }
         } catch (_: BdException) {
             // Offline: keep them signed in with what this device remembers.
             _token.value = token
             _userId.value = store.userId
-            AccountState.SignedIn(store.name)
+            AccountState.SignedIn(store.name, store.firstName)
         }
     }
 
     fun adopt(session: BdSignInSession) {
-        store.save(session.sessionToken, session.displayName, session.userId)
+        store.save(session.sessionToken, session.displayName, session.firstName, session.userId)
         _token.value = session.sessionToken
         _userId.value = session.userId
-        _state.value = AccountState.SignedIn(session.displayName)
+        _state.value = AccountState.SignedIn(session.displayName, session.firstName)
+    }
+
+    private var dashboard: Pair<String, AccountDashboard>? = null
+
+    /** The signed-in customer's jobs and plan, kept while they stay signed in. */
+    fun dashboard(client: BdClient, token: String): AccountDashboard {
+        dashboard?.let { (owner, kept) -> if (owner == token) return kept }
+        return AccountDashboard(client, token).also { dashboard = token to it }
     }
 
     /** BD's session tokens are signed, not stored: signing out is forgetting it. */
     fun signOut() {
         store.clear()
+        dashboard = null
         _token.value = null
         _userId.value = null
         _state.value = AccountState.SignedOut
@@ -155,11 +175,14 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
 @Composable
 fun AccountScreen(modifier: Modifier = Modifier, model: AccountViewModel = viewModel()) {
     val state by model.state.collectAsState()
+    val token by model.token.collectAsState()
     val deleting by model.deleting.collectAsState()
     val deleteError by model.deleteError.collectAsState()
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
     val backend = remember { BdApp.signInBackend() }
     val app = LocalApp.current
+    // The business's logo as last seen, for when the app brings none.
+    val savedLogo = rememberBdLogo(BdLogoKind.App, app.client)?.let { BitmapPainter(it.image) }
     // [bd:devicestore]
     // Todos added offline and not sent yet: signing out would drop them.
     val owner = app.userId
@@ -206,21 +229,25 @@ fun AccountScreen(modifier: Modifier = Modifier, model: AccountViewModel = viewM
     }
 
     when {
-        backend == null -> Text(
-            text = "Not connected to BD — set bd.siteId and bd.publishableKey in local.properties to turn on sign-in.",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = modifier.padding(24.dp),
-        )
+        backend == null -> Column(modifier) {
+            PlanLinks(app)
+            Text(
+                text = "Not connected to BD — set bd.siteId and bd.publishableKey in local.properties to turn on sign-in.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(24.dp),
+            )
+        }
 
         state is AccountState.Checking -> CircularProgressIndicator(modifier.padding(24.dp))
 
         state is AccountState.SignedIn -> Column(
-            modifier = modifier.padding(24.dp),
+            modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).pageWidth().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Signed in as ${(state as AccountState.SignedIn).name}", style = MaterialTheme.typography.titleMedium)
-            // Your custom database: the todos this customer added.
-            OutlinedButton(onClick = { app.open(Route.Todos) }) { Text("My todos") }
+            val customer = state as AccountState.SignedIn
+            Text("My account", style = MaterialTheme.typography.headlineMedium)
+            Text(AccountText.greeting(customer.firstName))
+            Text("Signed in as ${customer.name}", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = {
                 // [bd:devicestore]
                 if (unsent > 0) {
@@ -230,9 +257,20 @@ fun AccountScreen(modifier: Modifier = Modifier, model: AccountViewModel = viewM
                 // [/bd:devicestore]
                 model.signOut()
             }) { Text("Sign out") }
+            val client = app.client
+            val signedInToken = token
+            if (client != null && signedInToken != null) {
+                AccountDashboardView(model.dashboard(client, signedInToken))
+            }
+            OutlinedButton(onClick = { app.open(Route.Plans) }) { Text("Plans") }
+            OutlinedButton(onClick = { app.open(Route.Members) }) { Text("Members") }
+            // Your custom database: the todos this customer added.
+            OutlinedButton(onClick = { app.open(Route.Todos) }) { Text("My todos") }
+            // A watch or a TV signs in with a code approved here.
+            OutlinedButton(onClick = { app.open(Route.ConnectDevice) }) { Text("Connect a device") }
             // Google Play and the App Store require it in the app, not on a website.
             TextButton(onClick = { confirmingDelete = true }, enabled = !deleting) {
-                Text("Delete account", color = MaterialTheme.colorScheme.error)
+                Text("Delete my account", color = MaterialTheme.colorScheme.error)
             }
             Text(
                 "Deletes your account with us. Records of past orders and invoices stay with us, as the law asks.",
@@ -241,12 +279,27 @@ fun AccountScreen(modifier: Modifier = Modifier, model: AccountViewModel = viewM
             )
         }
 
-        else -> BdSignIn(
-            brand = BdSignInBrand(logo = brandLogo(), tagline = "Sign in to see your orders and bookings."),
-            backend = backend,
-            onSignedIn = model::adopt,
-            modifier = modifier,
-        )
+        else -> Column(modifier) {
+            PlanLinks(app)
+            BdSignIn(
+                brand = BdSignInBrand(logo = brandLogo() ?: savedLogo, tagline = "Sign in to see your jobs, quotes and invoices."),
+                backend = backend,
+                onSignedIn = model::adopt,
+                modifier = Modifier.weight(1f),
+                // bd.oauthProviders (local.properties): which "Continue with …"
+                // buttons to show. Unset or empty: email and password only.
+                oauthProviders = BdOAuthProvider.parse(BuildConfig.BD_OAUTH_PROVIDERS),
+            )
+        }
+    }
+}
+
+/** To the plans and the members' page, above the sign-in screen. */
+@Composable
+private fun PlanLinks(app: AppState) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { app.open(Route.Plans) }) { Text("Plans") }
+        TextButton(onClick = { app.open(Route.Members) }) { Text("Members") }
     }
 }
 

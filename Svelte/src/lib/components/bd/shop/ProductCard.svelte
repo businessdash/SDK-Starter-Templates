@@ -103,6 +103,8 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		color: inherit;
 	}
 	.product-card__link {
@@ -143,6 +145,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.35rem;
+		max-width: calc(100% - 7.5rem);
 	}
 	.product-card__badge--sale {
 		background: var(--danger-bg);
@@ -171,6 +174,7 @@
 	.product-card__price {
 		margin-top: auto;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0.5rem;
 		padding-top: 0.25rem;
@@ -191,5 +195,19 @@
 		letter-spacing: 0.05em;
 		text-transform: uppercase;
 		color: var(--danger);
+	}
+	/* Over a photo, the page's colour goes behind the see-through tints, so the
+	   text stays readable on any picture. */
+	.product-card__badges > :global(*) {
+		background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg, #fff);
+	}
+	.product-card__badges > .product-card__badge--sale {
+		background: linear-gradient(var(--danger-bg), var(--danger-bg)), var(--bg, #fff);
+	}
+	.product-card__save :global(.save-buttons__btn) {
+		background: linear-gradient(var(--card), var(--card)), var(--bg, #fff);
+	}
+	.product-card__save :global(.save-buttons__btn--on) {
+		background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg, #fff);
 	}
 </style>

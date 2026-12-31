@@ -1,2 +1,2 @@
-<!-- The post. Safe: PostHtml.safe rebuilt it from an allowlist. -->
-<div class="post__body">#unsafeHTML(html)</div>
+<!-- The post and its forms, from PostForms.render. Safe: PostHtml.safe rebuilt the post from an allowlist. -->
+#unsafeHTML(html)

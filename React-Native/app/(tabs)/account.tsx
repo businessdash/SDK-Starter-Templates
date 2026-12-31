@@ -1,13 +1,19 @@
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Alert, Button, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { getBdDev } from '@/bd/client'
+import { type Customer, getCustomer } from '@/bd/customer'
 import { clearSessionToken, getSessionToken, setSessionToken } from '@/bd/session'
+import { AccountDashboard } from '@/components/account-parts'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { SignInScreen } from '@/components/SignInScreen'
+import { shop, styles as ui } from '@/components/shop'
 // [bd:devicestore]
 import { getDeviceStore } from '@/devicestore'
 // [/bd:devicestore]
+import { greeting } from '@/shop/account'
+import { returnScreen } from '@/shop/plans'
 
 /**
  * Customer portal.
@@ -25,7 +31,9 @@ import { getDeviceStore } from '@/devicestore'
  */
 export default function AccountScreen() {
   const router = useRouter()
-  const [session, setSession] = useState<{ email?: string | null; userId: string } | null | undefined>(undefined)
+  // The screen that sent them here to sign in, to go back to.
+  const { next } = useLocalSearchParams<{ next?: string }>()
+  const [session, setSession] = useState<Customer | null | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
 
   async function refresh() {
@@ -38,7 +46,17 @@ export default function AccountScreen() {
 
     try {
       const me = await bd.auth.me({ sessionToken: token })
-      setSession(me ? { email: me.user.email, userId: me.user.id } : null)
+      setSession(
+        me
+          ? {
+              token,
+              userId: me.user.id,
+              organizationId: me.organizationId,
+              email: me.user.email ?? null,
+              firstName: me.user.firstName ?? null,
+            }
+          : null,
+      )
       // A token the server rejected is dead weight — drop it so the next
       // launch doesn't pay for another round trip to learn the same thing.
       if (!me) await clearSessionToken()
@@ -115,32 +133,76 @@ export default function AccountScreen() {
 
   if (!session) {
     return (
-      <SignInScreen
-        tagline="Sign in to see your jobs, quotes and invoices."
-        onSignedIn={async (signedIn) => {
-          if (signedIn.sessionToken) await setSessionToken(signedIn.sessionToken)
-          setSession({ email: signedIn.user.email, userId: signedIn.user.id })
-        }}
-      />
+      <KeyboardScreen>
+        <SignInScreen
+          tagline="Sign in to see your jobs, quotes and invoices."
+          onSignedIn={async (signedIn) => {
+            if (signedIn.sessionToken) await setSessionToken(signedIn.sessionToken)
+            setSession(await getCustomer())
+            const wanted = returnScreen(next)
+            if (wanted) {
+              router.setParams({ next: undefined })
+              router.push(wanted)
+            }
+          }}
+        />
+      </KeyboardScreen>
     )
   }
 
   return (
-    <View style={styles.screen}>
-      <Text>Signed in as {session.email ?? 'a customer'}.</Text>
-      {/* Your custom database: the todos this customer added. */}
-      <Button title="My todos" onPress={() => router.push('/todos')} />
-      <Button title="Sign out" onPress={() => void signOut()} />
-      {/* Google Play and the App Store require it in the app, not on a website. */}
-      <Button title="Delete account" color="#b42318" disabled={deleting} onPress={confirmDelete} />
-      <Text style={styles.note}>
-        Deletes your account with us. Records of past orders and invoices stay with us, as the law asks.
-      </Text>
-    </View>
+    <KeyboardScreen>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[ui.page, styles.account]}
+      >
+        <Text style={styles.title} accessibilityRole="header">
+          My account
+        </Text>
+        <Text>{greeting(session.firstName)}</Text>
+        <Text style={ui.muted}>Signed in as {session.email ?? 'a customer'}.</Text>
+        <AccountButton title="Sign out" onPress={() => void signOut()} />
+        <AccountDashboard key={session.token} customer={session} />
+        {/* Your custom database: the todos this customer added. */}
+        <AccountButton title="My todos" onPress={() => router.push('/todos')} />
+        {/* Google Play and the App Store require it in the app, not on a website. */}
+        <AccountButton title="Delete my account" danger disabled={deleting} onPress={confirmDelete} />
+        <Text style={styles.note}>
+          Deletes your account with us. Records of past orders and invoices stay with us, as the law asks.
+        </Text>
+      </ScrollView>
+    </KeyboardScreen>
+  )
+}
+
+function AccountButton({
+  title,
+  danger = false,
+  disabled = false,
+  onPress,
+}: {
+  title: string
+  danger?: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[ui.ghostButton, disabled && { opacity: 0.6 }]}
+    >
+      <Text style={[ui.ghostButtonText, danger && { color: shop.sale }]}>{title}</Text>
+    </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
-  note: { fontSize: 12, color: '#6b7280', textAlign: 'center' },
+  account: { padding: 24, gap: 12 },
+  title: { fontSize: 28, fontWeight: '800' },
+  note: { fontSize: 12, color: '#5b6472', textAlign: 'center' },
 })

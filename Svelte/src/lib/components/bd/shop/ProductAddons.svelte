@@ -88,17 +88,17 @@
 	}
 	.addon-grid {
 		display: grid;
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 0.85rem;
 	}
 	@media (min-width: 600px) {
 		.addon-grid {
-			grid-template-columns: repeat(2, 1fr);
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 	@media (min-width: 900px) {
 		.addon-grid {
-			grid-template-columns: repeat(3, 1fr);
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 	.addon-card {
@@ -161,5 +161,10 @@
 		flex-shrink: 0;
 		padding: 0.45rem 0.9rem;
 		font-size: 0.8rem;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.addon-card__add {
+			min-height: 2.75rem;
+		}
 	}
 </style>

@@ -1,0 +1,255 @@
+/// The form as HTML, in the SDK's `bd-form__*` classes.
+namespace web
+
+/// Drawn as one form control, which a `<label for>` can name. The rest are
+/// groups.
+fn single_control(f: js.Ref) -> bool {
+    let k = forms.kind(f)
+    if k == "time_picker" { return forms.time_mode(f) == "simple" }
+    !one_of([
+        "radio", "checkbox", "boolean", "star_rating", "happiness_rating", "color_picker", "choice_cards", "date_range", "name", "address",
+        "calculation", "collection_select", "multi_populator", "file_upload", "service_selector", "schedule", "credit_card", "icon_select", "image_input"
+    ], k)
+}
+
+/// Letters, digits, `_` and `-` only, for an id.
+pub fn safe_id(raw: str) -> str {
+    let out = ""
+    for i in 0..raw.len() { let b = raw.byte(i); if std.text.is_ascii_alnum(b) || b == '_' || b == '-' { out.push_byte(b) } else { out.push("-") } }
+    out
+}
+
+/// What drawing needs besides the form's state.
+pub struct FormView { s: FormState, scope: js.Val, form_id: str, action: str }
+
+pub fn FormView.id_for(v: FormView, key: str, part: str) -> str { safe_id(if part.len() > 0 { "bd-${v.form_id}-$key-$part" } else { "bd-${v.form_id}-$key" }) }
+
+/// A field's published name, for the author's own CSS.
+fn css_key(f: js.Ref) -> str {
+    for name in ["outputKey", "key"] { let s = txt.trim(f.k(name).s()); if s.len() > 0 { return s } }
+    forms.id_of(f)
+}
+
+pub fn draw_form(s: FormState, action: str) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let form_id = safe_id(s.slug)
+    let element = "bd-form-$form_id"
+    if s.sent {
+        let sample = if s.slug == SAMPLE_FORM { html"<p class=\"bd-form__success-note\">This is the bundled sample, so nothing was sent.</p>" } else { none() }
+        return html"""
+            <div class="bd-form" id="${element}" data-bd-status="submitted">
+              <div class="bd-form__success" role="status">
+                <p class="bd-form__success-title">Thanks, we got it.</p>
+                ${sample}
+                <a class="bd-btn bd-btn--ghost" href="${action}">Fill it in again</a>
+              </div>
+            </div>
+            """
+    }
+    let v = FormView { s: s.clone(), scope: forms.derived(s.fields.r(), s.values.r()), form_id, action: action.clone() }
+    let steps = s.steps()
+    let stepped = s.stepped() && steps.len() > 1
+    let keys = s.error_order()
+    let labels: Vec<str> = []
+    for k in keys { let label = forms.find_field(s.fields.r(), last_part(k)).k("label").s(); if label.len() > 0 { labels.push(label) } }
+    let title = s.schema.k("name").any_text() ?? s.schema.k("title").s()
+    let about = s.schema.k("description").s()
+    let body = if stepped { drawn_steps(v, steps) } else { tree(s.fields.r(), v, "", "", v.scope.r(), false) }
+    let icon = s.schema.k("orgIcon").s()
+
+    // The form posts its buttons; the div inside posts each change. Two
+    // elements, because htmx remembers the last button clicked on a form and
+    // sends its value with that form's later posts, so a change after "Add a
+    // row" would add another. Both swap into the form and share one queue,
+    // where a newer post cancels an older one still on its way.
+    html"""
+        <form class="bd-form" id="${element}" data-bd-status="idle" method="post" action="${action}" enctype="multipart/form-data" novalidate
+          hx-post="${action}" hx-encoding="multipart/form-data" hx-trigger="submit" hx-target="this"
+          hx-ext="morph" hx-swap="morph:{ignoreActiveValue:true}" hx-sync="this:replace">
+          <button class="bd-form__default" type="submit" name="_action" value="default" tabindex="-1" aria-hidden="true">Continue</button>
+          <input type="hidden" name="_step" value="${s.step}">
+          <input type="hidden" name="_errors" value="${forms.joined(keys, ",")}">
+          <input type="hidden" name="_label" value="${s.label}">
+          ${if s.source.len() > 0 { html"<input type=\"hidden\" name=\"_source\" value=\"${s.source}\">" } else { none() }}
+          <div class="bd-form__live" hx-post="${action}" hx-trigger="change" hx-target="closest form" hx-sync="closest form:replace">
+          ${if icon.len() > 0 { html"<img class=\"bd-form__org-icon\" src=\"${icon}\" alt=\"\">" } else { none() }}
+          ${form_header(title, about)}
+          ${if stepped { progress(v, steps) } else { none() }}
+          ${html.each(s.notices, { n => html"<div class=\"bd-form__error\" role=\"alert\">${n}</div>" })}
+          ${error_summary(labels)}
+          ${body}
+          ${form_nav(s, stepped, steps.len())}
+          </div>
+        </form>
+        """
+}
+
+priv fn form_header(title: str, about: str) -> html.Html {
+    if title.len() == 0 && about.len() == 0 { return none() }
+    html"""
+        <div class="bd-form__header">
+          ${if title.len() > 0 { html"<h2 class=\"bd-form__title\">${title}</h2>" } else { none() }}
+          ${if about.len() > 0 { html"<p class=\"bd-form__description\">${about}</p>" } else { none() }}
+        </div>
+        """
+}
+
+priv fn error_summary(labels: [str]) -> html.Html {
+    if labels.len == 0 { return none() }
+    html"""
+        <div class="bd-form__error-summary" role="alert">
+          <div class="bd-form__error-summary-title">Please complete the highlighted field${if labels.len == 1 { "" } else { "s" }}.</div>
+          <div class="bd-form__error-summary-list">${forms.joined(labels, ", ")}</div>
+        </div>
+        """
+}
+
+priv fn drawn_steps(v: FormView, steps: [js.Val]) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let out: Vec<html.Html> = []
+    for i in 0..steps.len {
+        out.push(html"<div class=\"bd-step\" data-bd-step=\"${i}\" ${html.flag("hidden", i != v.s.step)}>${tree(steps[i].r(), v, "", "", v.scope.r(), true)}</div>")
+    }
+    html"${out}"
+}
+
+priv fn step_title(step: js.Ref, i: u64) -> str {
+    let f = step.at(0)
+    f.k("stepTitle").any_text() ?? (f.k("label").text() ?? "Step ${i + 1}")
+}
+
+priv fn progress(v: FormView, steps: [js.Val]) -> html.Html {
+    let settings = v.s.schema.k("settings")
+    if !settings.k("showProgress").yes() { return none() }
+    let now = v.s.step
+    if settings.k("progressStyle").s() == "bar" {
+        let share = (now + 1).to_f64() / steps.len.to_f64() * 100.0
+        return html"""
+            <div class="bd-progress bd-progress--bar">
+              <span class="bd-progress__count">${now + 1} / ${steps.len}</span>
+              <div class="bd-progress__track"><div class="bd-progress__fill" style="width: ${html.Css.Value.percent(txt.round(share).to_f32())}"></div></div>
+            </div>
+            """
+    }
+    let out: Vec<html.Html> = []
+    for i in 0..steps.len {
+        let done = i < now
+        let current = i == now
+        if i > 0 { out.push(html"<div class=\"${html.classes([("bd-progress__line", true), ("bd-progress__line--done", i <= now)])}\"></div>") }
+        let button = html.classes([("bd-progress__step", true), ("bd-progress__step--current", current), ("bd-progress__step--done", done)])
+        let dot = html.classes([("bd-progress__dot", true), ("bd-progress__dot--current", current), ("bd-progress__dot--done", done)])
+        out.push(html"""
+            <button class="${button}" type="submit" name="_action" value="step:${i}" ${html.flag("disabled", !done)} ${html.attr_if("aria-current", "step", current)}><span class="${dot}">${if done { "✓" } else { "${i + 1}" }}</span><span class="bd-progress__title">${step_title(steps[i].r(), i)}</span></button>
+            """)
+    }
+    html"<div class=\"bd-progress bd-progress--steps\"><div class=\"bd-progress__steps\">${out}</div></div>"
+}
+
+priv fn form_nav(s: FormState, stepped: bool, steps: u64) -> html.Html {
+    let back = if stepped { html"<button class=\"bd-btn bd-btn--ghost bd-btn--back\" type=\"submit\" name=\"_action\" value=\"back\" ${html.flag("disabled", s.step == 0)}>Back</button>" } else { none() }
+    let main = if stepped && s.step + 1 < steps {
+        html"<button class=\"bd-btn bd-btn--next\" type=\"submit\" name=\"_action\" value=\"next\">Next</button>"
+    } else {
+        html"<button class=\"bd-btn bd-btn--submit\" type=\"submit\" name=\"_action\" value=\"submit\"><span class=\"bd-btn__label\">${s.label}</span><span class=\"bd-btn__busy\">Sending…</span></button>"
+    }
+    html"<div class=\"bd-nav\">${back}${main}</div>"
+}
+
+/// The elements, one after another. `key` and `path` are the prefixes inside a
+/// repeater's row ("kids.0." and "kids[0]."), and `scope` what its conditions
+/// read.
+pub fn tree(fields: js.Ref, v: FormView, key: str, path: str, scope: js.Ref, flat: bool) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let out: Vec<html.Html> = []
+    for f in fields.items() { out.push(node(f, v, key, path, scope, flat)) }
+    html"<div class=\"bd-tree\">${out}</div>"
+}
+
+priv fn node(f: js.Ref, v: FormView, key: str, path: str, scope: js.Ref, flat: bool) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let kids = f.k("children")
+    match forms.kind(f) {
+        "input_group" => {
+            let count = forms.reveal_count(f, scope)
+            let first = js.list()
+            let rest = js.list()
+            let i: u64 = 0
+            for k in kids.items() { if i < count { first.push(k.own()) } else { rest.push(k.own()) }; i += 1 }
+            let label = if f.k("showGroupLabel").yes() && f.k("label").s().len() > 0 { html"<div class=\"bd-group__label\">${f.k("label")}</div>" } else { none() }
+            // What isn't due yet stays in the page, hidden, so what was typed there is kept.
+            let later = if rest.r().len() > 0 { html"<div hidden>${tree(rest.r(), v, key, path, scope, flat)}</div>" } else { none() }
+            html"""
+                <div class="${if flat { "bd-group bd-group--flat" } else { "bd-group bd-group--card" }}" data-bd-group="${css_key(f)}" ${html.flag("hidden", !forms.shown(f, scope, v.s.records.r()))}>${label}${tree(first.r(), v, key, path, scope, flat)}${later}</div>
+                """
+        }
+        "condition_block" => html"<div class=\"bd-condition\" ${html.flag("hidden", !forms.shown(f, scope, v.s.records.r()))}>${tree(kids, v, key, path, scope, flat)}</div>"
+        "or_condition" => {
+            let error = v.s.errors.k("$path${forms.id_of(f)}").s()
+            let c = f.k("orConditionConfig")
+            html"""
+                <div class="${if error.len() > 0 { "bd-or bd-or--error" } else { "bd-or" }}">
+                ${if f.k("label").s().len() > 0 { html"<div class=\"bd-or__label\">${f.k("label")}<span class=\"bd-or__hint\"> Fill at least one side</span></div>" } else { none() }}
+                <div class="bd-or__grid">${side(kids.at(0), c.k("leftLabel").any_text() ?? "Option A", v, key, path, scope, flat)}<div class="bd-or__divider"><span class="bd-or__badge">OR</span></div>${side(kids.at(1), c.k("rightLabel").any_text() ?? "Option B", v, key, path, scope, flat)}</div>
+                ${if error.len() > 0 { html"<p class=\"bd-or__error\">${error}</p>" } else { none() }}
+                </div>
+                """
+        }
+        "flex_row" => {
+            let cells: Vec<html.Html> = []
+            for k in kids.items() { cells.push(html"<div class=\"bd-flex-row__cell\"><div class=\"bd-tree\">${node(k, v, key, path, scope, flat)}</div></div>") }
+            html"<div class=\"bd-flex-row\">${cells}</div>"
+        }
+        "reference_value" => none()
+        _ => row(f, v, key, path, scope)
+    }
+}
+
+priv fn side(f: js.Ref, label: str, v: FormView, key: str, path: str, scope: js.Ref, flat: bool) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let inside = if f.nil() { none() } else { html"<div class=\"bd-tree\">${node(f, v, key, path, scope, flat)}</div>" }
+    html"<div class=\"bd-or__side\"><div class=\"bd-or__side-label\">${label}</div>${inside}</div>"
+}
+
+/// What a control needs to know about its place in the form.
+pub struct Place {
+    key: str
+    path: str
+    /// The control's id, and the id of what names a group.
+    id: str
+    named_by: str
+    described_by: str
+    wrong: bool
+}
+
+/// On the control itself: what describes it, and whether it's wrong.
+pub fn Place.aria(p: Place) -> html.Attrs {
+    let a = html.Attrs.new()
+    if p.described_by.len() > 0 { a = (move a).set("aria-describedby", p.described_by) }
+    if p.wrong { a = (move a).set("aria-invalid", "true") }
+    a
+}
+
+/// On a group's container: what names it.
+pub fn Place.group(p: Place) -> Option<html.Attr> { html.attr_if("aria-labelledby", p.named_by, p.named_by.len() > 0) }
+
+priv fn row(f: js.Ref, v: FormView, key: str, path: str, scope: js.Ref) -> html.Html needs { bd.Site, std.sys.Clock, std.sys.Random } {
+    let kind = forms.kind(f)
+    let id = forms.id_of(f)
+    let own_key = "$key$id"
+    let own_path = "$path$id"
+    let error = v.s.errors.k(own_path).s()
+    let help = f.k("helpText").s()
+    let input_id = v.id_for(own_key, "")
+    let label = f.k("label").s()
+    let still = forms.layout_only(kind)
+    let shows_label = !still && kind != "boolean" && label.len() > 0
+    let single = single_control(f)
+    let described: Vec<str> = []
+    if error.len() > 0 { described.push("$input_id-error") }
+    if help.len() > 0 { described.push("$input_id-help") }
+    let p = Place { key: own_key.clone(), path: own_path, id: input_id.clone(), named_by: if shows_label && !single { "$input_id-label" } else { "" }, described_by: forms.joined(described, " "), wrong: error.len() > 0 }
+    let star = if forms.required(f) { html"<span class=\"bd-field__required\" aria-hidden=\"true\"> *</span>" } else { none() }
+    let name = if !shows_label { none() }
+        else if single { html"<label class=\"bd-field__label\" id=\"${input_id}-label\" for=\"${input_id}\">${label}${star}</label>" }
+        else { html"<span class=\"bd-field__label\" id=\"${input_id}-label\">${label}${star}</span>" }
+    let mark = if still || kind == "calculation" { none() } else { html"<input type=\"hidden\" name=\"${input_name(own_key, "~")}\" value=\"1\">" }
+    let class = html.classes([("bd-field", true), ("bd-field--${safe_id(kind)}", true), ("bd-field--required", forms.required(f)), ("bd-field--error", error.len() > 0)])
+    html"""
+        <div class="${class}" data-field-id="${id}" data-bd-field="${css_key(f)}" data-bd-type="${kind}">${name}${mark}${control(f, v, p, scope.k(id))}${if error.len() > 0 { html"<p class=\"bd-field__error\" id=\"${input_id}-error\">${error}</p>" } else { none() }}${if help.len() > 0 { html"<p class=\"bd-field__help\" id=\"${input_id}-help\">${help}</p>" } else { none() }}</div>
+        """
+}

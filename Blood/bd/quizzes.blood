@@ -1,0 +1,67 @@
+/// Quizzes: an invitation (Business Dash starts the clock, keeps a draft,
+/// locks and grades each answer) and a practice quiz (Business Dash grades,
+/// this server times). Asked with this server's key, and as the visitor when
+/// they are signed in, because an invitation can need the invited account.
+namespace bd
+
+/// Which quiz. The sample never leaves this server.
+pub enum QuizSource { Sample, Practice { slug: str }, Invitation { token: str } }
+
+/// Why a call failed, in words for the taker. `gone` means there is no such
+/// quiz, or it isn't open.
+pub struct QuizTrouble { gone: bool, message: str }
+
+priv fn quiz_path(source: QuizSource, rest: str) -> str {
+    let base = match source { .Sample => "quizzes/", .Practice { slug } => "quizzes/${esc(slug)}", .Invitation { token } => "quizzes/invitations/${esc(token)}" }
+    if rest.len() > 0 { "$base/$rest" } else { base }
+}
+
+priv fn trouble(e: Error) -> QuizTrouble {
+    let message = match e {
+        .Http { status, path: _, message } => txt.or(message, "BD returned $status.")
+        .Refused { reason: _, message } => txt.or(message, "This quiz isn't available just now.")
+        .BadJson { path: _ } => "BD sent something unexpected."
+        _ => "Could not reach BD."
+    }
+    QuizTrouble { gone: e.status() == 404, message }
+}
+
+priv fn ask(source: QuizSource, rest: str, body: js.Val, session: Option<str>) -> Result<js.Val, QuizTrouble> needs { Site, http.Client } {
+    let c = match try client() { .Ok(c) => c.clone(), .Err(_) => { return .Err(QuizTrouble { gone: true, message: "BD isn't configured (BD_API_KEY / BD_SITE_ID)." }) } }
+    let headers = session_headers(session)
+    let got: Result<js.Val, Error> = if rest.len() == 0 { try get(c, quiz_path(source, ""), [], headers) } else { try post(c, quiz_path(source, rest), body, headers) }
+    match got {
+        .Err(e) => .Err(trouble(e))
+        .Ok(v) => if v.r().is_obj() { .Ok(v.clone()) } else { .Err(QuizTrouble { gone: false, message: "BD sent something unexpected." }) }
+    }
+}
+
+/// The quiz as its taker's page shows it. Never cached: an invitation carries
+/// its answers so far and the platform's clock.
+pub fn quiz_read(source: QuizSource, session: Option<str>) -> Result<js.Val, QuizTrouble> needs { Site, http.Client } { ask(source, "", .Null, session) }
+
+/// Starts an invitation's clock.
+pub fn quiz_start(source: QuizSource, session: Option<str>) -> Result<js.Val, QuizTrouble> needs { Site, http.Client } { ask(source, "start", js.obj(), session) }
+
+/// Keeps an invitation's answers so far.
+pub fn quiz_draft(source: QuizSource, answers: js.Val, session: Option<str>) -> Result<js.Val, QuizTrouble> needs { Site, http.Client } {
+    ask(source, "draft", js.obj().with("answers", answers.clone()), session)
+}
+
+/// Grades one answer. An invitation keeps it, and it can't be changed after.
+pub fn quiz_check(source: QuizSource, field: str, answer: js.Val, session: Option<str>) -> Result<js.Val, QuizTrouble> needs { Site, http.Client } {
+    let body = js.obj().with_s("fieldId", field).with("answer", answer.clone())
+    match source {
+        .Invitation { token: _ } => match ask(source, "lock", body, session) { .Ok(v) => .Ok(v.k("result").own()), .Err(t) => .Err(t.clone()) }
+        _ => ask(source, "check", body, session)
+    }
+}
+
+/// Finishes the quiz.
+pub fn quiz_finish(source: QuizSource, answers: js.Val, questions: js.Val, session: Option<str>) -> Result<js.Val, QuizTrouble> needs { Site, http.Client } {
+    let body = js.obj().with("answers", answers.clone())
+    match source {
+        .Invitation { token: _ } => ask(source, "submit", body, session)
+        _ => ask(source, "score", body.with("questionFieldIds", questions.clone()), session)
+    }
+}

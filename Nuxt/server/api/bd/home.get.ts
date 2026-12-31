@@ -89,6 +89,8 @@ export type CompanyInfo = {
 export type HomeData = {
 	hero: HeroData;
 	about: string;
+	aboutHeading?: string;
+	servicesHeading?: string;
 	services: Service[];
 	gallery: GalleryItem[];
 	// [bd:booking]
@@ -288,19 +290,26 @@ export default defineEventHandler(async (): Promise<HomeData> => {
 
 	return {
 		hero: {
-			title: (heroSection?.title as string) ?? HERO_DEFAULTS.title,
-			tagline: (heroSection?.tagline as string) ?? HERO_DEFAULTS.tagline,
-			ctaLabel: (heroSection?.ctaLabel as string) ?? HERO_DEFAULTS.ctaLabel,
-			ctaHref: (heroSection?.ctaHref as string) ?? HERO_DEFAULTS.ctaHref,
+			title: (heroSection?.headline as string) ?? HERO_DEFAULTS.title,
+			tagline: (heroSection?.subheadline as string) ?? HERO_DEFAULTS.tagline,
+			ctaLabel: (heroSection?.ctaText as string) ?? HERO_DEFAULTS.ctaLabel,
+			ctaHref: (heroSection?.ctaLink as string) ?? HERO_DEFAULTS.ctaHref,
 		},
 		about:
 			typeof aboutSection?.body === "string"
 				? aboutSection.body
 				: ABOUT_FALLBACK,
+		aboutHeading: aboutSection?.heading as string | undefined,
+		servicesHeading: servicesSection?.heading as string | undefined,
 		services:
-			Array.isArray(servicesSection?.items) &&
-			(servicesSection.items as Service[]).length > 0
-				? (servicesSection.items as Service[])
+			Array.isArray(servicesSection?.items) && servicesSection.items.length > 0
+				? (servicesSection.items as { type: string; description: string }[]).map(
+						(item, index): Service => ({
+							id: `service-${index}`,
+							title: item.type,
+							description: item.description,
+						}),
+					)
 				: SERVICES_FALLBACK,
 		gallery,
 		// [bd:booking]

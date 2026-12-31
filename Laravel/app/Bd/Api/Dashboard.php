@@ -48,6 +48,18 @@ final class Dashboard
     }
 
     /**
+     * Whether the business may sell plans through Apple, where, and what it has
+     * set up for it.
+     *
+     * `GET app-store/settings`
+     * @return array<mixed>
+     */
+    public function getAppStoreSettings(): array
+    {
+        return $this->api->send('GET', 'app-store/settings');
+    }
+
+    /**
      * Replaces the whole list.
      *
      * `PUT unlocks/settings`

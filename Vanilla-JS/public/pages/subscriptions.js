@@ -1,82 +1,103 @@
 // [bd-file:subscriptions]
-/** /subscriptions — recurring plans from `bd.subscriptions.list`. */
-import { bd, el, money } from "/bd.js";
-import { errBox, pageHead } from "./_ui.js";
+/**
+ * /subscriptions — every plan with all its prices. `?billing=year` shows
+ * yearly ones. The server works out what to show (`planPage` in the SDK).
+ */
+import { bd, el } from "/bd.js";
+import { planCard, planComparison } from "/sections/plans.js";
+import { pageHead } from "./_ui.js";
 import { mountStoreNav } from "./_store-nav.js";
 
-const SIGN_IN = "/my-account?next=/subscriptions";
+const errorNote = (text) =>
+	el("p", { class: "bd-plans__note bd-plans__note--error", role: "alert" }, [text]);
 
 export default async function render(root) {
 	mountStoreNav();
-	root.replaceChildren(pageHead("Plans", "Recurring subscriptions, billed via Stripe."));
-	// Stripe sends the customer back with the checkout session id.
-	if (new URLSearchParams(location.search).has("session_id")) {
-		root.append(
-			el("p", { class: "muted" }, [
-				"Thanks for subscribing. Your plan is in ",
+	const params = new URLSearchParams(location.search);
+	const head = [pageHead("Plans", "Pick the plan that suits you. You can cancel from your account.")];
+	// The payment page sends the customer back with the session id.
+	if (params.has("session_id")) {
+		head.push(
+			el("p", { class: "bd-plans__note", role: "status" }, [
+				"Thank you. Your plan is in ",
 				el("a", { href: "/my-account" }, ["your account"]),
 				".",
 			]),
 		);
 	}
+
+	let page;
 	try {
-		const res = await bd.subscriptions.list();
-		const items = res?.items ?? [];
-		if (!items.length) {
-			root.append(el("p", { class: "muted" }, ["No subscription plans yet."]));
-			return;
-		}
-		const msg = el("p", { class: "rf__msg" }, []);
-		root.append(
-			el(
-				"div",
-				{ class: "plan-grid" },
-				items.map((p) => planCard(p, res?.signedIn === true, msg)),
-			),
-			msg,
+		page = await bd.subscriptions.plans(params.get("billing"));
+	} catch {
+		root.replaceChildren(
+			...head,
+			errorNote("We couldn't load the plans just now. Please try again in a minute."),
 		);
-	} catch (err) {
-		root.append(errBox(err));
+		return;
 	}
+
+	const problem = el("div", {}, []);
+	root.replaceChildren(
+		...head,
+		problem,
+		...(page.periods.length ? [periodSwitch(page.periods)] : []),
+		...(page.isSample
+			? [
+					el("p", { class: "bd-plans__note" }, [
+						"These are sample plans. Publish yours in Business Dash under Store, then Plans, and they appear here.",
+					]),
+				]
+			: []),
+		el(
+			"div",
+			{ class: "bd-plans__grid" },
+			page.plans.map((plan) => planCard(plan, (price, label) => buyButton(page, plan, price, label, problem))),
+		),
+		...planComparison(page),
+	);
 }
 
-/** A plan is the signed-in customer's own; anyone else signs in first. */
-function subscribeButton(p, msg) {
-	const btn = el(
+function periodSwitch(periods) {
+	return el(
+		"nav",
+		{ class: "bd-plans__switch", "aria-label": "Billing" },
+		periods.map(({ id, label, selected }) =>
+			el("a", { href: `/subscriptions?billing=${id}`, ...(selected ? { "aria-current": "true" } : {}) }, [label]),
+		),
+	);
+}
+
+/** The server answers with the checkout page, or with sign-in and back here. */
+function buyButton(page, plan, price, label, problem) {
+	if (page.isSample) {
+		return el("button", { class: "bd-btn", type: "button", disabled: "" }, ["Sample plan"]);
+	}
+	const button = el(
 		"button",
 		{
-			class: "btn btn--primary",
+			class: "bd-btn",
 			type: "button",
 			onClick: async () => {
-				btn.disabled = true;
-				btn.textContent = "Working…";
-				msg.textContent = "";
+				button.disabled = true;
+				button.textContent = "One moment…";
+				problem.replaceChildren();
 				try {
-					const res = await bd.subscriptions.checkout(p.id);
-					location.href = res?.url ?? res?.signIn ?? SIGN_IN;
-				} catch (err) {
-					msg.textContent = err?.message ?? "Couldn't start checkout.";
-					btn.disabled = false;
-					btn.textContent = "Subscribe";
+					const { url } = await bd.subscriptions.checkout({
+						planId: plan.id,
+						priceId: price.id,
+						billing: page.period,
+					});
+					location.href = url;
+				} catch {
+					problem.replaceChildren(errorNote("We couldn't open the checkout. Please try again."));
+					problem.scrollIntoView({ block: "center" });
+					button.disabled = false;
+					button.textContent = label;
 				}
 			},
 		},
-		["Subscribe"],
+		[label],
 	);
-	return btn;
-}
-
-function planCard(p, signedIn, msg) {
-	return el("div", { class: "plan-card" }, [
-		p.imageUrl ? el("img", { class: "plan-card__img", src: p.imageUrl, alt: p.name }) : null,
-		el("h3", { class: "plan-card__name" }, [p.name ?? "Plan"]),
-		p.description ? el("p", { class: "plan-card__desc" }, [p.description]) : null,
-		el("div", { class: "plan-card__price" }, [
-			money(p.amountCents, p.currency),
-			el("span", { class: "plan-card__interval" }, [` / ${p.interval ?? "month"}`]),
-		]),
-		signedIn
-			? subscribeButton(p, msg)
-			: el("a", { class: "btn btn--primary", href: SIGN_IN }, ["Sign in to subscribe"]),
-	]);
+	return button;
 }

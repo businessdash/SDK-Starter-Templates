@@ -57,23 +57,8 @@ defmodule BdStarter.Bd.CustomerAuth do
   defp answer({:error, _}, _signs_in), do: {:refused, 502, "unavailable", @unavailable}
 
   # BD's own answer (wrong password, expired code…), passed on.
-  defp answer({:ok, status, body}, _signs_in) when status not in 200..299 do
-    message =
-      case body["message"] do
-        m when is_binary(m) and m != "" -> m
-        _ when status == 429 -> "That's a lot of tries. Wait a few minutes, then try again."
-        _ -> @unavailable
-      end
-
-    code =
-      case body["error"] do
-        c when is_binary(c) -> c
-        _ when status == 429 -> "too_many_tries"
-        _ -> "unavailable"
-      end
-
-    {:refused, if(status in 400..599, do: status, else: 502), code, message}
-  end
+  defp answer({:ok, status, body}, _signs_in) when status not in 200..299,
+    do: refusal(status, body)
 
   defp answer({:ok, _status, body}, false), do: {:answered, body}
 
@@ -91,6 +76,26 @@ defmodule BdStarter.Bd.CustomerAuth do
   end
 
   defp answer({:ok, _status, _body}, true), do: {:refused, 502, "unavailable", @unavailable}
+
+  @doc "BD's own refusal (wrong password, expired code…), passed on."
+  @spec refusal(integer(), map(), String.t()) :: answer()
+  def refusal(status, body, unavailable \\ @unavailable) do
+    message =
+      case body["message"] do
+        m when is_binary(m) and m != "" -> m
+        _ when status == 429 -> "That's a lot of tries. Wait a few minutes, then try again."
+        _ -> unavailable
+      end
+
+    code =
+      case body["error"] do
+        c when is_binary(c) -> c
+        _ when status == 429 -> "too_many_tries"
+        _ -> "unavailable"
+      end
+
+    {:refused, if(status in 400..599, do: status, else: 502), code, message}
+  end
 
   @doc "Seconds until an ISO 8601 instant (at least a minute), or nil."
   def max_age(expires_at) do

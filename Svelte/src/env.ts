@@ -15,8 +15,9 @@ export const variables = defineEnvVars({
 	PUBLIC_BD_PACKAGE_API_BASE_URL: { public: true, schema: (input) => input },
 	NODE_ENV: { schema: (input) => input },
 	BD_AUTH_CALLBACK_URL: { schema: (input) => input },
+	BD_OAUTH_PROVIDERS: { schema: (input) => input },
 	BD_REVALIDATION_SECRET: { schema: (input) => input },
-	DATABASE_URL: { schema: (input) => input },
+	DATABASE_URL: { schema: (input) => input }, // [bd-line:drizzle]
 	PUBLIC_BD_PUBLIC_KEY: { public: true, schema: (input) => input },
 	PUBLIC_BD_PK: { public: true, schema: (input) => input }
 });

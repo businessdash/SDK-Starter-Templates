@@ -1,0 +1,95 @@
+/// The page's SEO settings from the dashboard, as `<head>` tags.
+///
+/// The marketing bundle carries a `seo` object: title, description, canonical,
+/// `noIndex`, Open Graph, Twitter card, keywords, JSON-LD and hreflang. The
+/// two people forget are `noIndex` and `canonicalUrl`, exactly the two where
+/// being wrong is expensive and silent.
+///
+/// - Open Graph falls back to the page's own title and description.
+/// - A relative canonical with no base is left out: crawlers resolve it
+///   against whatever URL they fetched, and a wrong one is worse than none.
+/// - `robots` is always written, both ways.
+namespace seo
+
+priv fn text(r: js.Ref) -> Option<str> { txt.some(txt.trim(r.s())) }
+
+priv fn absolute(url: Option<str>, base: str) -> Option<str> {
+    let .Some(u) = url.clone() else { return .None }
+    if u.starts_with("//") { return .Some(u) }
+    for i in 0..u.len() {
+        let b = u.byte(i)
+        if b == ':' && i > 0 { return .Some(u) }
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '.' || b == '-') { break }
+    }
+    let root = txt.trim(base)
+    if root.len() == 0 { return .None }
+    root = root.strip_suffix("/") ?? root.clone()
+    .Some(if u.starts_with("/") { "$root$u" } else { "$root/$u" })
+}
+
+priv fn named(name: str, content: str) -> html.Html { html"""
+    <meta name="${name}" content="${content}">
+    """ }
+priv fn property(name: str, content: str) -> html.Html { html"""
+    <meta property="${name}" content="${content}">
+    """ }
+
+/// The page's own title, or None when the dashboard has none.
+pub fn title(block: js.Ref) -> Option<str> { text(block.k("seoTitle")) }
+
+/// Everything but the title, which the layout writes.
+pub fn head(block: js.Ref, base: str) -> html.Html {
+    if !block.is_obj() { return html.Html.empty() }
+    let tags: Vec<html.Html> = []
+    let title = text(block.k("seoTitle"))
+    let description = text(block.k("seoDescription"))
+    let canonical = absolute(text(block.k("canonicalUrl")), base)
+    let og_title = text(block.k("ogTitle")) ?? (title.clone() ?? "")
+    let og_description = text(block.k("ogDescription")) ?? (description.clone() ?? "")
+    let og_image = absolute(text(block.k("ogImageUrl")), base) ?? ""
+
+    if description is .Some(d) { tags.push(named("description", d)) }
+    let words = std.text.join(block.k("keywords").strs(), ", ")
+    if words.len() > 0 { tags.push(named("keywords", words)) }
+    tags.push(named("robots", if block.k("noIndex").yes() { "noindex, nofollow" } else { "index, follow" }))
+    if og_title.len() > 0 { tags.push(property("og:title", og_title)) }
+    if og_description.len() > 0 { tags.push(property("og:description", og_description)) }
+    if og_image.len() > 0 { tags.push(property("og:image", og_image)) }
+    if canonical is .Some(c) { tags.push(property("og:url", c)) }
+    tags.push(property("og:type", "website"))
+    tags.push(named("twitter:card", text(block.k("twitterCard")) ?? "summary_large_image"))
+    if og_title.len() > 0 { tags.push(named("twitter:title", og_title)) }
+    if og_description.len() > 0 { tags.push(named("twitter:description", og_description)) }
+    if og_image.len() > 0 { tags.push(named("twitter:image", og_image)) }
+    if canonical is .Some(c) { tags.push(html"""
+        <link rel="canonical" href="${c}">
+        """) }
+
+    let langs = block.k("hreflang").keys()
+    langs.sort()
+    for lang in langs {
+        if absolute(text(block.k("hreflang").k(lang)), base) is .Some(href) {
+            tags.push(html"""
+                <link rel="alternate" hreflang="${lang}" href="${href}">
+                """)
+        }
+    }
+    for node in block.k("jsonldNodes").items() {
+        tags.push(html"""
+            <script type="application/ld+json">${html.json(node.own().to_std())}</script>
+            """)
+    }
+    html.join(tags, html.Html.raw_trusted("\n"))
+}
+
+test "seo: noindex, canonical and open graph" {
+    let v = js.parse("""
+        {"seoTitle":"Plumbing <now>","seoDescription":"Fast","noIndex":true,"canonicalUrl":"/a","jsonldNodes":[{"x":"</script>"}]}
+        """) ?? .Null
+    let out = head(v.r(), "https://ex.com/").as_str().to_owned()
+    assert out.contains("content=\"noindex, nofollow\"")
+    assert out.contains("<link rel=\"canonical\" href=\"https://ex.com/a\">")
+    assert out.contains("content=\"Plumbing &lt;now&gt;\"")
+    assert !out.contains("</script>\"")
+    assert !head(v.r(), "").as_str().contains("canonical")
+}

@@ -1,0 +1,150 @@
+/// Forms: the four calls under `forms/` that a form page needs, with this
+/// server's key. The browser only ever talks to this server.
+namespace bd
+
+/// How a submit went. `issues` is a list of `{fieldId, label, reason, message}`.
+pub struct Submitted { ok: bool, reason: str, message: str, issues: js.Val }
+
+priv fn form_path(form: str, rest: str) -> str { if rest.len() > 0 { "forms/${esc(form)}/$rest" } else { "forms/${esc(form)}" } }
+
+/// What `form_schema` says when BD answers that the form is off or deleted.
+pub const FORM_GONE: str = "This form doesn't exist or isn't open."
+
+/// A form as its author published it. A minute's cache, so a busy page doesn't
+/// fetch it on every visit.
+pub fn form_schema(form: str) -> Result<js.Val, str> needs { Site, http.Client, std.sys.Clock } {
+    kept_form_read("forms:schema:$form", form_path(form, ""), [], "Could not reach BD to load this form.", FORM_GONE)
+}
+
+/// The records a `collection_select` offers.
+pub fn form_options(form: str, field: str) -> Result<js.Val, str> needs { Site, http.Client, std.sys.Clock } {
+    match kept_form_read("forms:options:$form/$field", form_path(form, "collection-options"), [pair("fieldId", field)], "Couldn't load the options.", "") {
+        .Err(e) => .Err(e.clone())
+        .Ok(v) => {
+            let out = js.list()
+            for o in v.k("options").items() { if o.k("value").is_str() && o.k("label").is_str() { out.push(o.own()) } }
+            .Ok(out)
+        }
+    }
+}
+
+/// The open times of a `schedule` field, as ISO instants. Never cached: a
+/// time somebody else just took must not be offered.
+pub fn form_slots(form: str, field: str, from: str, to: str) -> Result<Vec<str>, str> needs { Site, http.Client } {
+    let .Ok(c) = try client() else { return .Err("Couldn't load the open times.") }
+    match try get(c, form_path(form, "schedule-slots"), [pair("fieldId", field), pair("from", from), pair("to", to)], []) {
+        .Err(e) => .Err(if e.status() > 0 { txt.or(e.message(), "Couldn't load the open times.") } else { "Couldn't load the open times." })
+        .Ok(v) => { let out: Vec<str> = []; for s in v.k("slots").items() { if s.k("startAt").is_str() { out.push(s.k("startAt").s()) } }; .Ok(out) }
+    }
+}
+
+/// Every icon an `icon_select` may offer: a public list, so no key goes out.
+/// None when it can't be read. That is remembered for a minute too, or each
+/// change to a form would wait for it again.
+pub fn icon_names() -> Vec<str> needs { Site, http.Client, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if Site.cached("forms:icons", now) is .Some(v) { return v.r().strs() }
+    let out: Vec<str> = []
+    let got: Option<http.ClientResponse> = try public_read("${Site.settings().host}/api/icons")
+    if got is .Some(r) {
+        if r.status == 200 {
+            let found = js.parse(std.text.from_utf8_lossy(r.bytes())) ?? .Null
+            for name in found.k("icons").strs() { if out.len() < 5_000 && name.len() <= 64 && forms.icon_name(name) { out.push(name.clone()) } }
+        }
+    }
+    let list = js.list()
+    for name in out { list.push(.Str(name.clone())) }
+    let keep: u64 = if out.len() > 0 { 3_600_000_000_000 } else { 60_000_000_000 }
+    Site.keep("forms:icons", ["bd:forms"], list, now.saturating_add(keep), now)
+    out
+}
+
+priv fn public_read(url: str) -> http.ClientResponse needs { http.Client } fails { http.ClientError, http.InvalidHeader } {
+    let req = http.ClientRequest.new(.Get, url)
+        .with_header("Accept", "application/json")?
+        .with_timeout(http.ClientTimeout { connect_ms: 3_000, headers_ms: 5_000, total_ms: 8_000, idle_ms: 5_000 })
+    http.Client.execute(req)?
+}
+
+/// `gone`, when not "", is the answer to a 404.
+priv fn kept_form_read(key: str, path: str, query: [Pair], unreachable: str, gone: str) -> Result<js.Val, str> needs { Site, http.Client, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if Site.cached(key, now) is .Some(v) { return .Ok(v) }
+    let .Ok(c) = try client() else { return .Err("BD isn't configured (BD_API_KEY / BD_SITE_ID).") }
+    match try get(c, path, query, []) {
+        .Ok(v) => { Site.keep(key, ["bd:forms"], v, now.saturating_add(60_000_000_000), now); .Ok(v.clone()) }
+        .Err(e) => .Err(if e.status() == 404 && gone.len() > 0 { gone.clone() } else if e.status() > 0 { txt.or(e.message(), "BD returned ${e.status()}.") } else { unreachable.clone() })
+    }
+}
+
+/// Sends a filled-in form. Every outcome is an answer, a dead network too.
+pub fn form_submit(form: str, data: js.Val, extra: js.Val) -> Submitted needs { Site, http.Client } {
+    let .Ok(c) = try client() else { return Submitted { ok: false, reason: "network_error", message: "This form has no backend to submit to.", issues: js.list() } }
+    let body = js.obj().with("data", data.clone()).with_s("source", "blood-starter")
+    for k in extra.r().keys() { body.set(k, extra.k(k).own()) }
+    match try once(c, .Post, form_path(form, ""), [], .Some(body.to_std()), []) {
+        .Err(_) => Submitted { ok: false, reason: "network_error", message: "Could not reach BD.", issues: js.list() }
+        .Ok(a) => submit_answer(a.status, a.body.r())
+    }
+}
+
+/// Reads the platform's answer to a submit.
+fn submit_answer(status: u16, body: js.Ref) -> Submitted {
+    // The plan gate answers 200, and nothing was saved.
+    let shut = body.k("available").boolean() == .Some(false)
+    if status >= 200 && status < 300 && !shut { return Submitted { ok: true, reason: "", message: "", issues: js.list() } }
+    let issues = js.list()
+    for raw in body.k("issues").items() {
+        let id = raw.k("id").any_text() ?? raw.k("fieldId").s()
+        let label = raw.k("label").any_text() ?? txt.or(id, "field")
+        let why = raw.k("reason").any_text() ?? "type"
+        issues.push(js.obj().with_s("fieldId", id).with_s("label", label).with_s("reason", why).with_s("message", raw.k("message").any_text() ?? forms.message(why, label, js.none())))
+    }
+    let gate = body.k("reason").s()
+    let reason = match status {
+        200 => "plan_required", 401 => "unauthorized", 403 => "forbidden", 404 => "not_found", 429 => "rate_limited"
+        402 => if gate == "payment_required" || gate == "service_suspended" { gate } else { "plan_required" }
+        400 => if body.k("error").s() == "validation_failed" || issues.r().len() > 0 { "validation_failed" } else { "invalid_request" }
+        422 => if body.k("error").s() == "validation_failed" || issues.r().len() > 0 { "validation_failed" } else { "invalid_request" }
+        _ => "server_error"
+    }
+    Submitted { ok: false, reason, message: body.k("message").text() ?? "Submission failed ($status).", issues }
+}
+
+/// Stores one picked file: asks for an address, then sends the file there
+/// without the key.
+pub fn form_upload(form: str, field: str, file: forms.Picked) -> Result<js.Val, str> needs { Site, http.Client } {
+    let failed = "Couldn't upload ${file.name}."
+    let .Ok(c) = try client() else { return .Err(failed) }
+    let ask = js.obj().with_s("fieldId", field).with_s("filename", file.name).with_s("contentType", file.mime).with("sizeBytes", js.int_of(file.data.len().to_i64()))
+    let place = match try post(c, form_path(form, "upload-url"), ask, []) { .Ok(v) => v.clone(), .Err(e) => { return .Err(if e.status() > 0 { txt.or(e.message(), failed) } else { failed }) } }
+    let url = place.k("uploadUrl").s()
+    let id = place.k("storageId").s()
+    let safe = url.starts_with("https://") || (url.starts_with("http://") && c.base_url.starts_with("http://"))
+    if !safe || id.len() == 0 { return .Err("BD returned an invalid upload URL.") }
+    let sent: Option<u16> = try put_file(url, file)
+    let .Some(status) = sent else { return .Err(failed) }
+    if status < 200 || status >= 300 { return .Err("Uploading ${file.name} failed ($status).") }
+    .Ok(js.obj().with_s("storageId", id).with_s("url", place.k("publicUrl").s()).with_s("name", file.name).with_s("mimeType", file.mime).with("size", js.int_of(file.data.len().to_i64())))
+}
+
+priv fn put_file(url: str, file: forms.Picked) -> u16 needs { http.Client } fails { http.ClientError, http.InvalidHeader } {
+    let req = http.ClientRequest.new(.Put, url)
+        .with_header("Content-Type", file.mime)?
+        .with_timeout(http.ClientTimeout { connect_ms: 5_000, headers_ms: 60_000, total_ms: 90_000, idle_ms: 60_000 })
+        .with_bytes_body(file.data.clone())
+    http.Client.execute(req)?.status
+}
+
+test "what a refused submit means" {
+    let body = js.parse("""
+        {"error":"validation_failed","message":"Check it","issues":[{"id":"email","label":"Email","reason":"format"}]}
+        """) ?? js.obj()
+    let r = submit_answer(422, body.r())
+    assert !r.ok && r.reason == "validation_failed" && r.message == "Check it"
+    assert r.issues.r().at(0).k("message").s() == "Email isn't valid."
+    let shut = js.parse("{\"available\":false,\"reason\":\"plan_required\"}") ?? js.obj()
+    assert !submit_answer(200, shut.r()).ok
+    assert submit_answer(201, js.none()).ok
+    assert submit_answer(402, js.none()).reason == "plan_required"
+}

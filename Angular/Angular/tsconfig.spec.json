@@ -3,6 +3,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    // The SDK's Angular components come as source. `ng test` leaves packages as
+    // they are, so this has it compile them with the app.
+    "paths": {
+      "@businessdash/sdk/angular": ["./node_modules/@businessdash/sdk/src/angular/index.ts"]
+    },
     "outDir": "./out-tsc/spec",
     "types": ["vitest/globals"]
   },

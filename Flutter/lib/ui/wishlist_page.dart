@@ -3,6 +3,7 @@ import 'package:businessdash_sdk/businessdash_sdk.dart';
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'layout.dart';
 import 'shop_parts.dart';
 
 /// The products saved with ♡, kept on this device.
@@ -33,7 +34,8 @@ class WishlistPage extends StatelessWidget {
               ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding:
+                  pageInsets(context, const EdgeInsets.symmetric(vertical: 8)),
               itemCount: items.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
@@ -48,9 +50,10 @@ class WishlistPage extends StatelessWidget {
                   subtitle: item.priceCents == null
                       ? null
                       : Text(Money.cents(item.priceCents)),
-                  trailing: TextButton(
+                  trailing: IconButton(
+                      tooltip: 'Remove',
                       onPressed: () => wishlist.remove(item.id),
-                      child: const Text('Remove')),
+                      icon: const Icon(Icons.close)),
                   onTap: () => openProduct(context, item.id),
                 );
               },

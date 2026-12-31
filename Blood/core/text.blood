@@ -1,0 +1,133 @@
+/// Text helpers with JavaScript's idea of whitespace and length, so a rule
+/// checked here gives the answer the browser gave.
+namespace txt
+
+pub fn is_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == 32 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A)
+        || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF
+}
+
+/// `s.trim()`
+pub fn trim(s: str) -> str {
+    let from: u64 = 0
+    let to: u64 = 0
+    let started = false
+    let at: u64 = 0
+    while at < s.len() {
+        let d = s.decode_char(at)
+        let end = at + d.len
+        if !is_space(d.c) {
+            if !started { from = at; started = true }
+            to = end
+        }
+        at = end
+    }
+    if !started { return "" }
+    s[from..to].clone()
+}
+
+/// `s.length`: UTF-16 units, so an emoji counts as two.
+pub fn utf16_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xFFFF { 2 } else { 1 } }
+    n
+}
+
+/// The first `n` characters.
+pub fn take(s: str, n: u64) -> str {
+    let out = ""
+    let left = n
+    for c in s.chars() {
+        if left == 0 { break }
+        out.push_char(c)
+        left -= 1
+    }
+    out
+}
+
+/// "summer-sale" and "summer sale" as "Summer-Sale" and "Summer Sale".
+pub fn capitalized(s: str) -> str {
+    let out = ""
+    let fresh = true
+    for c in s.chars() {
+        let one = ""
+        one.push_char(c)
+        out.push(if fresh { one.upper() } else { one.lower() })
+        fresh = !(c > 127 || (c < 128 && std.text.is_ascii_alnum(c.to_u8())) || c == 39)
+    }
+    out
+}
+
+/// One ASCII character. Adding half of a longer character to a text would stop
+/// the program, so anything else comes back empty.
+pub fn ascii(b: u8) -> str { let s = ""; if b < 128 { s.push_byte(b) }; s }
+
+pub fn or(a: str, b: str) -> str { if a.len() > 0 { a.clone() } else { b.clone() } }
+
+/// None for "".
+pub fn some(s: str) -> Option<str> { if s.len() > 0 { .Some(s.clone()) } else { .None } }
+
+pub fn whole(s: str) -> Option<i64> {
+    let t = trim(s)
+    if t.len() == 0 { return .None }
+    let n: Option<i64> = try std.num.parse_i64(t)
+    n
+}
+
+pub fn decimal(s: str) -> Option<f64> {
+    let t = trim(s)
+    if t.len() == 0 { return .None }
+    let n: Option<f64> = try std.num.parse_f64(t)
+    if n is .Some(x) { if x.is_finite() { return .Some(x) } }
+    .None
+}
+
+/// Rounds half away from zero, and never leaves the range of an i64.
+pub fn round(x: f64) -> i64 {
+    if x.is_nan() { return 0 }
+    x.round().clamp(-9.0e15, 9.0e15).to_i64()
+}
+
+pub fn pad2(n: i64) -> str { if n >= 0 && n < 10 { "0${n}" } else { "$n" } }
+
+priv fn when(iso: str) -> Option<std.time.Date> {
+    if (try std.time.parse_rfc3339(iso)) is .Ok(t) { return .Some(std.time.utc(t).date) }
+    .None
+}
+
+/// Seconds since 1970.
+pub fn instant(iso: str) -> Option<i64> {
+    if (try std.time.parse_rfc3339(iso)) is .Ok(t) { return .Some(t.ns / 1_000_000_000) }
+    .None
+}
+
+/// "Nov 20, 2026", or "" for a date that isn't one.
+pub fn short_date(iso: str) -> str {
+    let .Some(d) = when(iso) else { return "" }
+    "${std.time.month_short(d.month)} ${d.day.to_i64()}, ${d.year}"
+}
+
+/// "November 18, 2026"; a day without a time counts too.
+pub fn long_date(iso: str) -> str {
+    let found = when(iso)
+    if found.is_none() && iso.len() >= 10 {
+        if iso.get_view(0, 10) is .Some(head) { found = try std.time.parse_date(head.to_owned()) }
+    }
+    let .Some(d) = found else { return "" }
+    "${std.time.month_long(d.month)} ${d.day.to_i64()}, ${d.year}"
+}
+
+test "trim, length and dates" {
+    assert trim("  a b \n") == "a b"
+    assert trim("   ") == ""
+    assert trim("\u{A0}x\u{FEFF}") == "x"
+    assert utf16_len("a\u{1F600}") == 3
+    assert take("héllo", 2) == "hé"
+    assert short_date("2026-11-20T15:00:00.000Z") == "Nov 20, 2026"
+    assert short_date("2026-03-04T12:00:00Z") == "Mar 4, 2026"
+    assert short_date("not a date") == ""
+    assert long_date("2026-11-18T15:00:00.000Z") == "November 18, 2026"
+    assert long_date("2026-11-18") == "November 18, 2026"
+    assert long_date("not a date") == ""
+    assert capitalized("drain cleaning") == "Drain Cleaning"
+}

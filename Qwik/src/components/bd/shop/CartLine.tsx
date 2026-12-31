@@ -16,7 +16,7 @@ export const CartLine = component$<{
 	onRemove$: PropFunction<() => void>;
 }>(({ item, disabled, onQuantity$, onRemove$ }) => {
 	return (
-		<div style="display: flex; gap: 1rem; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 1rem;">
+		<div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 1rem;">
 			{item.productImage ? (
 				<img
 					width={64}
@@ -26,7 +26,7 @@ export const CartLine = component$<{
 					style="width: 64px; height: 64px; border-radius: 0.5rem; object-fit: cover;"
 				/>
 			) : null}
-			<div style="flex: 1;">
+			<div style="flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere;">
 				<div style="font-weight: 600; color: var(--title);">
 					{item.productName ?? "Item"}
 				</div>

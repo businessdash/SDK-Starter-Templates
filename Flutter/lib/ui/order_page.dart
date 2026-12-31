@@ -50,7 +50,7 @@ class _OrderPageState extends State<OrderPage> {
           final paid = status?.isPaid ?? false;
           final email = status?.customerEmail;
           return Center(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(32),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bd.Money
@@ -128,7 +129,7 @@ fun OptionRow(
                     selected = option.id == selected,
                     onClick = { onSelect(option.id) },
                     enabled = option.available,
-                    label = { Text(option.label) },
+                    label = { Text(option.label, Modifier.padding(vertical = 4.dp)) },
                     modifier = if (option.available) Modifier else Modifier.semantics { contentDescription = "${option.label}, sold out" },
                 )
             }
@@ -190,6 +191,7 @@ fun AddToCartButton(
                 hasOptions -> "Choose options"
                 else -> "Unavailable"
             },
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -269,6 +271,7 @@ fun ProductDetails(view: ProductView, modifier: Modifier = Modifier) =
  * The product's reviews: the average and count, the reviews, and "Show
  * more reviews" while there are more and [onMore] is given.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProductReviews(page: ProductReviewPage?, loading: Boolean, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
     if (page == null || page.items.isEmpty()) {
@@ -279,10 +282,14 @@ fun ProductReviews(page: ProductReviewPage?, loading: Boolean, modifier: Modifie
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Reviews", style = MaterialTheme.typography.titleMedium)
-            StarRating(page.avgRating ?: 0.0)
-            Text("${oneDecimal(page.avgRating ?: 0.0)} · ${page.totalCount}", style = MaterialTheme.typography.bodySmall)
+            StarRating(page.avgRating ?: 0.0, modifier = Modifier.align(Alignment.CenterVertically))
+            Text(
+                "${oneDecimal(page.avgRating ?: 0.0)} · ${page.totalCount}",
+                Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         for (review in page.items) ProductReviewRow(review)
         if (page.items.size < page.totalCount && onMore != null) {

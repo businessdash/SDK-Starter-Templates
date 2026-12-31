@@ -1,9 +1,11 @@
+import { BdLogo } from "@businessdash/sdk/solid";
+
 export function BdHeader() {
 	return (
 		<header class="app-header">
 			<div class="app-header__inner">
 				<a class="app-header__brand" href="/" style="border-bottom: none;">
-					Your Business
+					<BdLogo height={32}>Your Business</BdLogo>
 				</a>
 				<nav>
 					<a href="/#services">Services</a>

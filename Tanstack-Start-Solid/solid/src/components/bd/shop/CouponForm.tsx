@@ -11,8 +11,8 @@ export function CouponForm(props: {
 }) {
 	const [draft, setDraft] = createSignal("");
 	return (
-		<div style="display: flex; gap: 0.5rem; align-items: flex-end;">
-			<div style="flex: 1;">
+		<div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end;">
+			<div style="flex: 1 1 12rem;">
 				<label class="bd-label" for="coupon">
 					Coupon code
 				</label>

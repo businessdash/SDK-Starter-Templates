@@ -119,7 +119,11 @@ export default component$(() => {
 						}}
 					>
 						{result.todos.map((todo) => (
-							<li class="bd-card" key={todo.id}>
+							<li
+								class="bd-card"
+								key={todo.id}
+								style={{ padding: "1.25rem" }}
+							>
 								<div
 									style={{
 										alignItems: "center",
@@ -177,7 +181,7 @@ export default component$(() => {
 					</div>
 					{formSchema ? (
 						<BdForm
-							class="bd-card"
+							class="bd-card contact"
 							schema={formSchema}
 							submit$={submitTodoForm}
 							submitLabel="Add todo"

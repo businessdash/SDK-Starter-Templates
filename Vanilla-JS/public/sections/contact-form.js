@@ -48,6 +48,7 @@ function createProxyFormsClient() {
 						data,
 						submitterEmail: opts.submitterEmail,
 						submitterName: opts.submitterName,
+						source: opts.source,
 					}),
 				});
 				// The binding expects forms.submit to RESOLVE (never throw) with a
@@ -73,6 +74,15 @@ function createProxyFormsClient() {
 	};
 }
 
+/**
+ * Register `<bd-form>` and give every one on the page this proxy. The server
+ * bundles the element from the SDK (`lib/shop/form-element.ts`).
+ */
+export async function useProxyForms() {
+	const { setBdFormClient } = await import("/shop/form-element.js");
+	setBdFormClient(createProxyFormsClient());
+}
+
 /** @param {HTMLElement} target */
 export async function renderContactForm(target) {
 	const lead = el("div", { class: "bd-section__lead" }, [
@@ -85,8 +95,7 @@ export async function renderContactForm(target) {
 
 	// Register the binding + its same-origin proxy client (idempotent — every
 	// section that drops a <bd-form> shares this one default client).
-	const { setBdFormClient } = await import("@businessdash/sdk/element");
-	setBdFormClient(createProxyFormsClient());
+	await useProxyForms();
 
 	// The drop-in. `slug` + `submit-label` are all the design we write. The SDK
 	// infers a sensible HTML `autocomplete` token per field (name/email/tel/

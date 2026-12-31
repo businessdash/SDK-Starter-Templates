@@ -1,3 +1,5 @@
+import BdBrand
+import BdForms
 import BusinessDashKit
 import SwiftUI
 
@@ -17,7 +19,7 @@ public struct PostView: View {
     }
 
     public var body: some View {
-        LoadableView(state: model.state) { loaded in
+        LoadableView(state: model.state, retry: model.load) { loaded in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header(loaded)
@@ -28,7 +30,7 @@ public struct PostView: View {
                     if loaded.paywalled {
                         MembersOnly { bd.tab = .account }
                     } else {
-                        PostBodyView(blocks: loaded.blocks)
+                        PostBodyView(blocks: loaded.blocks, slug: loaded.post.slug)
                     }
                     PostCTA(post: loaded.post)
                     PostTags(tags: loaded.post.tags)
@@ -42,6 +44,7 @@ public struct PostView: View {
                     )
                     comments
                 }
+                .readablePage()
                 .padding()
             }
             .navigationTitle(loaded.post.title)
@@ -85,21 +88,45 @@ public struct PostView: View {
     }
 }
 
-/// A post's blocks as SwiftUI views.
+/// A post's blocks as SwiftUI views. A picture sits at the width and side the
+/// writer picked (`BdWrappedImage`), with the text beside it when there's room,
+/// as on an iPad or a Mac, and under it when there isn't, as on an iPhone.
 public struct PostBodyView: View {
     public let blocks: [PostBlock]
+    /// The post's slug: the source of what its forms send, so the lead says
+    /// which post it came from.
+    public let slug: String
+    private let rows: [PostRow]
 
-    public init(blocks: [PostBlock]) {
+    @Environment(BdEnvironment.self) private var bd: BdEnvironment?
+    @State private var width: CGFloat = 0
+
+    public init(blocks: [PostBlock], slug: String) {
         self.blocks = blocks
+        self.slug = slug
+        rows = PostLayout.rows(blocks)
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                view(for: block)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                switch row {
+                case .block(let block):
+                    view(for: block)
+                case .picture(let picture):
+                    let wraps = picture.layout.fit(column: Double(width)).wraps
+                    PostPictureView(picture: picture, wraps: wraps)
+                    // No room beside it: the text goes on under it as usual.
+                    if !wraps {
+                        ForEach(Array(picture.beside.enumerated()), id: \.offset) { _, block in
+                            view(for: block)
+                        }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     @ViewBuilder private func view(for block: PostBlock) -> some View {
@@ -129,7 +156,7 @@ public struct PostBodyView: View {
                 Text(code).font(.system(.callout, design: .monospaced)).padding(12)
             }
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-        case .image(let url, let alt):
+        case .image(let url, let alt, _):
             AsyncImage(url: url) { image in
                 image.resizable().aspectRatio(contentMode: .fit)
             } placeholder: {
@@ -154,6 +181,92 @@ public struct PostBodyView: View {
             }
         case .rule:
             Divider()
+        case .form(let form, let name, let url):
+            if bd?.configuration != nil {
+                BdFormView(slug: form, source: "blog:\(slug)")
+                    .bdFormStyle(BdFormStyle(layout: .plain))
+                    .environment(\.bdFormScrolls, false)
+            } else if let url {
+                Link(name, destination: url)
+            }
+        }
+    }
+}
+
+/// A picture the writer gave a width and side. With `wraps`, the text that sits
+/// beside it goes around it, keeping its looks and links.
+struct PostPictureView: View {
+    let picture: PostPicture
+    let wraps: Bool
+
+    var body: some View {
+        BdWrappedImage(
+            wraps ? Self.text(picture.beside) : AttributedString(),
+            size: picture.layout.size.wrapped,
+            side: picture.layout.side.wrapped
+        ) {
+            VStack(spacing: 8) {
+                AsyncImage(url: picture.url) { image in
+                    image.resizable().aspectRatio(contentMode: .fit)
+                } placeholder: {
+                    Color.secondary.opacity(0.08).aspectRatio(16 / 9, contentMode: .fit)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel(picture.alt)
+                if let caption = picture.caption {
+                    Text(caption).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
+        }
+    }
+
+    /// The blocks beside a picture as one text: paragraphs, smaller headings
+    /// and list items, a blank line apart.
+    static func text(_ blocks: [PostBlock]) -> AttributedString {
+        var out = AttributedString()
+        for (index, block) in blocks.enumerated() {
+            if index > 0 { out += AttributedString("\n\n") }
+            switch block {
+            case .heading(let level, var text):
+                text[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = level == 3 ? .title3.bold() : .headline
+                out += text
+            case .list(let items):
+                for (at, item) in items.enumerated() {
+                    if at > 0 { out += AttributedString("\n") }
+                    let indent = String(repeating: "    ", count: item.depth)
+                    out += AttributedString(item.marker.isEmpty ? indent + "   " : indent + item.marker + " ")
+                    out += item.text
+                }
+            case .caption(var text):
+                text[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = .caption
+                text[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = .secondary
+                out += text
+            case .paragraph(let text):
+                out += text
+            default:
+                break
+            }
+        }
+        return out
+    }
+}
+
+private extension PostPictureLayout.Size {
+    var wrapped: BdWrappedImageSize {
+        switch self {
+        case .third: .third
+        case .half: .half
+        case .full: .full
+        }
+    }
+}
+
+private extension PostPictureLayout.Side {
+    var wrapped: BdWrappedImageSide {
+        switch self {
+        case .left: .leading
+        case .right: .trailing
+        case .center: .center
         }
     }
 }

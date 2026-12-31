@@ -115,9 +115,11 @@
 		font-size: 0.875rem;
 	}
 	.todo-form__input {
-		border: 1px solid var(--bd-border, #d4d4d8);
+		border: 1px solid var(--border-strong);
 		border-radius: 0.5rem;
+		min-height: 2.75rem;
 		padding: 0.5rem 0.75rem;
+		background: var(--card);
 		font: inherit;
 	}
 	.todo-form__btn {
@@ -125,9 +127,10 @@
 		margin-top: 0.5rem;
 		border: none;
 		border-radius: 0.5rem;
+		min-height: 2.75rem;
 		padding: 0.55rem 1.1rem;
-		background: var(--bd-accent, #047857);
-		color: #fff;
+		background: var(--accent);
+		color: var(--on-accent);
 		font-weight: 600;
 		cursor: pointer;
 	}
@@ -139,7 +142,7 @@
 		font-size: 0.875rem;
 	}
 	.todo-form__msg--error {
-		color: #b91c1c;
+		color: var(--danger);
 	}
 	.todo-list {
 		list-style: none;
@@ -159,11 +162,11 @@
 	}
 	.todo-item__title--done {
 		text-decoration: line-through;
-		opacity: 0.6;
+		color: var(--text-muted);
 	}
 	.todo-item__notes {
 		margin: 0.5rem 0 0;
-		color: var(--bd-muted, #52525b);
+		color: var(--text-muted);
 	}
 	.todo-item__images {
 		display: flex;

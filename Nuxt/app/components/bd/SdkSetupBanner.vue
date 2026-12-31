@@ -92,7 +92,7 @@ function dismiss() {
 	border-radius: 0.5rem;
 	border: 1px solid rgba(45, 212, 191, 0.5);
 	background: rgba(45, 212, 191, 0.12);
-	padding: 0.4rem 0.8rem;
+	padding: 0.65rem 0.8rem;
 	color: rgb(153, 246, 228);
 	font-weight: 600;
 	text-decoration: none;
@@ -106,6 +106,7 @@ function dismiss() {
 	cursor: pointer;
 	font-size: 1.1rem;
 	line-height: 1;
-	padding: 0.25rem;
+	min-width: 2.75rem;
+	min-height: 2.75rem;
 }
 </style>

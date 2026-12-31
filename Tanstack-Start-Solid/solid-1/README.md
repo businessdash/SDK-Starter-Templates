@@ -89,10 +89,24 @@ Every surface below is server-driven by a `createServerFn` in `src/lib/bd-server
 | **Wishlist** · **Compare** | `src/routes/store.wishlist.tsx` · `src/routes/store.compare.tsx` | `storefront.getProduct(id)` per compared product | <!-- [bd-line:store] -->
 | **Cart** (update / remove / coupon / clear / checkout) | `src/routes/store.cart.tsx` | `cart.forVisitor(t)` get/update/remove/coupon/clear + `checkout.forVisitor(t).start(...)` | <!-- [bd-line:store] -->
 | **Order confirmation** | `src/routes/store.order.tsx` | `checkout.getStatus(sessionId)` | <!-- [bd-line:store] -->
-| **Subscriptions** | `src/routes/subscriptions.tsx` | `subscriptions.list()`, `subscriptions.startCheckout(id, ...)` | <!-- [bd-line:subscriptions] -->
+| **Plans** | `src/routes/subscriptions.tsx`, `src/lib/bd-plans-fns.ts` | `subscriptions.listPlans()` + `planPage(...)`, `subscriptions.withSession(token).startCheckout(id, { priceId, ... })` | <!-- [bd-line:subscriptions] -->
+| **Members page** | `src/routes/members.tsx`, `src/lib/members.ts` | `paywall(null, session)` | <!-- [bd-line:subscriptions] -->
+
+<!-- [bd:subscriptions] -->
+The plans page shows every way to pay, a Monthly / Yearly switch (`?billing=year`) and a compare table. Until you publish a plan in Business Dash (Store, then Plans) it shows sample plans that can't be bought.
+
+**Keep something for paying customers.** In a server function, one line decides, and the content is only returned when it says yes:
+
+```ts
+const access = await customerPaywall("pro", "/reports"); // null for any plan
+if (!access.allowed) return { allowed: false, href: access.href };
+```
+
+For part of a page, wrap it in `<BdPaywall access={data().access}>` from `@businessdash/sdk/solid`. For menus and buttons, `createPaywall(() => "pro")` shares one answer across the browser; it only decides what to draw, so keep checking on the server.
+<!-- [/bd:subscriptions] -->
 
 <!-- [bd:store] -->
-The cart is keyed on a visitor UUID we own, stored in an httpOnly cookie `bd_cart_visitor`. It's read on cart loads and minted on the first write — all inside the server fns via TanStack Start's `getCookie` / `setCookie` (`@tanstack/solid-start/server`). The add-to-cart endpoint reaches the same token through `cartVisitorToken`, a `createServerOnlyFn`, which keeps the cookie code out of the browser bundle. Checkout and subscription "subscribe" return a Stripe-hosted URL; the client redirects to it. Cart amounts are dollars; product prices are cents (`formatMoney`).
+The cart is keyed on a visitor UUID we own, stored in an httpOnly cookie `bd_cart_visitor`. It's read on cart loads and minted on the first write — all inside the server fns via TanStack Start's `getCookie` / `setCookie` (`@tanstack/solid-start/server`). The add-to-cart endpoint reaches the same token through `cartVisitorToken`, a `createServerOnlyFn`, which keeps the cookie code out of the browser bundle. Checkout and choosing a plan return a Stripe-hosted URL; the client redirects to it. Cart amounts are dollars; product prices are cents (`formatMoney`).
 
 The store's filters live in the URL (`?q`, `?category`, `?min`, `?max`, `?rating`, `?sort`): `validateSearch` reads them and `loaderDeps` re-runs the route loader on the server for each change, so a filtered list can be shared.
 
@@ -138,7 +152,7 @@ signed out, they lead to sign-in and back to the post. Styles:
 `src/bd-blog.css`.
 
 The pages are laid out from parts in `src/components/bd/blog/`, one file
-each: `BlogFilters` and `PostCard` for the list; `PostMeta`, `PostBody` (or
+each: `BlogFilters` and `PostCard` for the list; `PostMeta`, `PostForm` (a form in the post), `PostBody` (or
 `MembersOnly` for a members-only post when signed out), `PostCta`,
 `PostTags`, `LikeButton` and `Comments` for a post.
 <!-- [/bd:blog] -->
@@ -237,7 +251,8 @@ src/
 <!-- [/bd:blog] -->
 │   ├── reviews/                                # the reviews page's parts: summary, filter, card
 │   ├── NewsBanner.tsx                          # dismissible bundle.banner bar
-│   └── money.ts                                # price/interval formatters
+│   ├── plans/                                  # the plans page's parts: card, compare table <!-- [bd-line:subscriptions] -->
+│   └── money.ts                                # price formatters <!-- [bd-line:store] -->
 ├── routes/
 │   ├── index.tsx                              # home: loader composes sections + injects JSON-LD
 <!-- [bd:store] -->
@@ -248,7 +263,8 @@ src/
 │   ├── store.order.tsx                        # Stripe checkout return
 <!-- [/bd:store] -->
 <!-- [bd:subscriptions] -->
-│   ├── subscriptions.tsx
+│   ├── subscriptions.tsx                       # plans, monthly and yearly
+│   ├── members.tsx                             # for customers with a plan
 <!-- [/bd:subscriptions] -->
 <!-- [bd:blog] -->
 │   ├── blog.index.tsx · blog.$slug.tsx        # post list + filters; post, likes, comments
@@ -383,53 +399,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+Copy `.env.example` to `.env.local` and fill these in. The site reads them, and so do
+the commands below:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
-| `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
+| `VITE_BD_SITE_ID` | Which site this is. |
+| `VITE_BD_PACKAGE_API_BASE_URL` | BusinessDash's address. `https://businessdash.us` if you leave it out. |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
-
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key is for the server and these commands. Never give it a name
+> your framework sends to the browser.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -439,18 +463,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

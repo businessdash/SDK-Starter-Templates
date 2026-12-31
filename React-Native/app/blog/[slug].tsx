@@ -17,6 +17,7 @@ import {
   PostMeta,
   PostTags,
 } from '@/components/blog-parts'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { PostBody } from '@/components/PostBody'
 import { shop, styles as ui } from '@/components/shop'
 import { postBlocks } from '@/shop/post-blocks'
@@ -124,65 +125,72 @@ export default function PostScreen() {
         }
         const { post, paywalled } = loaded
         return (
-          <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
-            <Stack.Screen
-              options={{
-                title: post.title,
-                headerRight: SITE_URL
-                  ? () => (
-                      <Pressable
-                        accessibilityRole="button"
-                        hitSlop={8}
-                        onPress={() =>
-                          void Share.share({
-                            message: `${post.title} ${SITE_URL}/blog/${post.slug}`,
-                            url: `${SITE_URL}/blog/${post.slug}`,
-                          })
-                        }
-                      >
-                        <Text style={ui.link}>Share</Text>
-                      </Pressable>
-                    )
-                  : undefined,
-              }}
-            />
-            <View style={{ gap: 8 }}>
-              <Text style={styles.title} accessibilityRole="header">
-                {post.title}
-              </Text>
-              <PostMeta post={post} />
-            </View>
+          <KeyboardScreen>
+            <ScrollView
+              contentInsetAdjustmentBehavior="automatic"
+              automaticallyAdjustKeyboardInsets
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[ui.page, styles.content]}
+            >
+              <Stack.Screen
+                options={{
+                  title: post.title,
+                  headerRight: SITE_URL
+                    ? () => (
+                        <Pressable
+                          accessibilityRole="button"
+                          style={[ui.textButton, { paddingHorizontal: 8 }]}
+                          onPress={() =>
+                            void Share.share({
+                              message: `${post.title} ${SITE_URL}/blog/${post.slug}`,
+                              url: `${SITE_URL}/blog/${post.slug}`,
+                            })
+                          }
+                        >
+                          <Text style={ui.link}>Share</Text>
+                        </Pressable>
+                      )
+                    : undefined,
+                }}
+              />
+              <View style={{ gap: 8 }}>
+                <Text style={styles.title} accessibilityRole="header">
+                  {post.title}
+                </Text>
+                <PostMeta post={post} />
+              </View>
 
-            <PostCover url={post.imageUrl} />
+              <PostCover url={post.imageUrl} />
 
-            {paywalled ? <MembersOnly onSignIn={() => router.navigate('/account')} /> : <PostBody blocks={blocks} />}
+              {paywalled ? <MembersOnly onSignIn={() => router.navigate('/account')} /> : <PostBody blocks={blocks} slug={slug} />}
 
-            <PostCta post={post} />
+              <PostCta post={post} />
 
-            <PostTags tags={post.tags} />
+              <PostTags tags={post.tags} />
 
-            <View style={styles.divider} />
+              <View style={styles.divider} />
 
-            <LikeButton
-              signedIn={!!token}
-              liked={!!likes?.liked}
-              count={likes?.likesCount ?? post.likes}
-              liking={liking}
-              onToggle={toggleLike}
-              onSignIn={() => router.navigate('/account')}
-            />
+              <LikeButton
+                signedIn={!!token}
+                liked={!!likes?.liked}
+                count={likes?.likesCount ?? post.likes}
+                liking={liking}
+                onToggle={toggleLike}
+                onSignIn={() => router.navigate('/account')}
+              />
 
-            <PostComments
-              comments={comments}
-              signedIn={!!token}
-              draft={draft}
-              onDraftChange={setDraft}
-              posting={posting}
-              note={note}
-              onPost={postComment}
-              onSignIn={() => router.navigate('/account')}
-            />
-          </ScrollView>
+              <PostComments
+                comments={comments}
+                signedIn={!!token}
+                draft={draft}
+                onDraftChange={setDraft}
+                posting={posting}
+                note={note}
+                onPost={postComment}
+                onSignIn={() => router.navigate('/account')}
+              />
+            </ScrollView>
+          </KeyboardScreen>
         )
       }}
     </LoadState>

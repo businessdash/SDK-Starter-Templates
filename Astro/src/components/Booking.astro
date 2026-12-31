@@ -212,8 +212,9 @@ if (bd) {
 				}
 				slotsBox.append(row);
 			} catch (err) {
-				const message = err instanceof Error ? err.message : "Unknown error";
-				slotsBox.innerHTML = `<div class="bd-empty">Couldn't load slots: ${message}</div>`;
+				console.error("[bd] booking failed", err);
+				slotsBox.innerHTML =
+					'<div class="bd-empty">We couldn\'t load the booking times. Please try again in a minute.</div>';
 			}
 		}
 
@@ -258,13 +259,20 @@ if (bd) {
 						notes: notes || null,
 					}),
 				});
-				if (!res.ok) throw new Error(await res.text());
+				if (!res.ok) {
+					const body = (await res.json().catch(() => null)) as {
+						error?: string;
+					} | null;
+					throw new Error(body?.error ?? "Couldn't confirm.");
+				}
 				const result = (await res.json()) as { bookingId: string };
 				root!.innerHTML = `
 					<span class="bd-badge" style="align-self: flex-start;">Booked</span>
 					<h2 class="bd-section__title">You're on the calendar.</h2>
-					<p style="color: var(--text);">Booking confirmed (#${result.bookingId.slice(0, 8)}). Check ${email} for details.</p>
+					<p style="color: var(--text);">Booking confirmed (#${result.bookingId.slice(0, 8)}). Check <span data-email></span> for details.</p>
 				`;
+				// As text: it's what the visitor typed.
+				root!.querySelector("[data-email]")!.textContent = email;
 			} catch (err) {
 				const message = err instanceof Error ? err.message : "Couldn't confirm.";
 				errorBox.hidden = false;

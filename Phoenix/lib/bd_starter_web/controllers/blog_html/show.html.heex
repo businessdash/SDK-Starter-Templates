@@ -26,7 +26,7 @@
     />
     <.members_only :if={@paywalled} sign_in_href={@sign_in_href} />
     <%!-- Safe: PostHtml.safe/1 rebuilt this from an allowlist. --%>
-    <.post_body :if={not @paywalled} html={@html} />
+    <.post_body :if={not @paywalled} conn={@conn} html={@html} slug={@post["slug"]} />
     <.post_cta post={@post} />
     <.post_tags tags={@post["tags"] || []} />
     <.like_button

@@ -6,6 +6,7 @@
 /* ── Blog index ────────────────────────────────────────────────── */
 .blog-filters {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.75rem;
 	margin-bottom: 2rem;
 }
@@ -19,6 +20,7 @@
 }
 .blog-filters a {
 	display: inline-block;
+	overflow-wrap: anywhere;
 	padding: 0.35rem 0.85rem;
 	border: 1px solid var(--border-strong);
 	border-radius: 9999px;
@@ -61,6 +63,8 @@
 }
 .post-card__body {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	overflow-wrap: anywhere;
 	gap: 0.5rem;
 	padding: 1.25rem;
 }
@@ -94,7 +98,7 @@
 	}
 	.post-card--lead .post-card__link {
 		display: grid;
-		grid-template-columns: 1.2fr 1fr;
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 	}
 	.post-card--lead .post-card__body {
 		align-content: center;
@@ -118,6 +122,7 @@
 	border-bottom: none;
 }
 .post__head h1 {
+	overflow-wrap: anywhere;
 	margin: 1rem 0 0.75rem;
 	font-size: clamp(2rem, 5vw, 3rem);
 	line-height: 1.1;
@@ -151,6 +156,13 @@
 	font-size: 1.08rem;
 	line-height: 1.75;
 	overflow-wrap: anywhere;
+}
+/* A form in a post sits between two pieces of its text. */
+.post__form {
+	margin: 2rem 0;
+}
+.post__form + .post__body {
+	margin-top: 0;
 }
 .post__body h2,
 .post__body h3 {
@@ -188,6 +200,52 @@
 	height: auto;
 	border-radius: 0.75rem;
 }
+/* A picture's own width and side, picked in the post editor. A picture
+   with none of these classes is untouched. The switch goes by the width of
+   the text column, not the screen: in a narrow one every picture is full
+   width and the text runs above and below it. */
+.post__body:has(.bd-img-left, .bd-img-right) {
+	container-type: inline-size;
+	width: 100%;
+}
+.post__body :is(.bd-img-third, .bd-img-half, .bd-img-full) {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+	margin-block: 1rem;
+}
+@container (min-width: 34rem) {
+	.post__body .bd-img-third {
+		width: 33.333%;
+	}
+	.post__body .bd-img-half {
+		width: 50%;
+	}
+	.post__body .bd-img-center {
+		margin-inline: auto;
+	}
+	/* Two in a row stack; they never sit side by side. */
+	.post__body :is(.bd-img-left, .bd-img-right) {
+		clear: both;
+	}
+	.post__body .bd-img-left {
+		float: left;
+		margin: 0.4rem 1.75rem 1.25rem 0;
+	}
+	.post__body .bd-img-right {
+		float: right;
+		margin: 0.4rem 0 1.25rem 1.75rem;
+	}
+	/* A new section, a table or code starts below the picture; lists and
+	   quotes sit beside it with their bullets and background intact. */
+	.post__body :is(.bd-img-left, .bd-img-right) ~ :is(h2, hr, table, pre) {
+		clear: both;
+	}
+	.post__body :is(.bd-img-left, .bd-img-right) ~ :is(ul, ol, blockquote) {
+		display: flow-root !important;
+	}
+}
 .post__body blockquote {
 	margin: 1.5rem 0;
 	padding-left: 1rem;
@@ -206,6 +264,8 @@
 	display: block;
 	overflow-x: auto;
 	border-collapse: collapse;
+	/* Whole words: the table scrolls in its own box instead. */
+	overflow-wrap: normal;
 }
 .post__body th,
 .post__body td {
@@ -279,6 +339,7 @@
 }
 .comments__form {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.6rem;
 	justify-items: start;
 	margin: 1rem 0 2rem;
@@ -291,6 +352,7 @@
 }
 .comments__list {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 1rem;
 	margin: 0;
 	padding: 0;
@@ -300,6 +362,8 @@
 	padding: 1rem;
 	border: 1px solid var(--border);
 	border-radius: 0.75rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .comment--reply {
 	margin-left: 1.5rem;
@@ -310,6 +374,7 @@
 	align-items: baseline;
 	margin: 0 0 0.35rem;
 	color: var(--title);
+	flex-wrap: wrap;
 }
 .comment__head span {
 	color: var(--text-muted);
@@ -318,4 +383,20 @@
 .comment__body {
 	margin: 0;
 	white-space: pre-line;
+}
+
+/* Phones and tablets: links and buttons are big enough for a thumb. */
+@media (max-width: 640px), (pointer: coarse) {
+	.blog-filters a,
+	.post__back,
+	.post__tags a,
+	.like {
+		display: inline-flex;
+		align-items: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.blog-filters a {
+		justify-content: center;
+	}
 }

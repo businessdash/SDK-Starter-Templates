@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'app_state.dart';
 import 'bd_scope.dart';
+import 'layout.dart';
 import 'product_parts.dart';
 import 'shop_parts.dart';
 
@@ -223,7 +224,7 @@ class _ProductPageState extends State<ProductPage> {
         app.recentlyViewed.items.where((item) => item.id != view.id).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      padding: pageInsets(context, const EdgeInsets.fromLTRB(16, 8, 16, 32)),
       children: [
         if (gallery.isNotEmpty) ProductGallery(urls: gallery, name: view.name),
         const SizedBox(height: 16),

@@ -11,6 +11,8 @@ import '../device_store/device_store.dart';
 // [/bd:devicestore]
 import 'app_state.dart';
 import 'bd_scope.dart';
+import 'layout.dart';
+import 'shop_parts.dart';
 
 /// The `todos` table's universalIdentifier (`TODOS_OBJECT_ID` in
 /// bd.data-model.config.ts). It's made from the table's name, so it's the
@@ -131,7 +133,7 @@ class _TodosPageState extends State<TodosPage> {
       }
       // [/bd:devicestore]
       if (mounted) {
-        setState(() => _problem = "Your todos couldn't be loaded ($error). Pull to try again.");
+        setState(() => _problem = "Your todos couldn't be loaded. Pull to try again.");
       }
     }
   }
@@ -161,7 +163,10 @@ class _TodosPageState extends State<TodosPage> {
       _draft.clear();
       await _load();
     } on BdException catch (error) {
-      if (mounted) setState(() => _problem = '$error');
+      if (mounted) {
+        setState(() => _problem =
+            bdProblem(error, "Your todo couldn't be added. Try again."));
+      }
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -231,6 +236,7 @@ class _TodosPageState extends State<TodosPage> {
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
+          padding: pageInsets(context, EdgeInsets.zero),
           children: [
             // [bd:devicestore]
             if (_showingSavedCopy)
@@ -272,11 +278,11 @@ class _TodosPageState extends State<TodosPage> {
                 ],
               ),
             ),
-            if (todos == null)
+            if (todos == null && _problem == null)
               const Padding(
                   padding: EdgeInsets.all(24),
                   child: Center(child: CircularProgressIndicator()))
-            else if (todos.isEmpty)
+            else if (todos != null && todos.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text('Nothing yet. Add your first todo above.',
@@ -290,17 +296,17 @@ class _TodosPageState extends State<TodosPage> {
                             decoration: TextDecoration.lineThrough)
                         : null),
                 // [bd:devicestore]
-                subtitle: switch (todo) {
-                  Todo(:final refusal?) => Text(refusal,
-                      style: TextStyle(color: theme.colorScheme.error)),
-                  Todo(queued: true) => const Text('Waiting to send'),
-                  _ => null,
-                },
-                trailing: !todo.queued
+                subtitle: !todo.queued
                     ? null
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
+                    : Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (todo.refusal case final refusal?)
+                            Text(refusal,
+                                style:
+                                    TextStyle(color: theme.colorScheme.error))
+                          else
+                            const Text('Waiting to send'),
                           if (todo.refusal != null)
                             TextButton(
                                 onPressed: () => _retry(todo),

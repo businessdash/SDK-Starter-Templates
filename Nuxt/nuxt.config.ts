@@ -18,6 +18,9 @@ export default defineNuxtConfig({
 		// [bd:store]
 		"~/assets/css/bd-shop.css",
 		// [/bd:store]
+		// [bd:subscriptions]
+		"~/assets/css/bd-plans.css",
+		// [/bd:subscriptions]
 		// [bd:blog]
 		"~/assets/css/bd-blog.css",
 		// [/bd:blog]
@@ -68,6 +71,12 @@ export default defineNuxtConfig({
 		bdAuthCallbackUrl:
 			process.env.BD_AUTH_CALLBACK_URL ??
 			process.env.NUXT_BD_AUTH_CALLBACK_URL ??
+			"",
+		// The sign-in screen's "Continue with …" buttons: google,apple,discord.
+		// Empty: email and password only. Server-only, like the key.
+		bdOauthProviders:
+			process.env.BD_OAUTH_PROVIDERS ??
+			process.env.NUXT_BD_OAUTH_PROVIDERS ??
 			"",
 		/**
 		 * Browser-exposed config. Unlike the keys above, `public.*` IS inlined into

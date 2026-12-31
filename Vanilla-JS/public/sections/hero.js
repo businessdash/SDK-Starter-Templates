@@ -45,10 +45,10 @@ export async function renderHero(target) {
 		const raw = bundle?.sections?.hero;
 		if (raw?.ok && raw.data) {
 			paint({
-				title: raw.data.title ?? defaults.title,
-				tagline: raw.data.tagline ?? defaults.tagline,
-				ctaLabel: raw.data.ctaLabel ?? defaults.ctaLabel,
-				ctaHref: raw.data.ctaHref ?? defaults.ctaHref,
+				title: raw.data.headline ?? defaults.title,
+				tagline: raw.data.subheadline ?? defaults.tagline,
+				ctaLabel: raw.data.ctaText ?? defaults.ctaLabel,
+				ctaHref: raw.data.ctaLink ?? defaults.ctaHref,
 			});
 		}
 	} catch {

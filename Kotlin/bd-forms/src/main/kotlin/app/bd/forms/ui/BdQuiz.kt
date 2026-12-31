@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -533,11 +535,12 @@ private fun BdQuizTimerView(timer: BdQuizTimer, style: BdFormStyle) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BdQuizProgress(progress: BdQuizScreen.Progress) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(progress.position, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(progress.position, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 12.dp))
             progress.note?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         LinearProgressIndicator(progress = { (progress.percent / 100).toFloat() }, modifier = Modifier.fillMaxWidth())
@@ -630,8 +633,10 @@ private fun BdQuizChoiceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Grows with the phone's text size, so the letter stays in the middle.
+        val badge = with(LocalDensity.current) { 28.sp.toDp() }.coerceAtLeast(28.dp)
         Box(
-            Modifier.size(28.dp).clip(CircleShape).background(if (marked) accent else MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.size(badge).clip(CircleShape).background(if (marked) accent else MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             Text(

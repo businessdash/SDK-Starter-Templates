@@ -136,7 +136,7 @@ enum BlogController {
             image: post.imageUrl ?? "",
             hasImage: post.imageUrl?.isEmpty == false,
             paywalled: detail.isPaywalled,
-            html: PostHtml.safe(post.content),
+            html: detail.isPaywalled ? "" : await PostForms.render(PostHtml.safe(post.content), post: post.slug, bd: bd),
             hasCTA: cta,
             ctaHref: ctaHref(post.ctaHref),
             ctaLabel: post.ctaLabel ?? "",

@@ -32,7 +32,7 @@
 		<a href="/store">Products</a>
 		<!-- [/bd:store] -->
 		<!-- [bd:subscriptions] -->
-		<a href="/store/subscriptions">Subscriptions</a>
+		<a href="/store/subscriptions">Plans</a>
 		<!-- [/bd:subscriptions] -->
 	</div>
 	<!-- [bd:store] -->
@@ -106,7 +106,7 @@
 		padding: 0 0.4rem;
 		border-radius: 9999px;
 		background: var(--accent);
-		color: white;
+		color: var(--on-accent);
 		font-size: 0.75rem;
 		font-weight: 700;
 	}

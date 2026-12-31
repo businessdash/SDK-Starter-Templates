@@ -87,7 +87,7 @@ export function BlogPost({
 				{data.paywalled ? (
 					<MembersOnly signInHref={signInHref} />
 				) : (
-					<PostBody html={data.html} />
+					<PostBody html={data.html} slug={post.slug} />
 				)}
 
 				{post.ctaHref && post.ctaLabel && (

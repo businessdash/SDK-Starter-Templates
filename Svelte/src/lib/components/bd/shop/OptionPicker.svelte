@@ -41,6 +41,7 @@
 	.choice {
 		margin: 0;
 		padding: 0;
+		min-width: 0;
 		border: none;
 	}
 	.choice__picked {
@@ -58,6 +59,8 @@
 		flex-direction: column;
 		align-items: center;
 		min-width: 3rem;
+		max-width: 100%;
+		overflow-wrap: anywhere;
 		padding: 0.5rem 0.85rem;
 		border: 1px solid var(--border-strong);
 		border-radius: 0.6rem;
@@ -75,5 +78,11 @@
 		opacity: 0.45;
 		text-decoration: line-through;
 		cursor: not-allowed;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.choice__value {
+			justify-content: center;
+			min-height: 2.75rem;
+		}
 	}
 </style>

@@ -137,12 +137,14 @@
 	--title: #08060d;
 	--subtitle: #2d2933;
 	--text: #4a444f;
-	--text-muted: #7a7480;
+	--text-muted: #6f6975;
 	--link: #6033b8;
 
 	/* Accent / brand */
 	--accent: #6033b8;
 	--accent-strong: #4a258f;
+	/* Text on an accent background: buttons, badges, banners. */
+	--on-accent: #ffffff;
 	--accent-bg: rgba(96, 51, 184, 0.08);
 	--accent-border: rgba(96, 51, 184, 0.3);
 
@@ -190,12 +192,17 @@
 		--title: #f5f3f8;
 		--subtitle: #d7d3df;
 		--text: #b8b2c0;
-		--text-muted: #7d7686;
+		--text-muted: #9a93a3;
 		--link: #b48bff;
 		--accent: #b48bff;
 		--accent-strong: #cda9ff;
+		--on-accent: #160b29;
 		--accent-bg: rgba(180, 139, 255, 0.12);
 		--accent-border: rgba(180, 139, 255, 0.32);
+		--success: #5fcf98;
+		--success-bg: rgba(95, 207, 152, 0.14);
+		--danger: #ff8a9b;
+		--danger-bg: rgba(255, 138, 155, 0.14);
 		--card-neu-top-left: rgba(255, 255, 255, 0.04);
 		--card-neu-shadow: rgba(0, 0, 0, 0.3);
 		--card-neu-halo: rgba(180, 139, 255, 0.08);
@@ -210,6 +217,7 @@
 	body {
 		margin: 0;
 		font-family: var(--sans);
+		background: var(--bg);
 		color: var(--text);
 	}
 
@@ -292,7 +300,7 @@
 	gap: 0.4em;
 	padding: 0.625rem 1.25rem;
 	background: var(--accent);
-	color: white;
+	color: var(--on-accent);
 	border: 1px solid var(--accent);
 	border-radius: 9999px;
 	font-weight: 600;
@@ -439,10 +447,13 @@
 	position: sticky;
 	top: 0;
 	z-index: 10;
-	background: var(--glass-card);
+	background:
+		linear-gradient(var(--glass-card), var(--glass-card)),
+		color-mix(in srgb, var(--bg) 88%, transparent);
 	border-bottom: 1px solid var(--border);
-	backdrop-filter: saturate(160%) blur(12px);
+	/* Prefixed first: the other way round, some bundlers drop the standard one. */
 	-webkit-backdrop-filter: saturate(160%) blur(12px);
+	backdrop-filter: saturate(160%) blur(12px);
 }
 
 .app-header__inner {
@@ -460,6 +471,15 @@
 	font-size: 1.05rem;
 	color: var(--title);
 	letter-spacing: -0.01em;
+}
+
+/* The logo from your Business Dash dashboard (<BdLogo>). */
+.app-header__brand img {
+	display: block;
+	width: auto;
+	max-width: 200px;
+	height: 32px;
+	object-fit: contain;
 }
 
 .app-header nav {
@@ -521,7 +541,7 @@
 /* Grids */
 .bd-grid-3 {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 	gap: 1.25rem;
 }
 
@@ -657,7 +677,7 @@
 	padding: 0 0.4rem;
 	border-radius: 9999px;
 	background: var(--accent);
-	color: white;
+	color: var(--on-accent);
 	font-size: 0.75rem;
 	font-weight: 700;
 }
@@ -687,6 +707,12 @@
 	gap: 1.25rem;
 }
 
+@media (max-width: 640px) {
+	.contact {
+		padding: 1.25rem;
+	}
+}
+
 .booking__row {
 	display: flex;
 	gap: 0.75rem;
@@ -711,7 +737,7 @@
 .slot-button[aria-pressed="true"] {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: white;
+	color: var(--on-accent);
 }
 
 .field-row {
@@ -807,6 +833,10 @@
 	font-size: 1.4rem;
 	font-weight: 700;
 	color: var(--heading);
+}
+/* The contact section already shows the form's title above it. */
+#contact .bd-form__title {
+	display: none;
 }
 
 .bd-form__description {
@@ -1262,7 +1292,7 @@
 .bd-progress__dot--current {
 	border-color: var(--accent);
 	background: var(--accent);
-	color: white;
+	color: var(--on-accent);
 }
 
 .bd-progress__dot--done {
@@ -1458,9 +1488,9 @@
 		min-width: 14rem;
 		border-width: 1px;
 		border-style: solid;
-		border-color: var(--line);
+		border-color: var(--border);
 		border-radius: calc(var(--radius) + 4px);
-		background-color: var(--header-bg);
+		background-color: var(--card);
 		padding: 0.5rem;
 		box-shadow:
 			0 10px 15px -3px rgb(0 0 0 / 0.1),
@@ -1553,5 +1583,155 @@
 		margin-bottom: 1rem;
 		font-size: 1.5rem;
 		line-height: 2rem;
+	}
+}
+
+/* My account: the customer's jobs, each with its review form */
+.account__section {
+	margin-top: 2rem;
+}
+.account__sectionTitle {
+	color: var(--title);
+	font-weight: 600;
+	font-size: 1.25rem;
+	margin-bottom: 1rem;
+}
+.account__list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+}
+.account-job {
+	padding: 1.5rem;
+}
+.account-job__head {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 0.75rem;
+	flex-wrap: wrap;
+}
+.account-job__head h3 {
+	color: var(--title);
+	font-weight: 600;
+	font-size: 1.1rem;
+	margin: 0;
+}
+.account-job__meta {
+	color: var(--text-muted);
+	font-size: 0.88rem;
+	margin-top: 0.25rem;
+}
+.bd-badge--active {
+	background: var(--success-bg);
+	color: var(--success);
+	border-color: transparent;
+}
+.account-job__review {
+	margin-top: 1rem;
+}
+.account-job__review summary {
+	cursor: pointer;
+	color: var(--accent);
+	font-weight: 600;
+	font-size: 0.9rem;
+}
+.account-job__form {
+	margin-top: 1rem;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 1rem;
+}
+.account-job form .bd-btn {
+	align-self: flex-start;
+	justify-self: start;
+}
+.account-job__sent {
+	color: var(--success);
+}
+.account-job__error {
+	color: var(--danger);
+	font-size: 0.9rem;
+}
+
+@layer base {
+	/* A long word or address wraps rather than widening the page. */
+	body {
+		overflow-wrap: break-word;
+	}
+	:where(h1, h2, h3, h4, p, strong) {
+		overflow-wrap: anywhere;
+	}
+}
+
+/* Phones and tablets: every link and button is big enough for a thumb, and
+   inputs are 16px, or an iPhone zooms the page when one is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+	:where(label:has(> input:is([type="radio"], [type="checkbox"]))) {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 2.75rem;
+	}
+	.bd-section__lead + p:not([class]) > a,
+	.blog-section__all,
+	.nav-link,
+	.brand-pill,
+	.site-header-demo-link,
+	.bd-section > .bd-section__eyebrow[href] {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
+	.nav-link {
+		min-width: 2.75rem;
+	}
+	.account-job__review summary {
+		padding: 0.7rem 0;
+	}
+	.header :is(a, button),
+	.app-header a,
+	.app-header button,
+	.store-nav a,
+	.app-footer a,
+	a[href="/api/bd-auth/delete-account"],
+	.bd-sign-in__link {
+		display: inline-flex;
+		align-items: center;
+		flex-shrink: 0;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.bd-btn,
+	.slot-button {
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+	.bd-input,
+	.bd-select {
+		min-height: 2.75rem;
+		font-size: 1rem;
+	}
+}
+
+input[type="file"] {
+	max-width: 100%;
+}
+
+/* Phones and tablets, touch or mouse: a field you type in is never under 16px,
+   or Safari on an iPhone or iPad zooms the page when it's tapped. 1em keeps a
+   field that sits in bigger text at that size. */
+@media (max-width: 1024px), (any-pointer: coarse) {
+	input:where(:not([type]), [type="text"], [type="search"], [type="email"]),
+	input:where([type="tel"], [type="url"], [type="password"]),
+	input:where([type="number"], [type="date"], [type="time"]),
+	input:where([type="datetime-local"], [type="month"], [type="week"]),
+	select,
+	textarea {
+		font-size: max(1rem, 1em);
 	}
 }

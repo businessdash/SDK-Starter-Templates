@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Tex
 
 import type { getBd } from '@/bd/client'
 import { amount } from '@/bd/money'
-import { Chip, ChipRow, EmptyNote, shop, styles as ui } from '@/components/shop'
+import { Chip, ChipRow, EmptyNote, shop, styles as ui, TAP } from '@/components/shop'
 
 // The store list's and the cart's parts. The Shop and Cart tabs lay them
 // out; each takes plain values and callbacks, so you can move, restyle, drop
@@ -44,7 +44,8 @@ export const NO_STORE_FILTERS: StoreFilters = {
 export function StoreSearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <TextInput
-      style={styles.search}
+      style={[ui.field, { flex: 1 }]}
+      placeholderTextColor={shop.muted}
       placeholder="Search products"
       value={value}
       onChangeText={onChange}
@@ -144,7 +145,7 @@ export function StoreEmpty({ narrowed, onClear }: { narrowed: boolean; onClear: 
       }
     >
       {narrowed ? (
-        <Pressable onPress={onClear}>
+        <Pressable accessibilityRole="button" onPress={onClear} style={ui.textButton}>
           <Text style={ui.link}>Clear all filters</Text>
         </Pressable>
       ) : null}
@@ -176,13 +177,13 @@ export function StoreFiltersSheet({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ScrollView contentContainerStyle={styles.sheet}>
+      <ScrollView contentContainerStyle={styles.sheet} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
         <View style={styles.sheetHead}>
-          <Pressable accessibilityRole="button" onPress={onClose}>
+          <Pressable accessibilityRole="button" onPress={onClose} style={ui.textButton}>
             <Text style={ui.link}>Cancel</Text>
           </Pressable>
           <Text style={ui.sectionTitle}>Filters</Text>
-          <Pressable accessibilityRole="button" onPress={() => onApply(draft)}>
+          <Pressable accessibilityRole="button" onPress={() => onApply(draft)} style={ui.textButton}>
             <Text style={ui.link}>Apply</Text>
           </Pressable>
         </View>
@@ -202,7 +203,8 @@ export function StoreFiltersSheet({
         <Text style={styles.sheetLabel}>Price</Text>
         <View style={styles.priceRow}>
           <TextInput
-            style={[styles.search, { flex: 1 }]}
+            style={[ui.field, { flex: 1 }]}
+            placeholderTextColor={shop.muted}
             placeholder={range ? `$${Math.floor(range.minDollars)}` : 'Min'}
             value={draft.priceMin}
             onChangeText={(priceMin) => setDraft({ ...draft, priceMin })}
@@ -211,7 +213,8 @@ export function StoreFiltersSheet({
           />
           <Text style={ui.muted}>–</Text>
           <TextInput
-            style={[styles.search, { flex: 1 }]}
+            style={[ui.field, { flex: 1 }]}
+            placeholderTextColor={shop.muted}
             placeholder={range ? `$${Math.ceil(range.maxDollars)}` : 'Max'}
             value={draft.priceMax}
             onChangeText={(priceMax) => setDraft({ ...draft, priceMax })}
@@ -301,7 +304,13 @@ export function CartLine({
           </View>
           <Text style={styles.price}>{amount(item.subtotal, item.currency ?? currency)}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name}`} disabled={disabled} onPress={onRemove}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${name}`}
+          disabled={disabled}
+          onPress={onRemove}
+          style={[ui.textButton, { alignSelf: 'flex-start' }]}
+        >
           <Text style={[ui.link, { color: shop.sale }]}>Remove</Text>
         </Pressable>
       </View>
@@ -329,7 +338,7 @@ export function CouponField({
     return (
       <View style={styles.coupon}>
         <Text style={{ flex: 1, color: shop.ok }}>Coupon {coupon} applied</Text>
-        <Pressable accessibilityRole="button" disabled={disabled} onPress={onRemove}>
+        <Pressable accessibilityRole="button" disabled={disabled} onPress={onRemove} style={ui.textButton}>
           <Text style={ui.link}>Remove</Text>
         </Pressable>
       </View>
@@ -338,8 +347,9 @@ export function CouponField({
   return (
     <View style={styles.coupon}>
       <TextInput
-        style={styles.input}
+        style={[ui.field, { flex: 1 }]}
         placeholder="Coupon code"
+        placeholderTextColor={shop.muted}
         value={code}
         onChangeText={onCodeChange}
         autoCapitalize="characters"
@@ -371,13 +381,13 @@ export function CartSummary({
 }) {
   return (
     <View style={styles.footer}>
-      <View style={styles.subtotal}>
+      <View style={[ui.page, styles.subtotal]}>
         <Text style={{ color: shop.text }}>
           Subtotal ({itemCount} {itemCount === 1 ? 'item' : 'items'})
         </Text>
         <Text style={styles.total}>{amount(subtotal, currency)}</Text>
       </View>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={[ui.page, { flexDirection: 'row', gap: 12 }]}>
         <Pressable accessibilityRole="button" disabled={disabled} onPress={onClear} style={ui.ghostButton}>
           <Text style={ui.ghostButtonText}>Clear</Text>
         </Pressable>
@@ -395,27 +405,25 @@ export function CartSummary({
 }
 
 const styles = StyleSheet.create({
-  search: { flex: 1, padding: 10, borderWidth: 1, borderColor: shop.border, borderRadius: 10 },
-  wishlistLink: { paddingVertical: 8, paddingHorizontal: 4 },
-  resultsBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  filtersButton: { paddingVertical: 6 },
-  sheet: { padding: 20, gap: 12 },
+  wishlistLink: { minWidth: TAP, minHeight: TAP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  resultsBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
+  filtersButton: { minHeight: TAP, maxWidth: '100%', justifyContent: 'center' },
+  sheet: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: 20, gap: 12, paddingBottom: 48 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   sheetLabel: { fontWeight: '700', color: shop.text, marginTop: 8 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   line: { flexDirection: 'row', gap: 12, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: shop.border },
   photo: { width: 72, height: 72, borderRadius: 10, overflow: 'hidden', backgroundColor: shop.soft },
   name: { fontWeight: '600', color: shop.text },
-  lineFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lineFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: shop.border, borderRadius: 8 },
-  stepButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  stepButton: { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 18, color: shop.text },
   quantity: { minWidth: 24, textAlign: 'center', fontWeight: '700', fontVariant: ['tabular-nums'] },
   price: { fontWeight: '700', color: shop.text, fontVariant: ['tabular-nums'] },
   coupon: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  input: { flex: 1, padding: 10, borderWidth: 1, borderColor: shop.border, borderRadius: 10 },
   footer: { padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: shop.border },
-  subtotal: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  subtotal: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 12 },
   total: { fontSize: 18, fontWeight: '800', color: shop.text, fontVariant: ['tabular-nums'] },
 })

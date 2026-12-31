@@ -44,6 +44,20 @@ final class Subscriptions
     }
 
     /**
+     * The App Store products the business's app sells its plans as, each with
+     * the plan and price it stands for.
+     *
+     * `GET app-store/products`
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<mixed>
+     */
+    public function listAppStoreProducts(array $query = []): array
+    {
+        return $this->api->send('GET', 'app-store/products', query: $query);
+    }
+
+    /**
      * One plan that's for sale, with every way to pay (see `listPlans`).
      *
      * `GET subscriptions/{id}`

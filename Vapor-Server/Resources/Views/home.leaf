@@ -4,7 +4,7 @@
     <section class="hero">
       <h1>#(headline)</h1>
       <p>#(subhead)</p>
-      <a class="button" href="/store">Browse the store</a>
+      <a class="button" href="#(ctaLink)">#(ctaText)</a>
     </section>
 
     <section class="about">
@@ -14,7 +14,7 @@
 
     #if(count(products) > 0):
       <section class="services">
-        <h2>What we offer</h2>
+        <h2>#(servicesTitle)</h2>
         <ul class="grid">
           #for(product in products):
             <li class="card">

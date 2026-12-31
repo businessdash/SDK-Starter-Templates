@@ -1,0 +1,52 @@
+/* Booking a time (src/views/booking.rs). */
+
+.booking {
+	display: grid;
+	gap: 1rem;
+	max-width: 32rem;
+	margin: 1rem 0;
+}
+.booking p { margin: 0; }
+.booking__about { max-width: 40rem; white-space: pre-line; }
+.booking :is(input:not([type="radio"], [type="checkbox"], [type="hidden"]), select) {
+	display: block;
+	width: 100%;
+	min-height: 2.75rem;
+	font-size: 1rem;
+}
+.booking__zone {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+	margin: 1rem 0;
+}
+.booking__zone :is(select, button) { min-height: 2.75rem; font-size: 1rem; }
+.booking__weeks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.25rem;
+	align-items: center;
+}
+.booking__weeks a { min-width: 2.75rem; padding: 0.6rem 0; }
+.booking__day { margin: 1.25rem 0; padding: 0; border: 0; }
+.booking .booking__day { margin: 0; }
+.booking__day :is(h2, legend) { margin: 0 0 0.5rem; padding: 0; font-size: 1rem; font-weight: 600; }
+.booking__times { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.booking__time {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-height: 2.75rem;
+	padding: 0 0.9rem;
+	border: 1px solid var(--line);
+	border-radius: 0.5rem;
+	cursor: pointer;
+}
+.booking__time:is(:hover, :has(:checked)) {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+	text-decoration: none;
+}
+.booking__check { display: flex; gap: 0.5rem; align-items: baseline; }
+.booking button { justify-self: start; min-height: 2.75rem; }

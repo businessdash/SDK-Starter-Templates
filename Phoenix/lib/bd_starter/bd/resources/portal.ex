@@ -54,6 +54,13 @@ defmodule BdStarter.Bd.Resources.Portal do
   def payments(client, token, org_id, limit \\ nil),
     do: Client.get(client, "customer-portal/payments", [limit: limit], headers(token, org_id))
 
+  @doc """
+  Whether this customer has a plan or unlock: `allowed` and `reason`. Use
+  `BdStarter.Bd.paywall/3`, which also says where to send them.
+  """
+  def paywall(client, token, org_id, name),
+    do: Client.get(client, "customer-portal/paywall", [name: name], headers(token, org_id))
+
   def submit_review(client, token, org_id, input),
     do: Client.post(client, "customer-portal/reviews", input, headers(token, org_id))
 

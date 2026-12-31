@@ -1,0 +1,246 @@
+/* [bd-file:subscriptions] */
+/*
+ * The plans page: the monthly / yearly switch, a card per plan and the table
+ * that compares them. Built on the theme tokens (--accent, --border, ...), so
+ * a new palette restyles it too.
+ */
+
+.plans__lead {
+	text-align: center;
+}
+
+.plans__lead p {
+	margin-inline: auto;
+}
+
+.plans__switch {
+	display: flex;
+	width: fit-content;
+	margin: 0 auto 2rem;
+	padding: 0.25rem;
+	border: 1px solid var(--border-strong);
+	border-radius: 9999px;
+}
+
+.plans__period {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	min-width: 6.5rem;
+	min-height: 2.75rem;
+	padding: 0 1.25rem;
+	border: 0;
+	border-radius: 9999px;
+	color: var(--text);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.plans__period--on {
+	background: var(--accent-bg);
+	color: var(--accent);
+}
+
+.plans__period:focus-visible,
+.plan .bd-btn:focus-visible,
+.plan-compare:focus-visible {
+	outline: 3px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.plans__note {
+	max-width: 44rem;
+	margin: 0 auto 2rem;
+	text-align: center;
+	color: var(--text-muted);
+}
+
+.plans__note--sample {
+	padding: 0.75rem 1rem;
+	border: 1px dashed var(--border-strong);
+	border-radius: 0.75rem;
+}
+
+.plans__error {
+	margin: 0 auto 1.5rem;
+	max-width: 44rem;
+	padding: 0.75rem 1rem;
+	border-radius: 0.5rem;
+	background: var(--danger-bg);
+	color: var(--danger);
+}
+
+.plans {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 22rem));
+	justify-content: center;
+	gap: 1.25rem;
+}
+
+/* ── One plan ──────────────────────────────────────────────────── */
+.plan {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+	padding: 1.5rem;
+	overflow-wrap: anywhere;
+}
+
+.plan.plan--featured {
+	border-color: var(--accent);
+}
+
+.plan__badge {
+	align-self: flex-start;
+}
+
+.plan__img {
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	object-fit: cover;
+	border-radius: 0.6rem;
+}
+
+.plan__name {
+	margin: 0;
+	font-size: 1.25rem;
+}
+
+.plan p {
+	margin: 0;
+}
+
+.plan__muted {
+	color: var(--text-muted);
+	font-size: 0.92rem;
+}
+
+.plan__price {
+	color: var(--text-muted);
+}
+
+.plan__price strong {
+	color: var(--title);
+	font-size: 1.9rem;
+	line-height: 1.1;
+}
+
+.plan__promotion {
+	color: var(--success);
+	font-size: 0.92rem;
+	font-weight: 600;
+}
+
+.plan .bd-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	min-height: 2.75rem;
+	text-align: center;
+}
+
+.plan__features {
+	display: grid;
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.plan__features li {
+	position: relative;
+	padding-left: 1.5rem;
+}
+
+.plan__features li::before {
+	content: "✓";
+	position: absolute;
+	left: 0;
+	color: var(--accent);
+	font-weight: 700;
+}
+
+/* The tick is decoration, so screen readers skip it. */
+@supports (content: "✓" / "") {
+	.plan__features li::before {
+		content: "✓" / "";
+	}
+}
+
+.plan__soon {
+	color: var(--text-muted);
+	font-size: 0.85rem;
+}
+
+/* Ways to pay that the switch doesn't reach, such as lifetime. */
+.plan__other {
+	display: grid;
+	gap: 0.6rem;
+	margin-top: auto;
+	padding-top: 1rem;
+	border-top: 1px solid var(--border);
+}
+
+/* ── Compare ───────────────────────────────────────────────────── */
+.plans__compare-title {
+	margin: 3rem 0 1rem;
+	text-align: center;
+	font-size: 1.4rem;
+}
+
+/* Wide tables scroll in here, so the page never does. */
+.plan-compare {
+	overflow-x: auto;
+	border: 1px solid var(--border);
+	border-radius: 0.75rem;
+	background: var(--card);
+}
+
+.plan-compare table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.plan-compare th,
+.plan-compare td {
+	box-sizing: border-box;
+	min-width: 7rem;
+	padding: 0.75rem 1rem;
+	border-bottom: 1px solid var(--border);
+	text-align: center;
+}
+
+.plan-compare tbody tr:last-child > * {
+	border-bottom: 0;
+}
+
+.plan-compare thead th {
+	color: var(--title);
+}
+
+.plan-compare th:first-child {
+	min-width: 9rem;
+	text-align: left;
+	font-weight: 500;
+}
+
+.plan-compare__yes {
+	color: var(--accent);
+	font-weight: 700;
+}
+
+/* ── Members ───────────────────────────────────────────────────── */
+.members {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.75rem;
+	padding: 1.75rem;
+}
+
+.members p {
+	margin: 0;
+}

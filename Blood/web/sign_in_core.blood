@@ -1,0 +1,217 @@
+/// The sign-in screen's checks and colors: the same rules as
+/// `@businessdash/sdk/sign-in-core`, so this server draws the same screen as
+/// every other starter. Keep them in step with the SDK.
+namespace web.signin
+
+pub const PROVIDERS: [str; 4] = ["apple", "google", "github", "discord"]
+
+/// The providers a setting names (`google,apple`): commas or spaces, any case.
+/// Unknown names are dropped; the order is the screen's own.
+pub fn chosen_providers(raw: str) -> Vec<str> {
+    let low = raw.lower()
+    let named: Vec<str> = []
+    let word = ""
+    for c in low.chars() {
+        if c == 44 || txt.is_space(c) { if word.len() > 0 { named.push(word.clone()) }; word = "" } else { word.push_char(c) }
+    }
+    if word.len() > 0 { named.push(word) }
+    let out: Vec<str> = []
+    for p in PROVIDERS { if named.contains(p) { out.push(p.clone()) } }
+    out
+}
+
+pub fn continue_with(provider: str) -> str {
+    match provider {
+        "apple" => "Continue with Apple"
+        "google" => "Continue with Google"
+        "github" => "Continue with GitHub"
+        _ => "Continue with Discord"
+    }
+}
+
+pub fn label(field: str) -> str {
+    match field {
+        "firstName" => "First name"
+        "lastName" => "Last name"
+        "email" => "Email"
+        "password" => "Password"
+        "code" => "6-digit code"
+        _ => "New password"
+    }
+}
+
+pub const FIELDS: [str; 6] = ["firstName", "lastName", "email", "password", "code", "newPassword"]
+
+/// `name@host.tld`: one @ that splits it, no spaces, and two letters or more
+/// after the last dot.
+pub fn is_email(s: str) -> bool {
+    for c in s.chars() { if txt.is_space(c) { return false } }
+    let .Ok(p) = try s.split_once("@") else { return false }
+    if p.before.len() == 0 || p.after.contains("@") { return false }
+    let host = p.after.clone()
+    // Any dot with a character before it and two after will do.
+    for i in 1..host.len() {
+        if host.byte(i) == '.' && txt.utf16_len(host.get_view(i + 1, host.len()) ?? "") >= 2 { return true }
+    }
+    false
+}
+
+/// What is wrong with one box, or none.
+pub fn problem(field: str, value: str, step: str) -> Option<str> {
+    match field {
+        "firstName" => long_name(value)
+        "lastName" => long_name(value)
+        "email" => {
+            let email = txt.trim(value)
+            if email.len() == 0 { .Some("Enter your email.") }
+            else if txt.utf16_len(email) > 320 || !is_email(email) { .Some("Enter a full email address, like name@example.com.") }
+            else { .None }
+        }
+        "password" => {
+            if step != "signIn" { new_password(value) }
+            else if value.len() == 0 { .Some("Enter your password.") }
+            else if txt.utf16_len(value) > 256 { .Some("Use 256 characters or fewer for your password.") }
+            else { .None }
+        }
+        "newPassword" => new_password(value)
+        _ => if is_code(value) { .None } else { .Some("Enter the 6-digit code from the email.") }
+    }
+}
+
+priv fn long_name(value: str) -> Option<str> {
+    if txt.utf16_len(txt.trim(value)) > 100 { .Some("Use 100 characters or fewer.") } else { .None }
+}
+
+priv fn new_password(value: str) -> Option<str> {
+    let n = txt.utf16_len(value)
+    if n < 10 { .Some("Use at least 10 characters for your password.") }
+    else if n > 256 { .Some("Use 256 characters or fewer for your password.") }
+    else { .None }
+}
+
+priv fn is_code(s: str) -> bool {
+    if s.len() != 6 { return false }
+    for i in 0..6 { let b = s.byte(i); if b < '0' || b > '9' { return false } }
+    true
+}
+
+/// The box one of Business Dash's answers belongs under, when it is about one.
+pub fn field_for(code: str, shown: [str]) -> Option<str> {
+    let candidates: Vec<str> = match code {
+        "weak_password" => ["newPassword", "password"]
+        "password_too_short" => ["newPassword", "password"]
+        "invalid_code" => ["code"]
+        "code_expired" => ["code"]
+        "invalid_email" => ["email"]
+        _ => []
+    }
+    for c in candidates { for s in shown { if s == c { return .Some(c.clone()) } } }
+    .None
+}
+
+// ── the business's colors ────────────────────────────────────────────────
+
+/// The button keeps the primary color as set, with readable text on it. Links
+/// use the secondary, moved only as far as it takes to read at 4.5:1 on a
+/// light and on a dark page.
+pub struct Palette { accent: str, on_accent: str, link: str, link_dark: str, ring: str, ring_dark: str }
+
+pub fn palette(primary: str, secondary: str) -> Option<Palette> {
+    let .Some(accent) = hex_color(primary) else { return .None }
+    let base = hex_color(secondary) ?? accent.clone()
+    .Some(Palette {
+        on_accent: if contrast(accent, "#ffffff") >= contrast(accent, "#111827") { "#ffffff" } else { "#111827" },
+        link: legible(base, "#ffffff", 4.5),
+        link_dark: legible(base, "#111827", 4.5),
+        ring: legible(accent, "#ffffff", 3.0),
+        ring_dark: legible(accent, "#111827", 3.0),
+        accent,
+    })
+}
+
+/// `#abc` and `#AABBCC` as `#aabbcc`; anything else is none.
+pub fn hex_color(raw: str) -> Option<str> {
+    let c = txt.trim(raw).lower()
+    if !c.starts_with("#") || (c.len() != 7 && c.len() != 4) { return .None }
+    let out = "#"
+    for i in 1..c.len() {
+        let b = c.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return .None }
+        out.push_byte(b)
+        if c.len() == 4 { out.push_byte(b) }
+    }
+    .Some(out)
+}
+
+priv fn channels(hex: str) -> [f64; 3] {
+    [pair_at(hex, 1), pair_at(hex, 3), pair_at(hex, 5)]
+}
+
+/// Two hex digits; only called on what `hex_color` or `mix` made.
+priv fn pair_at(hex: str, i: u64) -> f64 { digit(hex.byte(i)) * 16.0 + digit(hex.byte(i + 1)) }
+
+priv fn digit(b: u8) -> f64 { if b >= 'a' { b.to_f64() - 87.0 } else { b.to_f64() - 48.0 } }
+
+priv fn linear(v: f64) -> f64 {
+    let c = v / 255.0
+    if c <= 0.03928 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+priv fn luminance(hex: str) -> f64 {
+    let c = channels(hex)
+    0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
+}
+
+/// WCAG contrast of two `#rrggbb` colors, 1 to 21.
+pub fn contrast(a: str, b: str) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}
+
+priv fn mix(hex: str, toward: f64, t: f64) -> str {
+    let c = channels(hex)
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for i in 0..3 {
+        let v = std.num.clamp<i64>(txt.round(c[i] + (toward - c[i]) * t), 0, 255).to_u64()
+        out.push(txt.ascii(digits.byte(v / 16)))
+        out.push(txt.ascii(digits.byte(v % 16)))
+    }
+    out
+}
+
+priv fn legible(hex: str, surface: str, least: f64) -> str {
+    let toward = if luminance(surface) > 0.5 { 0.0 } else { 255.0 }
+    for step in 0..41 {
+        let c = mix(hex, toward, step.to_f64() / 40.0)
+        if contrast(c, surface) >= least { return c }
+    }
+    if toward > 0.0 { "#ffffff" } else { "#000000" }
+}
+
+test "providers come in the screen's order, unknown ones dropped" {
+    assert std.text.join(chosen_providers("Discord, google apple,myspace"), ",") == "apple,google,discord"
+    assert chosen_providers("none").len() == 0
+    assert chosen_providers("").len() == 0
+}
+
+test "what each box accepts" {
+    assert is_email("a@b.co")
+    assert is_email("a@b.c.de")
+    for bad in ["", "a", "a@b", "a@b.c", "@b.co", "a b@c.co", "a@@b.co", "a@.c"] { assert !is_email(bad) }
+    assert problem("code", "123456", "code").is_none()
+    assert problem("code", "12345a", "code").is_some()
+    assert problem("password", "short", "signIn").is_none()
+    assert problem("password", "short", "createAccount").is_some()
+    assert problem("newPassword", "ten chars!", "code").is_none()
+}
+
+test "colors stay readable" {
+    assert hex_color("#AbC") == .Some("#aabbcc")
+    assert hex_color("red;}").is_none()
+    let .Some(p) = palette("#ffee00", "") else { assert false; return }
+    assert p.on_accent == "#111827"
+    assert contrast(p.link, "#ffffff") >= 4.5
+    assert contrast(p.link_dark, "#111827") >= 4.5
+}

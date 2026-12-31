@@ -33,6 +33,7 @@ const FALLBACK: Service[] = [
 	},
 ];
 
+let heading = "Services";
 let items: Service[] = FALLBACK;
 
 if (bd) {
@@ -50,8 +51,15 @@ if (bd) {
 			(raw as { ok: boolean }).ok
 		) {
 			const data = (raw as unknown as { data: Record<string, unknown> }).data;
-			const list = (data?.items as Service[] | undefined) ?? null;
-			if (list && list.length > 0) items = list;
+			if (typeof data?.heading === "string") heading = data.heading;
+			const list = data?.items as { type: string; description: string }[] | undefined;
+			if (list && list.length > 0) {
+				items = list.map((item, index) => ({
+					id: `service-${index}`,
+					title: item.type,
+					description: item.description,
+				}));
+			}
 		}
 	} catch {
 		// stay on fallback
@@ -68,7 +76,7 @@ function formatPrice(s: Service): string {
 <section class="bd-section" id="services">
 	<div class="bd-section__lead">
 		<span class="bd-section__eyebrow">What we do</span>
-		<h2 class="bd-section__title">Services</h2>
+		<h2 class="bd-section__title">{heading}</h2>
 		<p class="bd-section__sub">
 			Clear scope, clear price. Add-ons quoted before any work starts.
 		</p>

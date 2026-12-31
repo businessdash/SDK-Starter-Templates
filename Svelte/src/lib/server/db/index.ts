@@ -1,3 +1,4 @@
+// [bd-file:drizzle]
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
 import { DATABASE_URL } from '$app/env/private';

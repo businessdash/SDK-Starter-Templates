@@ -1,3 +1,4 @@
+// [bd-file:drizzle]
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const task = sqliteTable('task', {

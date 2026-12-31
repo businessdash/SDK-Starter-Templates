@@ -1,157 +1,98 @@
 ---
 // [bd-file:subscriptions]
 /**
- * Subscriptions list. Server-renders recurring offerings via
- * `subscriptions.list()`. Each card shows the price + billing interval.
- * "Subscribe" posts to `/api/bd/subscriptions/checkout`, which hands a
- * signed-in customer to Stripe; a visitor is offered sign-in first.
- *
- * Suspension-aware (503) and unconfigured-safe.
+ * The plans page. `?billing=year` shows yearly prices. Each button posts to
+ * `/api/bd/subscriptions/checkout`, which sends a signed-in customer to pay
+ * and anyone else to sign in first.
  */
-import { bd } from "../../lib/bd";
-import { isStoreConfigured } from "../../lib/bd-store";
-import { getCustomerSession } from "../../lib/bd-portal";
-import { isSuspensionError, suspendedResponse } from "../../lib/bd-suspension";
-import Layout from "../../layouts/Layout.astro";
+import { planPage } from "@businessdash/sdk/plans";
+
+import "../../styles/bd-plans.css";
+import PlanCard from "../../components/plans/PlanCard.astro";
+import PlanComparison from "../../components/plans/PlanComparison.astro";
 import StoreNav from "../../components/StoreNav.astro";
+import Layout from "../../layouts/Layout.astro";
+import { listStorePlans } from "../../lib/bd-store";
+import { isSuspensionError, suspendedResponse } from "../../lib/bd-suspension";
 
 export const prerender = false;
 
-type Offering = {
-	id: string;
-	name: string;
-	description: string | null;
-	imageUrl: string | null;
-	amountCents: number;
-	interval: "day" | "week" | "month" | "year";
-};
-
-let offerings: Offering[] = [];
-let loadError = false;
+const params = Astro.url.searchParams;
+let plans: Awaited<ReturnType<typeof listStorePlans>> | null = null;
 let suspended = false;
-
-if (bd) {
-	try {
-		const res = await bd.subscriptions.list();
-		offerings = (res?.items ?? []) as Offering[];
-	} catch (err) {
-		if (isSuspensionError(err)) suspended = true;
-		else loadError = true;
-	}
+try {
+	plans = await listStorePlans();
+} catch (err) {
+	suspended = isSuspensionError(err);
 }
-
 if (suspended) return suspendedResponse();
 
-const signedIn = (await getCustomerSession(Astro.cookies)) !== null;
-const subscribed = Astro.url.searchParams.has("session_id");
-const checkoutFailed = Astro.url.searchParams.get("error") === "checkout";
-
-function price(o: Offering): string {
-	const amount = new Intl.NumberFormat(undefined, {
-		style: "currency",
-		currency: "USD",
-	}).format(o.amountCents / 100);
-	return `${amount} / ${o.interval}`;
-}
+// Null when the plans couldn't be read.
+const page = plans
+	? planPage(plans, { period: params.get("billing"), locale: "en-US" })
+	: null;
 ---
 
 <Layout
-	title="Plans & subscriptions — Your Business"
-	description="Recurring plans and memberships, billed securely through Stripe."
+	title="Plans — Your Business"
+	description="Our plans and what each one includes."
 >
 	<StoreNav />
 	<section class="bd-section" id="subscriptions">
 		<div class="bd-section__lead">
-			<span class="bd-section__eyebrow">Memberships</span>
-			<h2 class="bd-section__title">Plans & subscriptions</h2>
+			<h1 class="bd-section__title">Plans</h1>
 			<p class="bd-section__sub">
-				Recurring offerings from BD. Pick a plan and we'll set up billing.
+				Pick the plan that suits you. You can cancel from your account.
 			</p>
 		</div>
 
 		{
-			subscribed ? (
-				<div class="bd-empty">
-					Thanks for subscribing. Your plan is in <a href="/my-account">your account</a>.
-				</div>
+			params.has("session_id") ? (
+				<p class="bd-plans__note" role="status">
+					Thank you. Your plan is in <a href="/my-account">your account</a>.
+				</p>
 			) : null
 		}
 		{
-			checkoutFailed ? (
-				<div class="sub-error">Couldn't start checkout. Please try again.</div>
+			params.get("error") === "checkout" ? (
+				<p class="bd-plans__note bd-plans__note--error" role="alert">
+					We couldn't open the checkout. Please try again.
+				</p>
 			) : null
 		}
-
 		{
-			!isStoreConfigured() ? (
-				<div class="bd-empty">Store isn't connected.</div>
-			) : loadError ? (
-				<div class="bd-empty">Couldn't load plans right now.</div>
-			) : offerings.length === 0 ? (
-				<div class="bd-empty">
-					No subscription plans yet. Create one in BD at Dashboard → Products →
-					Subscriptions.
-				</div>
-			) : (
-				<div class="bd-grid-3">
-					{offerings.map((o) => (
-						<article class="bd-card sub-card">
-							{o.imageUrl ? (
-								<img class="sub-card__img" src={o.imageUrl} alt={o.name} />
-							) : null}
-							<h3>{o.name}</h3>
-							<div class="sub-card__price">{price(o)}</div>
-							{o.description ? (
-								<p class="sub-card__desc">{o.description}</p>
-							) : null}
-							{signedIn ? (
-								<form method="post" action="/api/bd/subscriptions/checkout">
-									<input type="hidden" name="planId" value={o.id} />
-									<button class="bd-btn" type="submit">
-										Subscribe
-									</button>
-								</form>
-							) : (
-								<a class="bd-btn" href="/my-account?next=/store/subscriptions">
-									Sign in to subscribe
+			page ? (
+				<>
+					{page.periods.length > 0 ? (
+						<nav class="bd-plans__switch" aria-label="Billing">
+							{page.periods.map((period) => (
+								<a
+									href={`/store/subscriptions?billing=${period.id}`}
+									aria-current={period.selected ? "true" : undefined}
+								>
+									{period.label}
 								</a>
-							)}
-						</article>
-					))}
-				</div>
+							))}
+						</nav>
+					) : null}
+					{page.isSample ? (
+						<p class="bd-plans__note">
+							These are sample plans. Publish yours in Business Dash under
+							Store, then Plans, and they appear here.
+						</p>
+					) : null}
+					<div class="bd-plans__grid">
+						{page.plans.map((plan) => (
+							<PlanCard page={page} plan={plan} />
+						))}
+					</div>
+					<PlanComparison page={page} />
+				</>
+			) : (
+				<p class="bd-plans__note bd-plans__note--error" role="alert">
+					We couldn't load the plans just now. Please try again in a minute.
+				</p>
 			)
 		}
 	</section>
 </Layout>
-
-<style>
-	.sub-card {
-		padding: 1.5rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		align-items: flex-start;
-	}
-	.sub-card__img {
-		width: 100%;
-		aspect-ratio: 16 / 9;
-		object-fit: cover;
-		border-radius: 0.6rem;
-	}
-	.sub-card__price {
-		color: var(--accent);
-		font-weight: 700;
-		font-size: 1.1rem;
-	}
-	.sub-error {
-		color: var(--danger);
-		background: var(--danger-bg);
-		padding: 0.75rem 1rem;
-		border-radius: 0.5rem;
-		margin-bottom: 1.5rem;
-	}
-	.sub-card__desc {
-		color: var(--text-muted);
-		font-size: 0.92rem;
-	}
-</style>

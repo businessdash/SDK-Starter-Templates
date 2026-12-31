@@ -1,0 +1,240 @@
+/// Beta sign-up and the business's logo, through this site's own routes, with
+/// Business Dash answered by `http.Client.Stub`.
+namespace web
+
+const PROGRAM: str = "{\"key\":\"my-beta\",\"kind\":\"beta\",\"name\":\"My beta\",\"description\":null,\"isOpen\":true,\"roles\":[{\"key\":\"tester\",\"label\":\"Tester\"}]}"
+
+fn beta_answer(standing: str) -> str { "{\"program\":$PROGRAM,\"standing\":$standing}" }
+
+fn kept_settings() -> bd.Settings { let s = test_settings(); s.cache_ttl_ms = 60_000; s }
+
+/// The calls Business Dash got for one program.
+fn asked_about(key: str) -> Vec<http.ClientRequest> needs { http.ClientStubCtrl } {
+    let out: Vec<http.ClientRequest> = []
+    for r in http.ClientStubCtrl.requests() { if r.url.ends_with("auth/access/$key") { out.push(r.clone()) } }
+    out
+}
+
+fn as_customer(path: str) -> http.TestReq { http.TestReq.get(path).header("Cookie", "bd_session=tok") }
+
+fn applying(body: str) -> http.TestReq { posting("/api/bd-auth/access/my-beta", body).header("Cookie", "bd_session=tok") }
+
+test "beta sign-up: a program read signed out" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}auth/access/my-beta", 200, beta_answer("null"))
+        provide { Direct } {
+            let r = http.call_exchange(http.TestReq.get("/api/bd-auth/access/my-beta"))
+            assert r.status == 200 && r.header("cache-control") == .Some("no-store")
+            assert has_all(text_of(r), ["\"name\":\"My beta\"", "\"standing\":null"])
+            let asked = asked_about("my-beta")
+            assert asked.len() == 1 && asked[0].headers.get("x-bd-session").is_none()
+            assert asked[0].headers.get("authorization") == .Some("Bearer $KEY")
+            // A JSON route has no page, so no logo is read for it.
+            assert http.ClientStubCtrl.request_count() == 1
+        }
+    }
+}
+
+test "beta sign-up: where a signed-in customer stands reaches the page whole" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let links = "{\"testflight\":\"https://testflight.apple.com/join/abc\",\"googlePlay\":\"https://play.google.com/apps/testing/app.acme\",\"web\":\"https://beta.acme.test\",\"discord\":\"https://discord.gg/acme\"}"
+        let group = "{\"googleGroup\":\"https://groups.google.com/g/acme-testers\",\"googlePlay\":\"https://play.google.com/apps/testing/app.acme\"}"
+        let cases: Vec<(str, Vec<str>)> = [
+            ("{\"status\":\"none\",\"role\":null}", ["\"status\":\"none\"", "\"isOpen\":true"])
+            ("{\"status\":\"pending\",\"role\":\"tester\",\"appliedAt\":\"2026-12-01T10:00:00.000Z\"}", ["\"status\":\"pending\"", "2026-12-01T10:00:00.000Z"])
+            ("{\"status\":\"approved\",\"role\":\"tester\",\"links\":$links}", ["\"status\":\"approved\"", "https://testflight.apple.com/join/abc", "https://play.google.com/apps/testing/app.acme", "https://beta.acme.test", "https://discord.gg/acme"])
+            // Google Play lets testers in through a group: join it, then opt in.
+            ("{\"status\":\"approved\",\"role\":\"tester\",\"links\":$group}", ["\"googleGroup\":\"https://groups.google.com/g/acme-testers\"", "\"googlePlay\":\"https://play.google.com/apps/testing/app.acme\""])
+            ("{\"status\":\"declined\",\"role\":\"tester\"}", ["\"status\":\"declined\""])
+        ]
+        provide { Direct } {
+            for case in cases {
+                http.ClientStubCtrl.clear_routes()
+                http.ClientStubCtrl.clear_requests()
+                http.ClientStubCtrl.on_get("${AT}auth/access/my-beta", 200, beta_answer(case.0))
+                let r = http.call_exchange(as_customer("/api/bd-auth/access/my-beta"))
+                assert r.status == 200 && has_all(text_of(r), case.1)
+                let asked = asked_about("my-beta")
+                assert asked.len() == 1 && asked[0].headers.get("x-bd-session") == .Some("tok")
+            }
+            // A closed program still answers who's in.
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}auth/access/my-beta", 200, beta_answer("{\"status\":\"none\"}").replace("\"isOpen\":true", "\"isOpen\":false"))
+            let closed = http.call_exchange(as_customer("/api/bd-auth/access/my-beta"))
+            assert closed.status == 200 && has_all(text_of(closed), ["\"isOpen\":false", "\"status\":\"none\""])
+        }
+    }
+}
+
+test "beta sign-up: an expired session is asked about again, signed out" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}auth/access/my-beta", 401, "{\"error\":\"session_token_invalid\",\"message\":\"Expired.\"}")
+        provide { Direct } {
+            let r = http.call_exchange(as_customer("/api/bd-auth/access/my-beta"))
+            let asked = asked_about("my-beta")
+            assert asked.len() == 2 && asked[0].headers.get("x-bd-session") == .Some("tok") && asked[1].headers.get("x-bd-session").is_none()
+            assert r.status == 401
+        }
+    }
+}
+
+test "beta sign-up: applying sends only what an application carries, as the customer" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_post("${AT}auth/access/my-beta", 200, beta_answer("{\"status\":\"pending\",\"role\":\"tester\"}"))
+        provide { Direct } {
+            let r = http.call_exchange(applying("{\"role\":\"tester\",\"note\":\"Hello\",\"source\":\"\",\"device\":3,\"other\":\"x\"}"))
+            assert r.status == 200 && text_of(r).contains("\"status\":\"pending\"")
+            assert sent_to("auth/access/my-beta").json() == "{\"role\":\"tester\",\"note\":\"Hello\"}"
+            assert asked_about("my-beta")[0].headers.get("x-bd-session") == .Some("tok")
+        }
+    }
+}
+
+test "beta sign-up: applying needs a session, JSON and this site's page" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            let alone = http.call_exchange(posting("/api/bd-auth/access/my-beta", "{\"role\":\"tester\"}"))
+            assert alone.status == 401 && text_of(alone).contains("\"error\":\"session_required\"")
+            let form = http.TestReq.post("/api/bd-auth/access/my-beta").host("shop.test").header("Origin", "https://shop.test").header("Cookie", "bd_session=tok").header("Content-Type", "application/x-www-form-urlencoded").body_text("role=tester")
+            assert http.call_exchange(form).status == 415
+            let list = http.call_exchange(applying("[\"tester\"]"))
+            assert list.status == 400 && text_of(list).contains("\"error\":\"invalid_json\"")
+            let elsewhere = http.TestReq.post("/api/bd-auth/access/my-beta").host("shop.test").header("Origin", "https://evil.test").header("Cookie", "bd_session=tok").header("Content-Type", "application/json").body_text("{}")
+            assert http.call_exchange(elsewhere).status == 403
+            assert http.ClientStubCtrl.request_count() == 0
+        }
+    }
+}
+
+test "beta sign-up: what Business Dash refuses is passed on" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let cases: Vec<(u16, str, u16, str)> = [
+            (404, "{\"error\":\"not_found\",\"message\":\"No program here.\"}", 404, "{\"error\":\"not_found\",\"message\":\"No program here.\"}")
+            (409, "{\"error\":\"program_closed\",\"message\":\"This isn't taking requests.\"}", 409, "{\"error\":\"program_closed\",\"message\":\"This isn't taking requests.\"}")
+            (429, "{}", 429, "{\"error\":\"too_many_tries\",\"message\":\"That's a lot of tries. Wait a few minutes, then try again.\"}")
+            (500, "{\"message\":\" \"}", 500, "{\"error\":\"unavailable\",\"message\":\"${bd.access.UNAVAILABLE}\"}")
+            // An answer without a program isn't one.
+            (200, "{\"ok\":true}", 502, "{\"error\":\"unavailable\",\"message\":\"${bd.access.UNAVAILABLE}\"}")
+        ]
+        provide { Direct } {
+            for case in cases {
+                http.ClientStubCtrl.clear_routes()
+                http.ClientStubCtrl.on_get("${AT}auth/access/x", case.0, case.1)
+                http.ClientStubCtrl.on_post("${AT}auth/access/x", case.0, case.1)
+                for r in [http.call_exchange(http.TestReq.get("/api/bd-auth/access/x")), http.call_exchange(posting("/api/bd-auth/access/x", "{}").header("Cookie", "bd_session=tok"))] {
+                    if r.status != case.2 || text_of(r) != case.3 { std.sys.Stdio.eprintln("${case.0} gave ${r.status} ${text_of(r)}") }
+                    assert r.status == case.2 && text_of(r) == case.3
+                }
+            }
+        }
+    }
+}
+
+test "beta sign-up and the logos say so when Business Dash can't be reached or isn't set up" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_error(.Get, .Exact("${AT}auth/access/my-beta"), .Timeout { phase: .Total })
+        http.ClientStubCtrl.on_error(.Post, .Exact("${AT}auth/access/my-beta"), .Timeout { phase: .Total })
+        http.ClientStubCtrl.on_error(.Get, .Exact("${AT}sites/site%201/branding"), .Timeout { phase: .Total })
+        provide { Direct } {
+            let read = http.call_exchange(as_customer("/api/bd-auth/access/my-beta"))
+            assert read.status == 502 && text_of(read).contains(bd.access.UNAVAILABLE)
+            assert http.call_exchange(applying("{}")).status == 502
+            assert http.call_exchange(http.TestReq.get("/api/bd-auth/branding")).status == 503
+            // The page still draws, with the words in place of the logo.
+            assert text_of(http.call_exchange(http.TestReq.get("/todos"))).contains("<a class=\"brand\" href=\"/\">BD Blood starter</a>")
+        }
+    }
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(bd.Settings {}), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            for r in [http.call_exchange(as_customer("/api/bd-auth/access/my-beta")), http.call_exchange(applying("{}")), http.call_exchange(http.TestReq.get("/api/bd-auth/branding"))] {
+                assert r.status == 503 && text_of(r) == "{\"error\":\"unavailable\",\"message\":\"${bd.access.UNAVAILABLE}\"}"
+            }
+            assert text_of(http.call_exchange(http.TestReq.get("/todos"))).contains("<a class=\"brand\" href=\"/\">BD Blood starter</a>")
+            assert http.ClientStubCtrl.request_count() == 0
+        }
+    }
+}
+
+fn brand(logo: str) -> str {
+    "{\"orgName\":\"Acme & Sons\",\"siteName\":\"Acme shop\",\"companyLogoUrl\":\"http://f.test/plain.png\",\"logoUrl\":\"$logo\",\"orgIcon\":\"https://f.test/square.png\"}"
+}
+
+const DRAWN: str = "<a class=\"brand\" href=\"/\"><img class=\"bd-logo\" src=\"https://f.test/a.png\" alt=\"Acme &amp; Sons\" height=\"32\"></a>"
+const WORDS: str = "<a class=\"brand\" href=\"/\">BD Blood starter</a>"
+
+fn logo_reads() -> u64 needs { http.ClientStubCtrl } {
+    let n: u64 = 0
+    for r in http.ClientStubCtrl.requests() { if r.url.ends_with("sites/site%201/branding") { n += 1 } }
+    n
+}
+
+test "every page shows the business's logo, read once and kept" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(kept_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 200, brand("https://f.test/a.png"))
+        provide { Direct } {
+            for path in ["/todos", "/services", "/my-account"] {
+                let page = text_of(http.call_exchange(http.TestReq.get(path)))
+                if !page.contains(DRAWN) { std.sys.Stdio.eprintln("$path has no logo") }
+                assert page.contains(DRAWN) && !page.contains(WORDS)
+            }
+            assert logo_reads() == 1
+            // The page drawn on the reading thread, which can't wait, has it too.
+            assert render(page("Not found", none())).contains(DRAWN)
+        }
+    }
+}
+
+test "a new logo shows with no deploy" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(kept_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 200, brand("https://f.test/a.png"))
+        provide { Direct } {
+            assert text_of(http.call_exchange(http.TestReq.get("/todos"))).contains("https://f.test/a.png")
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 200, brand("https://f.test/b.png"))
+            // Kept until Business Dash says the marketing content changed, or BD_CACHE_TTL.
+            assert text_of(http.call_exchange(http.TestReq.get("/todos"))).contains("https://f.test/a.png")
+            let _ = bd.Site.purge(["bd:marketing"])
+            let after = text_of(http.call_exchange(http.TestReq.get("/todos")))
+            assert after.contains("https://f.test/b.png") && !after.contains("a.png")
+        }
+    }
+}
+
+test "the words show until there is a logo" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(kept_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        // No https logo of the kind, or among its stand-ins.
+        http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 200, "{\"orgName\":\"Acme\",\"logoUrl\":\"javascript:alert(1)\",\"companyLogoUrl\":\"http://f.test/a.png\"}")
+        provide { Direct } {
+            let none_yet = text_of(http.call_exchange(http.TestReq.get("/todos")))
+            assert none_yet.contains(WORDS) && !none_yet.contains("bd-logo") && !none_yet.contains("javascript:")
+
+            // A failed read isn't kept: the next page asks again.
+            let _ = bd.Site.purge(["bd:marketing"])
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 500, "{\"message\":\"down\"}")
+            assert text_of(http.call_exchange(http.TestReq.get("/todos"))).contains(WORDS)
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 200, brand("https://f.test/a.png"))
+            assert text_of(http.call_exchange(http.TestReq.get("/todos"))).contains(DRAWN)
+            assert logo_reads() == 3
+        }
+    }
+}
+
+test "the logos as JSON" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(kept_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 200, brand("https://f.test/a.png"))
+        provide { Direct } {
+            let r = http.call_exchange(http.TestReq.get("/api/bd-auth/branding"))
+            assert r.status == 200 && r.header("cache-control") == .Some("private, max-age=60")
+            assert has_all(text_of(r), ["\"orgName\":\"Acme & Sons\"", "\"logoUrl\":\"https://f.test/a.png\"", "\"orgIcon\":\"https://f.test/square.png\""])
+        }
+    }
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(kept_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}sites/site%201/branding", 500, "{\"message\":\"down\"}")
+        provide { Direct } {
+            let r = http.call_exchange(http.TestReq.get("/api/bd-auth/branding"))
+            assert r.status == 503 && text_of(r).contains("\"error\":\"unavailable\"")
+        }
+    }
+}

@@ -1,0 +1,82 @@
+/// The settings, read once when the program starts. The names are in
+/// `.env.example`.
+namespace web
+
+/// The real environment first, then `.env` beside the program: a file left
+/// behind can't change what the server was started with.
+pub fn read_settings() -> bd.Settings needs { std.sys.Env, std.sys.Fs } {
+    let file = pairs_of_env((try std.sys.Fs.read_text(".env")).ok() ?? "")
+    let host = no_slash(env_value(file, "BD_HOST", "https://businessdash.us"))
+    let origin = no_slash(env_value(file, "BD_SITE_ORIGIN", "http://localhost:8080"))
+    let site_id = env_value(file, "BD_SITE_ID", "")
+    let api_key = env_value(file, "BD_API_KEY", "")
+    let seconds = std.num.clamp<i64>(txt.whole(env_value(file, "BD_CACHE_TTL", "300")) ?? 300, 0, 86_400)
+    let client: Option<bd.Client> = .None
+    if site_id.len() > 0 && api_key.len() > 0 {
+        client = .Some(bd.Client { base_url: "$host/api/package/v1", api_key, site_id, origin: origin.clone() })
+    }
+    bd.Settings {
+        host, client, origin,
+        revalidation_secret: env_value(file, "BD_REVALIDATION_SECRET", ""),
+        cache_ttl_ms: seconds.to_u64() * 1000,
+        contact_form: env_value(file, "BD_CONTACT_FORM", "general-inquiry"),
+        quiz: env_value(file, "BD_QUIZ", ""),
+        oauth_providers: signin.chosen_providers(env_value(file, "BD_OAUTH_PROVIDERS", "")),
+        public_dir: env_value(file, "BD_PUBLIC_DIR", "Public"),
+    }
+}
+
+/// 8080, or PORT.
+pub fn read_port() -> u16 needs { std.sys.Env } {
+    let n = txt.whole(std.sys.Env.var_non_empty("PORT") ?? "") ?? 8080
+    if n > 0 && n < 65_536 { n.to_u16() } else { 8080 }
+}
+
+/// The API over plain http is allowed only when BD_HOST asks for it, for a
+/// Business Dash running on this machine.
+pub fn client_config(s: bd.Settings) -> http.ClientReactorConfig {
+    let local = s.host.starts_with("http://")
+    http.ClientReactorConfig.default().with_allow_http(local).with_allow_private_ips(local).with_max_conns_per_host(64)
+}
+
+priv fn no_slash(s: str) -> str {
+    let n = s.len()
+    while n > 0 && s.byte(n - 1) == '/' { n -= 1 }
+    let kept = s.get_view(0, n) ?? ""
+    kept.to_owned()
+}
+
+priv fn env_value(file: [bd.Pair], name: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty(name) is .Some(v) { return txt.trim(v) }
+    for p in file { if p.name == name && p.value.len() > 0 { return p.value.clone() } }
+    fallback.clone()
+}
+
+/// `NAME=value` lines. `#` starts a comment line; quotes around a value go.
+pub fn pairs_of_env(text: str) -> Vec<bd.Pair> {
+    let out: Vec<bd.Pair> = []
+    for raw in text.split("\n") {
+        let line = txt.trim(raw)
+        if line.len() == 0 || line.starts_with("#") { continue }
+        if (try line.split_once("=")) is .Ok(p) {
+            let name = txt.trim(p.before)
+            let value = txt.trim(p.after)
+            for q in ["\"", "'"] {
+                if value.len() >= 2 && value.starts_with(q) && value.ends_with(q) {
+                    let inner = value.get_view(1, value.len() - 1) ?? ""
+                    value = inner.to_owned()
+                }
+            }
+            out.push(bd.Pair { name: if name.starts_with("export ") { txt.trim(name[7..name.len()]) } else { name.clone() }, value: value.clone() })
+        }
+    }
+    out
+}
+
+test ".env lines" {
+    let p = pairs_of_env("# note\nBD_HOST = https://x.test \nexport A=\"b c\"\nBAD\nQ='\nE=\n")
+    assert p.len() == 4
+    assert p[0].name == "BD_HOST" && p[0].value == "https://x.test"
+    assert p[1].name == "A" && p[1].value == "b c"
+    assert p[2].value == "'"
+}

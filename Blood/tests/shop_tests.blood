@@ -1,0 +1,43 @@
+/// The product page's rules must give what `shop.ts` gives: the page is drawn
+/// here as it opens and `<bd-product-form>` takes over in the browser, so a
+/// disagreement would make the price or photos jump once it loads.
+namespace shop
+
+priv fn check(mut wrong: Vec<str>, label: str, got: js.Ref, want: js.Ref) {
+    if !js.same(got, want, 1e-12) { wrong.push("$label\n  gave ${got.own().json()}\n  want ${want.own().json()}") }
+}
+
+test "the shop rules agree with the TypeScript, case by case" {
+    provide { std.sys.SystemFs } {
+        let file = js.parse(std.sys.Fs.read_text("tests/fixtures/shop-parity.json")?) ?? .Null
+        let wrong: Vec<str> = []
+        let ran: u64 = 0
+        let none = js.obj()
+        for c in file.k("cases").items() {
+            let made = product_view(c.k("input"))
+            let view = made.r()
+            let name = c.k("input").k("id").s()
+            check(mut wrong, "productView $name", view, c.k("view"))
+            check(mut wrong, "defaultVariant $name", default_variant(view).k("id"), c.k("defaultVariant"))
+            check(mut wrong, "allOptionGroups $name", all_option_groups(view).r(), c.k("allOptionGroups"))
+            check(mut wrong, "photoSets $name", photo_sets(view).r(), c.k("photoSets"))
+            check(mut wrong, "galleryFor unknown $name", gallery_for(view, "nope").r(), c.k("unknownVariant").k("gallery"))
+            check(mut wrong, "priceFor unknown $name", price_for(view, "nope", none.r()).r(), c.k("unknownVariant").k("price"))
+            for v in c.k("variants").items() {
+                let id = v.k("id").s()
+                check(mut wrong, "galleryFor $name $id", gallery_for(view, id).r(), v.k("gallery"))
+                check(mut wrong, "optionGroupsFor $name $id", option_groups_for(view, id).r(), v.k("groups"))
+                for row in v.k("prices").items() {
+                    let with = "$name $id ${row.k("chosen").own().json()}"
+                    check(mut wrong, "priceFor $with", price_for(view, id, row.k("chosen")).r(), row.k("price"))
+                    check(mut wrong, "productSummary $with", product_summary(view, id, row.k("chosen")).r(), row.k("summary"))
+                }
+            }
+            ran += 1
+        }
+        let report = std.text.join(wrong, "\n")
+        assert report == ""
+        assert ran == file.k("cases").len()
+        assert ran >= 5
+    }
+}

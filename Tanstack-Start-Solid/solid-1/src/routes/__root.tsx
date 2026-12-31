@@ -19,6 +19,10 @@ import { HydrationScript } from "solid-js/web";
 // The blog's styles: post list, post body, likes and comments.
 import blogCss from "../bd-blog.css?url";
 // [/bd:blog]
+// [bd:subscriptions]
+// The plans page's styles: the switch, a card per plan, the compare table.
+import plansCss from "../bd-plans.css?url";
+// [/bd:subscriptions]
 // The reviews page's styles: the rating, the filter, the reviews, writing one.
 import reviewsCss from "../bd-reviews.css?url";
 // [bd:store]
@@ -37,10 +41,15 @@ interface RouterContext {
 
 export const Route = createRootRouteWithContext<RouterContext>()({
 	head: () => ({
+		meta: [
+			{ charSet: "utf-8" },
+			{ name: "viewport", content: "width=device-width, initial-scale=1" },
+		],
 		links: [
 			{ rel: "stylesheet", href: styleCss },
 			{ rel: "stylesheet", href: shopCss }, // [bd-line:store]
 			{ rel: "stylesheet", href: blogCss }, // [bd-line:blog]
+			{ rel: "stylesheet", href: plansCss }, // [bd-line:subscriptions]
 			{ rel: "stylesheet", href: reviewsCss },
 			{ rel: "stylesheet", href: tailwindCss }, // [bd-line:tailwind]
 		],

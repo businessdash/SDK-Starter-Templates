@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'bd_scope.dart';
 import 'blog_parts.dart';
+import 'layout.dart';
 import 'shop_parts.dart';
 
 const _pageSize = 12;
@@ -116,7 +117,8 @@ class _BlogTabState extends State<BlogTab> {
       body: _client == null
           ? const Center(child: Text("The blog isn't connected yet."))
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              padding: pageInsets(
+                  context, const EdgeInsets.fromLTRB(16, 4, 16, 24)),
               children: [
                 BlogFilters(
                   categories: _categories,

@@ -78,8 +78,8 @@ export default async function Home() {
 			<BdHeader />
 			<main>
 				<Hero hero={data.hero} />
-				<About body={data.about} />
-				<Services services={data.services} />
+				<About body={data.about} heading={data.aboutHeading} />
+				<Services heading={data.servicesHeading} services={data.services} />
 				<Gallery items={data.gallery} />
 				{/* [bd:booking] */}
 				<Booking eventTypes={data.eventTypes} />

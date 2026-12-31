@@ -1,0 +1,293 @@
+/// Quiz grading: answer keys, accepted answers, thresholds, and the reasons
+/// shown. It grades quizzes whose fields carry their answer keys, which is
+/// only the bundled sample. A quiz from Business Dash arrives without its keys,
+/// and Business Dash grades every answer.
+///
+/// A result is a JSON object, as the platform sends one: `fieldId, label,
+/// answer, status, pointsPossible, pointsEarned, accuracyPercent, passed,
+/// correctAnswers, rationale` and the thresholds used.
+namespace forms
+
+pub const PASSING_GRADE: f64 = 80.0
+const STATUSES: [str; 5] = ["correct", "partially_correct", "incorrect", "pending_ai", "unscored"]
+/// Elements nobody answers.
+const NOT_QUESTIONS: [str; 10] = ["title", "subtitle", "separator", "image", "richtext", "body_text", "bullet_list", "table", "calculation", "credit_card"]
+
+/// A result from the platform. A status this starter doesn't know reads as wrong.
+pub fn read_result(raw: js.Ref) -> js.Val {
+    let r = if raw.is_obj() { raw.own() } else { js.obj() }
+    if !is_one(STATUSES, r.k("status").s()) { r.set("status", .Str("incorrect")) }
+    r
+}
+
+pub fn read_completion(raw: js.Ref) -> js.Val {
+    let c = if raw.is_obj() { raw.own() } else { js.obj() }
+    c.set("status", .Str(raw.k("status").any_text() ?? "scored"))
+    let results = js.list()
+    for r in raw.k("results").items() { results.push(read_result(r)) }
+    c.set("results", results)
+    c
+}
+
+fn truthy_key(v: js.Ref) -> bool {
+    if v.boolean() is .Some(b) { return b }
+    if v.num() is .Some(n) { return n != 0.0 && !n.is_nan() }
+    if v.is_str() { return v.s().len() > 0 }
+    !v.nil()
+}
+
+/// The answers a key accepts, the main one first.
+priv fn accepted(key: js.Ref) -> js.Val {
+    let out = js.list()
+    if truthy_key(key.k("answer")) { out.push(key.k("answer").own()) }
+    for a in key.k("additional_accepted_answers").items() { out.push(a.own()) }
+    out
+}
+
+pub fn option_labels(f: js.Ref) -> Vec<str> {
+    if kind(f) != "choice_cards" { return f.k("options").strs() }
+    let out: Vec<str> = []
+    for c in f.k("choiceConfig").k("options").items() { out.push(c.k("label").s()) }
+    out
+}
+
+fn option_ids(f: js.Ref) -> Vec<str> { let out: Vec<str> = []; for id in f.k("quizOptionIds").items() { out.push(js.string(id)) }; out }
+
+/// How two answers compare: tags dropped, spaces collapsed, lower case.
+fn plain_answer(v: js.Ref) -> str {
+    let text = js.strip_tags(js.string(v))
+    let out = ""
+    let gap = false
+    let at: u64 = 0
+    while at < text.len() {
+        let d = text.decode_char(at)
+        let end = at + d.len
+        if txt.is_space(d.c) { gap = out.len() > 0 } else {
+            if gap { out.push(" "); gap = false }
+            out.push(text[at..end])
+        }
+        at = end
+    }
+    js.lower(out)
+}
+
+fn plain_text(s: str) -> str { let v: js.Val = .Str(s.clone()); plain_answer(v.r()) }
+
+fn unanswered(v: js.Ref) -> bool {
+    if v.nil() { return true }
+    if v.is_list() { return v.len() == 0 }
+    if v.is_str() { return txt.trim(js.strip_tags(v.s())).len() == 0 }
+    false
+}
+
+/// A reason, trimmed and kept to 2,000 characters. None when it's empty.
+fn tidy_reason(raw: Option<str>) -> Option<str> {
+    let .Some(s) = raw else { return .None }
+    let t = txt.trim(s)
+    if t.len() == 0 { return .None }
+    if txt.utf16_len(t) <= 2000 { return .Some(t) }
+    .Some(js.slice(t, 0.0, .Some(2000.0)))
+}
+
+fn at_or_empty(list: [str], i: u64) -> str { if i < list.len() { list[i].clone() } else { "" } }
+
+fn place_of(list: [str], x: str) -> Option<u64> { let i: u64 = 0; for s in list { if s == x { return .Some(i) }; i += 1 }; .None }
+
+priv fn accepted_text(f: js.Ref, a: js.Ref) -> Option<str> {
+    if !a.k("text").nil() { return tidy_reason(a.k("text").text()) }
+    let .Some(id) = a.k("option_id").any_text() else { return .None }
+    let labels = option_labels(f)
+    if place_of(option_ids(f), id) is .Some(i) { if i < labels.len() { return tidy_reason(.Some(labels[i].clone())) } }
+    tidy_reason(.Some(id))
+}
+
+fn correct_answers(f: js.Ref) -> js.Val {
+    let key = f.k("quizAnswerKey")
+    let out = js.list()
+    if !truthy_key(key) { return out }
+    if truthy_key(key.k("no_wrong_answer")) { out.push(.Str("Any non-empty response")); return out }
+    for a in accepted(key).r().items() { if accepted_text(f, a) is .Some(s) { out.push(.Str(move s)) } }
+    out
+}
+
+/// The choices picked, as (option id, label).
+priv fn picked_options(f: js.Ref, value: js.Ref) -> Vec<(str, str)> {
+    let labels = option_labels(f)
+    let ids = option_ids(f)
+    let alone = js.list()
+    if !value.is_list() { alone.push(value.own()) }
+    let out: Vec<(str, str)> = []
+    for v in (if value.is_list() { value } else { alone.r() }).items() {
+        let want = plain_answer(v)
+        for i in 0..labels.len() {
+            let id = at_or_empty(ids, i)
+            if plain_text(labels[i]) != want && plain_text(id) != want { continue }
+            if id.len() > 0 && labels[i].len() > 0 { out.push((id, labels[i].clone())) }
+            break
+        }
+    }
+    out
+}
+
+priv fn option_note(id: str, label: str, right: bool, why: Option<str>) -> js.Val {
+    js.obj().with_s("optionId", id).with_s("option", label).with("accepted", .Bool(right)).with_opt("explanation", why)
+}
+
+priv fn rationale(f: js.Ref, key: js.Ref, value: js.Ref, outcome: str) -> js.Val {
+    let reasons = key.k("rationale")
+    let why_right = tidy_reason(if reasons.k("why_right").any_text().is_some() { reasons.k("why_right").any_text() } else { key.k("reason").any_text() })
+    let why_wrong = tidy_reason(reasons.k("why_wrong").text())
+    let right_ids: Vec<str> = []
+    for a in accepted(key).r().items() { let id = a.k("option_id").s(); if id.len() > 0 { right_ids.push(id) } }
+
+    let picked = js.list()
+    for o in picked_options(f, value) {
+        let right = is_one(right_ids, o.0)
+        picked.push(option_note(o.0, o.1, right, option_reason(reasons, o.0, right, why_right, why_wrong)))
+    }
+    let labels = option_labels(f)
+    let ids = option_ids(f)
+    let notes = js.list()
+    for i in 0..labels.len() {
+        let id = at_or_empty(ids, i)
+        if id.len() == 0 { continue }
+        let right = is_one(right_ids, id)
+        let why = option_reason(reasons, id, right, why_right, why_wrong)
+        if why.is_some() { notes.push(option_note(id, labels[i], right, why)) }
+    }
+    let own: Option<str> = if picked.r().len() == 1 { picked.r().at(0).k("explanation").text() } else { .None }
+    let why = if unanswered(value) || outcome == "correct" { why_right.clone() } else if own.is_some() { own } else { why_wrong.clone() }
+    let any = false
+    for p in picked.r().items() { if !p.k("explanation").nil() { any = true } }
+    if why.is_none() && !any && notes.r().len() == 0 { return .Null }
+    let out = js.obj().with_s("outcome", outcome).with_opt("explanation", why)
+    if picked.r().len() > 0 { out.set("selectedOptions", picked) }
+    if notes.r().len() > 0 { out.set("optionExplanations", notes) }
+    out
+}
+
+priv fn option_reason(reasons: js.Ref, id: str, right: bool, why_right: Option<str>, why_wrong: Option<str>) -> Option<str> {
+    if right { return why_right.clone() }
+    let own = reasons.k("why_wrong_by_option_id").k(id)
+    if own.is_str() { return tidy_reason(own.any_text()) }
+    why_wrong.clone()
+}
+
+priv fn accepts(f: js.Ref, a: js.Ref, value: js.Ref) -> bool {
+    let id = a.k("option_id").s()
+    if id.len() == 0 { return plain_answer(value) == plain_answer(if a.k("text").is_str() { a.k("text") } else { js.none() }) }
+    let label = if place_of(option_ids(f), id) is .Some(i) { at_or_empty(option_labels(f), i) } else { "" }
+    let want_label = plain_text(label)
+    let want_id = plain_text(id)
+    if !value.is_list() { let got = plain_answer(value); return got == want_label || got == want_id }
+    for v in value.items() { let got = plain_answer(v); if got == want_label || got == want_id { return true } }
+    false
+}
+
+pub fn is_accepted(result: js.Ref, label: str) -> bool {
+    let want = plain_text(label)
+    for a in result.k("correctAnswers").items() { if plain_answer(a) == want { return true } }
+    false
+}
+
+/// A quiz reads conditions more simply than a form does.
+priv fn condition_met(f: js.Ref, data: js.Ref) -> bool {
+    let rule = f.k("conditionRule")
+    let id = rule.k("fieldId").s()
+    if id.len() == 0 { return true }
+    let v = data.k(id)
+    if rule.k("clauses").len() == 0 { return clause_met(rule.k("operator").any_text() ?? "eq", v, rule.k("value").s()) }
+    for c in rule.k("clauses").items() { if !clause_met(c.k("operator").s(), v, c.k("value").s()) { return false } }
+    true
+}
+
+priv fn clause_met(op: str, v: js.Ref, want: str) -> bool {
+    match op {
+        "eq" => js.string(v) == want
+        "neq" => js.string(v) != want
+        "contains" => plain_answer(v).contains(plain_text(want))
+        "gt" => js.number(v) > js.parse_number(want)
+        "lt" => js.number(v) < js.parse_number(want)
+        "is_empty" => unanswered(v)
+        "is_not_empty" => !unanswered(v)
+        _ => true
+    }
+}
+
+priv fn percent_or(v: js.Ref, fallback: f64) -> f64 { let n = v.num() ?? fallback; if n.is_finite() { n.clamp(0.0, 100.0) } else { fallback } }
+
+priv fn grade(f: js.Ref, value: js.Ref, id: str) -> js.Val {
+    let label = txt.or(f.k("label").s(), "Untitled question")
+    let key = f.k("quizAnswerKey")
+    let out = js.obj().with_s("fieldId", id).with_s("label", label).with("answer", value.own())
+    if !truthy_key(key) { return move out.with_s("status", "unscored").with("pointsPossible", .Num(0.0)).with("pointsEarned", .Num(0.0)) }
+
+    let points: f64 = if key.k("points").num() is .Some(p) { if p.is_finite() { p.clamp(0.0, 1000.0) } else { 1.0 } } else { 1.0 }
+    let correct_at = percent_or(key.k("correct_threshold"), 85.0)
+    let pass_at = percent_or(key.k("passing_grade"), PASSING_GRADE)
+    let partial_at = correct_at.min(percent_or(key.k("partially_correct_threshold"), 50.0))
+
+    let answers = accepted(key)
+    let right = false
+    let ai = false
+    if truthy_key(key.k("no_wrong_answer")) { right = !unanswered(value) } else { for a in answers.r().items() { if accepts(f, a, value) { right = true } } }
+    if !right && !unanswered(value) { for a in answers.r().items() { if !a.k("text").nil() && a.k("validate_with_ai").yes() { ai = true } } }
+
+    let accuracy: f64 = if right { 100.0 } else { 0.0 }
+    let status = if ai { "pending_ai" } else if accuracy >= correct_at { "correct" } else if accuracy >= partial_at { "partially_correct" } else { "incorrect" }
+    out.set("status", .Str(status.clone()))
+    out.set("pointsPossible", .Num(points))
+    out.set("pointsEarned", .Num(if ai { 0.0 } else { points * (accuracy / 100.0) }))
+    if !ai { out.set("accuracyPercent", .Num(accuracy)); out.set("passed", .Bool(accuracy >= pass_at)) }
+    out.set("passingGrade", .Num(pass_at))
+    out.set("correctThreshold", .Num(correct_at))
+    out.set("partiallyCorrectThreshold", .Num(partial_at))
+    let shown = correct_answers(f)
+    if shown.r().len() > 0 { out.set("correctAnswers", shown) }
+    if !ai { out.set("rationale", rationale(f, key, value, status)) }
+    let reason = txt.trim(key.k("reason").s())
+    if reason.len() > 0 { out.set("reason", .Str(reason)) }
+    out
+}
+
+priv fn grade_all(nodes: js.Ref, scope: js.Ref, prefix: str, mut out: js.Val) {
+    for f in nodes.items() {
+        let id = id_of(f)
+        match kind(f) {
+            "condition_block" => if condition_met(f, scope) { grade_all(f.k("children"), scope, prefix, mut out) }
+            "input_group" => grade_all(f.k("children"), scope, prefix, mut out)
+            "flex_row" => grade_all(f.k("children"), scope, prefix, mut out)
+            "or_condition" => grade_all(f.k("children"), scope, prefix, mut out)
+            "multi_populator" => {
+                let i: u64 = 0
+                for row in scope.k(id).items() { if row.is_obj() { grade_all(f.k("children"), row, "$prefix$id[$i].", mut out) }; i += 1 }
+            }
+            type => if !is_one(NOT_QUESTIONS, type) { out.push(grade(f, scope.k(id), "$prefix$id")) }
+        }
+    }
+}
+
+/// Grades an attempt: `status, results, pointsEarned, pointsPossible,
+/// scorePercent, provisionalScorePercent, passed`.
+pub fn score(fields: js.Ref, answers: js.Ref, passing: f64) -> js.Val {
+    let results = js.list()
+    grade_all(fields, answers, "", mut results)
+    let possible: f64 = 0.0
+    let earned: f64 = 0.0
+    let pending = false
+    for r in results.r().items() {
+        let p = r.k("pointsPossible").num() ?? 0.0
+        if p <= 0.0 { continue }
+        possible += p
+        earned += r.k("pointsEarned").num() ?? 0.0
+        if r.k("status").s() == "pending_ai" { pending = true }
+    }
+    let provisional: f64 = if possible == 0.0 { 0.0 } else { earned / possible * 100.0 }
+    let out = js.obj().with_s("status", if pending { "pending_ai_review" } else { "scored" })
+    out.set("results", results)
+    out.set("pointsEarned", .Num(earned))
+    out.set("pointsPossible", .Num(possible))
+    out.set("provisionalScorePercent", .Num(provisional))
+    if !pending { out.set("scorePercent", .Num(provisional)); out.set("passed", .Bool(provisional >= passing)) }
+    out
+}

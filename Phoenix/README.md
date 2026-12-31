@@ -58,7 +58,7 @@ Node is **not** a runtime dependency — Phoenix ships a standalone esbuild bina
 ```
 lib/bd_starter/bd/
   client.ex          transport: bearer, Origin, access gate, query encoding;
-                     sends X-BD-Client (Elixir, OTP and Phoenix versions) so
+                     sends X-BD-Client (Elixir, OTP, Phoenix and starter versions) so
                      BD can send your admins security advisories
   cache.ex           ETS + tag index; purge broadcasts on PubSub
   auth.ex            session validation / sign-out / older hosted page
@@ -98,11 +98,12 @@ priv/static/bd-*.css         their styles: bd-pages (shared), bd-shop, bd-blog
 | **Wishlist + compare** | `/store/wishlist`, `/store/compare?ids=a,b` | Saved in the shopper's browser; the compare table loads each product with `storefront.get` |
 | **Cart** | `/cart` + mutations | `cart.*` — `bd_cart_visitor` httpOnly cookie |
 | **Checkout** | `POST /cart/checkout` → Stripe → `/store/order` | `checkout.start` → 303 to `stripeUrl`; back from Stripe, `checkout.get` says whether it's paid |
-| **Subscriptions** | `/subscriptions` | `subscriptions.list`, `checkout` |
+| **Plans** | `/subscriptions` (`?billing=year`), `POST /subscriptions/:id/checkout` → Stripe | `subscriptions.plans`, `checkout` (as the signed-in customer). Every way to pay, worked out in `BdStarter.Bd.Plans`; sample plans show until you publish your first, and never when BD fails to answer. |
+| **Members** | `/members` | `Bd.paywall/3`: only customers with a plan get in. See [Pages for paying customers](#pages-for-paying-customers). |
 | **Blog** | `/blog`, `/blog/:slug`, `POST /blog/:slug/like`, `POST /blog/:slug/comment` | `blog.list` (category, tag, paging), `categories`, `tags`, `get` (HTML made safe on the server), `comments`, `like_status`, `toggle_like`, `post_comment` — liking and commenting need a signed-in customer |
 | **Business reviews** | `/reviews` (`?source=` filters, `?shown=` shows more), `POST /reviews/write` | The bundle's `reviews` (average, count, count per star), `reviews.list` (limit, offset, source), `portal.submit_review`. The page shows the rating with a bar per star, a platform filter, each review with its photos, Verified and a link to it on Google or Yelp, and more on demand; a signed-in customer writes one with `<bd-review-writer>` (`priv/static/shop/reviews-elements.js`) and it waits for approval. The rules are `BdStarter.Reviews` (tested in `test/reviews_test.exs`), the same as `reviews.ts` in the other BD starters. |
 | **Programmatic SEO** | `/services`, `/services/:service/:area` | `parallel_pages.variants`, `render` |
-| **Auth + portal** | `/my-account` (sign-in screen, a LiveView: `SignInLive`, words, checks and brand colours in `BdStarter.Bd.SignInCore`), `/my-account/session`, `/api/bd-auth/customer/*`, `/api/bd-auth/*` | `auth/customer/*` (password, codes, Google / Apple / GitHub / Discord links — WorkOS underneath), `auth.*`, `portal.work`, `submit_review` |
+| **Auth + portal** | `/my-account` (sign-in screen, a LiveView: `SignInLive`, words, checks and brand colours in `BdStarter.Bd.SignInCore`), `/my-account/session`, `/api/bd-auth/customer/*`, `/api/bd-auth/*` | `auth/customer/*` (password, codes, Google / Apple / GitHub / Discord links — WorkOS underneath), `auth.*`, `portal.{work,subscription,cancel_subscription,resume_subscription,submit_review}`. Signed in, the page shows the customer's plan with Cancel or Keep (left out when they have none and you sell none), their current and past jobs, and a review form on each job. What it says is worked out in `BdStarter.CustomerAccount` (tested in `test/customer_account_test.exs` and `test/my_account_test.exs`); the POSTs are `/my-account/plan` and `/my-account/review`. |
 | **Custom database** | `/todos` | `data_model.list` + `forms.submit` |
 | **Front Desk chat** | `/chat` (LiveView) | `chatbot/messages` via one shared poller |
 | **Forms** | `/forms/:slug`, the home page's contact section (`BD_CONTACT_FORM`) | `forms/{slug}` — schema, collection options, uploads, submit (`BdStarterWeb.FormLive`) |
@@ -208,6 +209,42 @@ and post body are plain HEEx and work without JavaScript. A page asks for the st
 
 `root.html.heex` links the SDK's forms stylesheet (`bd-forms.css`) from esm.sh at an **exact version**, not `@latest`. A CDN import has no lockfile: `@latest` would roll this page forward on somebody else's release, with no PR and no way to pin a rollback. Bump it deliberately, in step with `package.json`.
 
+## Pages for paying customers
+
+One line keeps a page for customers with a plan, in a controller or a router
+pipeline. Signed out, they sign in and come back; without the plan, they go to
+`/subscriptions`:
+
+```elixir
+plug BdStarterWeb.Plugs.Paywall, "pro"   # the plan's key or id
+plug BdStarterWeb.Plugs.Paywall          # any plan
+```
+
+Part of a page: pass `access: Bd.paywall(conn, "pro")` to the template, then
+
+```heex
+<.paywall access={@access}>What they paid for</.paywall>
+```
+
+In a LiveView, pass the customer's session token instead of the `conn`.
+
+BusinessDash decides, and the check runs on this server, so what's kept back
+never reaches the browser. A yes is kept in memory for five minutes, on each
+node. A no is never kept, so someone who has just paid gets in on the next page.
+When BusinessDash can't be reached it stays closed.
+
+## Your logo and beta sign-up
+
+`<.bd_logo>Your Business</.bd_logo>` draws the business's logo from the dashboard, or what's inside until there is one. `BdStarter.Bd.Access` reads a beta or waitlist (`program/3`) and applies to it for a signed-in customer (`apply_for/4`). Both also answer as JSON under `/api/bd-auth`.
+
+More in the docs: [Logo & beta sign-up](https://businessdash.us/docs/developer/byFeature/logo-and-beta).
+
+## A picture with wrapped text
+
+`<.bd_wrapped_image src="/oven.jpg" alt="Our oven">…</.bd_wrapped_image>` wraps text around a picture. In a narrow column, such as a phone, the picture is full width and the text goes under it. It comes in a third, half or full width, on either side.
+
+More in the docs: [Picture with wrapped text](https://businessdash.us/docs/developer/byFeature/wrapped-image).
+
 ## What this starter does not do
 
 - **No typed structs.** Responses are maps with string keys. Real structs would be the natural next step if this graduates from a starter to a Hex package.
@@ -268,53 +305,61 @@ the same tools whatever language the app is written in.
 
 ### 1. Environment variables
 
-Three, from **Dashboard → Developers → API keys**:
+Copy `.env.example` to `.env` and fill these in. The site reads them, and so do
+the commands below:
 
 | Variable | What it is |
 |---|---|
-| `BD_API_KEY` | The key. **Server-side only** unless it is a publishable key. |
-| `BD_SITE_ID` | Which site this app is. |
-| `BD_PACKAGE_API_BASE_URL` | e.g. `https://businessdash.us/api/package/v1` |
+| `BD_API_KEY` | A **secret** key, from the dashboard's API keys page. |
+| `BD_SITE_ID` | Which site this is. |
+| `BD_HOST` | BusinessDash's address. `https://businessdash.us` if you leave it out. |
 
-> A **secret** key must never reach the browser. If this starter renders on the
-> client, use a publishable key — it carries a narrower scope set on purpose, so
-> the worst case of a leak is bounded.
-
-Copy `.env.example` to `.env.local` (or `.env`) and fill them in.
+> The secret key is for the server and these commands. Never give it a name
+> your framework sends to the browser.
 
 ### 2. Define and push a schema
 
-`businessdash.data-model.config.ts` describes the org's custom database.
+`bd.data-model.config.ts` describes your database, and `bd.config.ts` your
+pages. Change either one, then push it:
 
 ```sh
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model --dry-run
-npx tsx node_modules/@businessdash/sdk/dist/cli.js sync-data-model
+npm run sync-data-model -- --dry-run   # shows what would change
+npm run sync-data-model                # your database
+npm run sync-schema                    # your pages
+npm run view-data-model                # what's live right now
 ```
 
-`--dry-run` prints the migration plan and uploads nothing — run it first, and
-run it on pull requests.
+`--dry-run` uploads nothing. Run it first, and on pull requests.
 
-> A push lands in the **draft** slot. Promotion stays a deliberate step in the
-> dashboard (Site Builder → Site Data → Database). Nothing in the CLI can
-> promote a draft, which is what keeps an automated deploy from dropping a
-> customer's column.
+> A push lands in the **draft**. Making it live is a step you take in the
+> dashboard (Site Builder → Site Data → Database), so a deploy can't drop a
+> column.
 
 ### 3. Seed data
 
-One file describes the lot — schema, records, static collections, products,
-blog posts and coupons:
+The rows in `bd-records/` are plain JSON (its README has the shape):
+
+```sh
+npm run seed -- --dry-run
+npm run seed
+```
+
+Running it again updates the same rows rather than adding more. Make the
+database live first, so the rows have somewhere to go.
+
+To seed products, blog posts and coupons too, describe them in one file:
 
 ```ts
 // businessdash.seed.ts
 import { defineSeed } from '@businessdash/sdk/seed'
-import { schema } from './businessdash.data-model.config'
+
+import schema from './bd.data-model.config'
 
 export default defineSeed({
   dataModel: schema,
-  records: { projects: [{ title: 'Riverside retrofit', status: 'active' }] },
-  collections: [{ name: 'FAQs', rows: [{ data: { q: 'Do you travel?', a: 'Yes.' } }] }],
+  records: { todos: [{ title: 'Order the parts', done: false }] },
   products: [{ name: 'Thermal survey', variants: [{ name: 'Standard', price: 249 }] }],
-  posts: [{ title: 'Why retrofit surveys pay', slug: 'retrofit-surveys', content: '…' }],
+  posts: [{ title: 'Why surveys pay', slug: 'why-surveys-pay', content: '…' }],
   coupons: [{ code: 'WELCOME10', discountType: 'percent', value: 10 }],
 })
 ```
@@ -324,18 +369,13 @@ npx tsx node_modules/@businessdash/sdk/dist/cli.js seed --dry-run
 npx tsx node_modules/@businessdash/sdk/dist/cli.js seed
 ```
 
-Four behaviours worth knowing before you run it:
-
-- **It refuses a destructive plan** by default and names the change. Pass
-  `--yes` once you have decided.
-- **Products and posts are created unpublished.** Seeding should not push a
-  half-configured catalogue to a live storefront, or drafts to every follower's
-  inbox.
-- **Re-running is safe.** A duplicate coupon code or post slug is *reported*,
-  not thrown, so a conflict on the third of ten does not abandon the other
-  seven.
-- **Products are not pushed to Stripe.** That is a separate, explicit call,
-  because it mints objects in an account you are billed against.
+- **It refuses a change that would delete data** and names it. Pass `--yes`
+  once you have decided.
+- **Products and posts are created unpublished**, so nothing half-finished
+  reaches your site or your followers.
+- **Running it again is safe.** A coupon code or post address that's already
+  taken is reported, and the rest still go in.
+- **Products aren't sent to Stripe.** That is a separate step.
 
 ### 4. Forms
 

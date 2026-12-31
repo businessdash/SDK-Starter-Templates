@@ -21,4 +21,9 @@
 	.store-clear:hover {
 		color: var(--accent-strong);
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.store-clear {
+			min-height: 2.75rem;
+		}
+	}
 </style>

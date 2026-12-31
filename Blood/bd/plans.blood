@@ -1,0 +1,140 @@
+/// What the plans page shows: each plan's price for monthly or yearly, its
+/// other ways to pay, what it includes, and made-up plans until the first real
+/// one is published. The SDK's `planPage` in Blood; tests/plans_tests.blood
+/// replays the SDK's own answers.
+namespace bd.plans
+
+/// Made-up plans, the same in every starter.
+priv const SAMPLES: str = """
+    {"items":[{"id":"sample-starter","name":"Starter","tagline":"For trying things out","description":"The essentials for one person getting set up.","isFeatured":false,"trialDays":null,"features":[{"text":"1 user"},{"text":"Core features"},{"text":"Email support"}],"prices":[{"id":"sample-starter-month","label":"Monthly","kind":"recurring","interval":"month","intervalCount":1,"amountCents":1900,"currency":"USD","isDefault":true},{"id":"sample-starter-year","label":"Annual","kind":"recurring","interval":"year","intervalCount":1,"amountCents":19000,"currency":"USD","isDefault":false}]},{"id":"sample-pro","name":"Pro","tagline":"For growing teams","description":"More room, more people and faster help.","isFeatured":true,"trialDays":14,"features":[{"text":"10 users"},{"text":"Core features"},{"text":"Advanced reports"},{"text":"Priority support"}],"prices":[{"id":"sample-pro-month","label":"Monthly","kind":"recurring","interval":"month","intervalCount":1,"amountCents":4900,"currency":"USD","isDefault":true},{"id":"sample-pro-year","label":"Annual","kind":"recurring","interval":"year","intervalCount":1,"amountCents":49000,"currency":"USD","isDefault":false}]},{"id":"sample-lifetime","name":"Lifetime","tagline":"Pay once, keep it","description":"Everything in Pro with a single payment.","isFeatured":false,"trialDays":null,"features":[{"text":"10 users"},{"text":"Core features"},{"text":"Advanced reports"},{"text":"Priority support"}],"prices":[{"id":"sample-lifetime-once","label":"Lifetime","kind":"one_time","interval":null,"intervalCount":1,"amountCents":99900,"currency":"USD","isDefault":true}]}]}
+    """
+
+/// `{ plans, isSample, period, periods, comparison }`. `items` is what
+/// `bd.subscriptions` answered: only pass a real answer, because made-up
+/// prices must never stand in for real ones that couldn't be read. `asked` is
+/// `?billing=`; anything but "year" is monthly.
+pub fn page(items: [js.Ref], asked: str) -> js.Val {
+    if items.len() > 0 { return built(items, false, asked) }
+    let samples = js.parse(SAMPLES) ?? .Null
+    built(samples.k("items").items(), true, asked)
+}
+
+priv fn built(source: [js.Ref], sample: bool, asked: str) -> js.Val {
+    let monthly = false
+    let yearly = false
+    for plan in source {
+        for price in plan.k("prices").items() {
+            if is_every(price, "month") { monthly = true }
+            if is_every(price, "year") { yearly = true }
+        }
+    }
+    let switches = monthly && yearly
+    let period = if switches && asked == "year" { "year" } else { "month" }
+
+    let plans = js.list()
+    for plan in source { plans.push(shown_plan(plan, period, switches)) }
+    let periods = js.list()
+    if switches {
+        periods.push(js.obj().with_s("id", "month").with_s("label", "Monthly").with("selected", .Bool(period == "month")))
+        periods.push(js.obj().with_s("id", "year").with_s("label", "Yearly").with("selected", .Bool(period == "year")))
+    }
+    let rows = comparison(plans.r())
+    js.obj()
+        .with("plans", move plans)
+        .with("isSample", .Bool(sample))
+        .with_s("period", period)
+        .with("periods", move periods)
+        .with("comparison", move rows)
+}
+
+priv fn is_every(price: js.Ref, period: str) -> bool {
+    price.k("kind").s() == "recurring" && price.k("interval").s() == period && (price.k("intervalCount").int() ?? 1) == 1
+}
+
+/// Which price a plan leads with: the period's, else its default, else the
+/// first.
+priv fn lead_price(prices: js.Ref, period: str) -> u64 {
+    for i in 0..prices.len() { if is_every(prices.at(i), period) { return i } }
+    for i in 0..prices.len() { if prices.at(i).k("isDefault").yes() { return i } }
+    0
+}
+
+priv fn shown_plan(plan: js.Ref, period: str, switches: bool) -> js.Val {
+    let prices = plan.k("prices")
+    let lead = lead_price(prices, period)
+    // Missing when the plan has no price at all.
+    let price = prices.at(lead)
+    // Ways to pay the monthly / yearly switch doesn't reach.
+    let others = js.list()
+    for i in 0..prices.len() {
+        let other = prices.at(i)
+        let switched = switches && (is_every(other, "month") || is_every(other, "year"))
+        if i != lead && !switched { others.push(shown_price(other)) }
+    }
+    let features = js.list()
+    for f in plan.k("features").items() { features.push(feature(f.k("text").s(), f.k("comingSoon").yes())) }
+    if features.r().len() == 0 {
+        for words in plan.k("highlights").strs() { features.push(feature(words, false)) }
+    }
+    let days = plan.k("trialDays").count()
+    js.obj()
+        .with_s("id", plan.k("id").s())
+        .with_s("name", plan.k("name").s())
+        .with_opt("tagline", plan.k("tagline").any_text())
+        .with_opt("description", plan.k("description").any_text())
+        .with_opt("imageUrl", plan.k("imageUrl").any_text())
+        .with("isFeatured", .Bool(plan.k("isFeatured").yes()))
+        .with_opt("trial", txt.some(if days > 0 { "${days}-day free trial" } else { "" }))
+        .with_opt("perPerson", txt.some(per_person(plan.k("perUnit"), price)))
+        .with("price", if price.is_obj() { shown_price(price) } else { .Null })
+        .with("otherPrices", move others)
+        .with("features", move features)
+}
+
+priv fn feature(words: str, coming_soon: bool) -> js.Val {
+    js.obj().with_s("text", words).with("comingSoon", .Bool(coming_soon))
+}
+
+/// "plus $5.00 per rep, at least 3", or "".
+priv fn per_person(unit: js.Ref, price: js.Ref) -> str {
+    if !unit.is_obj() || !price.is_obj() { return "" }
+    let plus = if unit.k("basis").s() == "added" { "plus " } else { "" }
+    let least = unit.k("minimum").count()
+    let more = if least > 1 { ", at least $least" } else { "" }
+    "${plus}${money.cents(unit.k("amountCents").int(), price.k("currency").s())} per ${unit.k("name").s()}${more}"
+}
+
+/// `per` goes right after the amount: "/month", "/3 months", " once".
+priv fn shown_price(p: js.Ref) -> js.Val {
+    let every = p.k("intervalCount").count()
+    let interval = p.k("interval").s()
+    let per = if p.k("kind").s() == "one_time" { " once" } else if every > 1 { "/${every} ${interval}s" } else { "/${interval}" }
+    js.obj()
+        .with_s("id", p.k("id").s())
+        .with_s("label", p.k("label").s())
+        .with_s("amount", money.cents(p.k("amountCents").int(), p.k("currency").s()))
+        .with_s("per", per)
+        .with_opt("promotion", p.k("promotion").k("description").any_text())
+}
+
+/// One row per feature: `{ text, included }`, with an answer for each plan in
+/// the plans' order.
+priv fn comparison(plans: js.Ref) -> js.Val {
+    let texts: Vec<str> = []
+    for plan in plans.items() {
+        for f in plan.k("features").items() {
+            let words = f.k("text").s()
+            if !texts.contains(words) { texts.push(words.clone()) }
+        }
+    }
+    let rows = js.list()
+    for words in texts {
+        let included = js.list()
+        for plan in plans.items() {
+            let has = plan.k("features").items().any({ f => f.k("text").s() == words })
+            included.push(.Bool(has))
+        }
+        rows.push(js.obj().with_s("text", words).with("included", move included))
+    }
+    rows
+}

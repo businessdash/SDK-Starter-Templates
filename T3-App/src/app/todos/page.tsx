@@ -73,7 +73,11 @@ export default async function TodosPage() {
 					}}
 				>
 					{result.todos.map((todo) => (
-						<li className="bd-card" key={todo.id}>
+						<li
+							className="bd-card"
+							key={todo.id}
+							style={{ padding: "1.25rem" }}
+						>
 							<div
 								style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}
 							>

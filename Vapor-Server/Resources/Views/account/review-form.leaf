@@ -1,0 +1,15 @@
+<!-- A CustomerAccount.ReviewForm: a review of the business, or of one job.
+     One that was refused comes back with what was written. -->
+<form method="post" action="/my-account/review" class="review-form">
+  #if(error):<p class="notice notice-error" role="alert">#(error)</p>#endif
+  #if(jobId):<input type="hidden" name="jobId" value="#(jobId)">#endif
+  <label for="#(field)-rating">Rating</label>
+  <select id="#(field)-rating" name="rating">
+    #for(choice in choices):<option value="#(choice.value)"#if(choice.chosen): selected#endif>#(choice.label)</option>#endfor
+  </select>
+  <label for="#(field)-title">Title (optional)</label>
+  <input id="#(field)-title" name="title" maxlength="200" placeholder="Great service" value="#(title)">
+  <label for="#(field)-body">Your review</label>
+  <textarea id="#(field)-body" name="body" required maxlength="5000" placeholder="Tell us how it went…">#(body)</textarea>
+  <button type="submit">Submit review</button>
+</form>

@@ -1,0 +1,250 @@
+/// Replays `forms-parity.json`: inputs run through the TypeScript forms-core,
+/// with the answers TypeScript gave. Every case must agree, or this starter
+/// would tell a visitor something the web form and the server don't. Each test
+/// also checks how many cases it ran, so none can go missing quietly.
+namespace parity
+
+fn untag(v: js.Ref) -> js.Val {
+    if v.is_list() { let out = js.list(); for x in v.items() { out.push(untag(x)) }; return out }
+    if !v.is_obj() { return v.own() }
+    match v.k("$$number").s() { "NaN" => { return .Num(std.f64.NAN) }, "Infinity" => { return .Num(std.f64.INFINITY) }, "-Infinity" => { return .Num(-std.f64.INFINITY) }, _ => {} }
+    let out = js.obj()
+    for k in v.keys() { out.set(k, untag(v.k(k))) }
+    out
+}
+
+fn show(v: js.Ref) -> str { if v.num().is_some() || v.is_str() { js.string(v) } else { v.own().json() } }
+
+fn fixture(file: str, name: str) -> js.Val needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let all = js.parse(std.sys.Fs.read_text("tests/fixtures/$file-parity.json")?) ?? js.obj()
+    all.k(name).own()
+}
+
+/// The mismatches, one to a line, and a line when the number of cases run
+/// isn't `want`. Empty when all is well.
+fn report(ran: u64, want: u64, bad: [str]) -> str {
+    let out = ""
+    for b in bad { out.push("$b\n") }
+    if ran != want { out.push("ran $ran cases of $want") }
+    out
+}
+
+test "forms parity: numbers as text" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "numberStrings")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let got = js.string(untag(c.k("input")).r())
+            if got != c.k("output").s() { bad.push("${c.k("output").s()} gave $got") }
+        }
+        let wrong = report(ran, 25, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: text as numbers" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "numberParses")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let got: js.Val = .Num(js.number(c.k("input")))
+            let want = untag(c.k("output"))
+            if !js.same(got.r(), want.r(), 1e-12) { bad.push("${c.k("input").own().json()} gave ${show(got.r())}") }
+        }
+        let wrong = report(ran, 30, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: fixed decimals" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "toFixed")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let got = js.to_fixed(c.k("input").num() ?? 0.0, c.k("decimals").count())
+            if got != c.k("output").s() { bad.push("${c.k("input").own().json()} gave $got, want ${c.k("output").s()}") }
+        }
+        let wrong = report(ran, 15, bad)
+        assert wrong == ""
+    }
+}
+
+fn fns_of(defs: js.Ref) -> Vec<forms.UserFn> {
+    let list: Vec<(str, js.Ref)> = []
+    for name in defs.keys() { list.push((name.clone(), defs.k(name))) }
+    forms.user_functions(list)
+}
+
+test "forms parity: formulas" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let cases = fixture("forms", "formula")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        let nothing = js.obj()
+        for c in cases.r().items() {
+            ran += 1
+            let src = c.k("src").s()
+            let want = c.k("result")
+            match forms.run(src, c.k("vars").or(nothing.r()), fns_of(c.k("functions"))) {
+                .Ok(v) => {
+                    let value = untag(want.k("value"))
+                    if !want.k("ok").yes() { bad.push("$src gave ${show(v.r())}, want the error ${want.k("error").s()}") }
+                    else if !js.same(v.r(), value.r(), 1e-12) { bad.push("$src gave ${show(v.r())}, want ${show(value.r())}") }
+                }
+                .Err(e) => if want.k("ok").yes() || want.k("error").s() != e.message { bad.push("$src gave the error ${e.message}, want ${want.own().json()}") }
+            }
+        }
+        let wrong = report(ran, 116, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: conditions" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "conditions")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let data = js.obj()
+            if c.keys().contains("value") { data.set("a", c.k("value").own()) }
+            let rule = if forms.fits_rule(c.k("rule")) { c.k("rule") } else { js.none() }
+            if forms.holds(rule, data.r(), js.none()) != c.k("result").yes() { bad.push(c.own().json()) }
+        }
+        let wrong = report(ran, 28, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: validation" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let cases = fixture("forms", "validation")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let f = forms.load_field(c.k("field"), "f")
+            if forms.empty(f.r(), c.k("value")) != c.k("empty").yes() { bad.push("empty: ${c.own().json()}") }
+            let why = forms.value_reason(f.r(), c.k("value"))
+            if why != c.k("reason").any_text() { bad.push("reason ${why ?? "none"}: ${c.own().json()}") }
+        }
+        let wrong = report(ran, 99, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: whole forms" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "trees")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let name = c.k("name").s()
+            let fields = forms.load_fields(c.k("fields"))
+            let gone = js.list()
+            for m in forms.missing(fields.r(), fields.r(), c.k("data"), js.none()) { gone.push(.Str(m.id.clone())) }
+            if !js.same(gone.r(), c.k("missing"), 0.0) { bad.push("$name missing ${gone.json()}, want ${c.k("missing").own().json()}") }
+            let seed = forms.seed(fields.r())
+            if !js.same(seed.r(), c.k("seed"), 1e-12) { bad.push("$name seed ${seed.json()}, want ${c.k("seed").own().json()}") }
+            let sent = forms.payload(fields.r(), c.k("data"))
+            if !js.same(sent.r(), c.k("payload"), 1e-12) { bad.push("$name payload ${sent.json()}, want ${c.k("payload").own().json()}") }
+        }
+        let wrong = report(ran, 10, bad)
+        assert wrong == ""
+    }
+}
+
+fn opt_num(n: Option<f64>) -> js.Val { if n is .Some(x) { .Num(x) } else { .Null } }
+
+test "forms parity: units" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "units")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let .Some(cat) = forms.category(c.k("category").s()) else { bad.push("no category"); continue }
+            let unit = c.k("unit").s()
+            let v = c.k("value").num() ?? 0.0
+            let base = forms.to_base(v, unit, cat)
+            let back: Option<f64> = if base is .Some(b) { forms.from_base(b, unit, cat) } else { .None }
+            let text = forms.format_unit(v, unit, cat)
+            if !js.same(opt_num(base).r(), c.k("base"), 1e-12) || !js.same(opt_num(back).r(), c.k("back"), 1e-12) || text != c.k("formatted").s() { bad.push("$text: ${c.own().json()}") }
+        }
+        let wrong = report(ran, 10, bad)
+        assert wrong == ""
+    }
+}
+
+fn quote_fn() -> js.Val needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { fixture("forms", "fnDef")?.with_s("id", "fn1").with_s("slug", "quote") }
+
+test "forms parity: calculations" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let cases = fixture("forms", "calculations")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        let defs: js.Val = .List([quote_fn()?])
+        for c in cases.r().items() {
+            ran += 1
+            let config = if forms.fits_calculation(c.k("config")) { c.k("config") } else { js.none() }
+            let r = forms.compute(config, c.k("values"), defs.r(), [])
+            let want = c.k("result")
+            let outputs = r.outputs.clone() ?? js.Val.Null
+            let fine = r.ok == want.k("ok").yes() && js.same(r.value.r(), want.k("value"), 1e-12) && r.error == want.k("error").any_text()
+            if !fine || (want.keys().contains("outputs") && !js.same(outputs.r(), want.k("outputs"), 1e-12)) { bad.push("${show(r.value.r())} ${r.error ?? ""}: ${c.own().json()}") }
+        }
+        let wrong = report(ran, 7, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: business functions" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        let cases = fixture("forms", "businessFunctions")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        let def = quote_fn()?
+        for c in cases.r().items() {
+            ran += 1
+            let r = forms.run_function(def.r(), c.k("inputs"), [])
+            let want = c.k("result")
+            let issues: Vec<str> = []
+            for i in want.k("issues").items() { issues.push("${i.k("scope").s()}/${i.k("key").s()}: ${i.k("reason").s()}") }
+            if r.ok != want.k("ok").yes() || !js.same(r.outputs.r(), want.k("outputs"), 1e-12) || r.issues != issues { bad.push("${r.outputs.json()} ${forms.joined(r.issues, "; ")}: ${c.own().json()}") }
+        }
+        let wrong = report(ran, 5, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: calculated text" {
+    provide { std.sys.SystemFs } {
+        let cases = fixture("forms", "calcFormat")?
+        let bad: Vec<str> = []
+        let ran: u64 = 0
+        for c in cases.r().items() {
+            ran += 1
+            let display = if forms.fits_display(c.k("display")) { c.k("display") } else { js.none() }
+            let got = forms.format_calc(c.k("value"), display)
+            if got != c.k("output").s() { bad.push("gave $got: ${c.own().json()}") }
+        }
+        let wrong = report(ran, 6, bad)
+        assert wrong == ""
+    }
+}
+
+test "forms parity: nothing in the file is left out" {
+    let known = ["$$comment", "fnDef", "numberStrings", "numberParses", "toFixed", "formula", "conditions", "validation", "trees", "units", "calculations", "businessFunctions", "calcFormat"]
+    provide { std.sys.SystemFs } {
+        let all = js.parse(std.sys.Fs.read_text("tests/fixtures/forms-parity.json")?) ?? js.obj()
+        for key in all.r().keys() { assert web.one_of(known, key) }
+        assert all.r().keys().len() == known.len
+    }
+}

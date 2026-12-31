@@ -170,7 +170,6 @@
 	.compare tbody th small {
 		display: block;
 		font-size: 0.75rem;
-		opacity: 0.8;
 	}
 	.compare__product {
 		display: flex;
@@ -206,5 +205,18 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 		white-space: nowrap;
+	}
+	.compare td,
+	.compare thead th {
+		min-width: 9rem;
+		overflow-wrap: anywhere;
+	}
+	.compare td :global(.bd-btn) {
+		white-space: nowrap;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.compare__remove {
+			min-height: 2.75rem;
+		}
 	}
 </style>

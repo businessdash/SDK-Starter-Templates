@@ -1,0 +1,143 @@
+/// The business reviews' rules: the rating and its stars breakdown, what each
+/// platform is called, which links are safe to open, and what a written
+/// review must be. The same rules as `reviews.ts` in the other starters.
+namespace reviews
+
+pub const PAGE_SIZE: i64 = 10
+/// The longest review Business Dash takes.
+pub const MAX_LENGTH: u64 = 5000
+pub const SENT: str = "Thanks! Your review shows once it's approved."
+
+pub struct Bar { stars: i64, count: i64, share: f64 }
+pub struct Summary { average: Option<f64>, total: i64, bars: Vec<Bar> }
+
+/// The average, the count and the breakdown, from the marketing bundle's `reviews`.
+pub fn summarize(totals: js.Ref, fallback_total: i64) -> Summary {
+    let by: Vec<i64> = [0, 0, 0, 0, 0, 0]
+    let counted: i64 = 0
+    for row in totals.k("counts").items() {
+        let stars = row.k("rating").num() ?? 0.0
+        let count = row.k("count").int() ?? 0
+        if stars != stars.trunc() || stars < 1.0 || stars > 5.0 || count <= 0 || count > 1_000_000_000 { continue }
+        by[stars.to_u64()] += count
+        counted += count
+    }
+    let bars: Vec<Bar> = []
+    for i in 0..5 {
+        let stars = 5 - i.to_i64()
+        let count = by[stars.to_u64()]
+        bars.push(Bar { stars, count, share: if counted > 0 { count.to_f64() / counted.to_f64() } else { 0.0 } })
+    }
+    let average = totals.k("rating").num()
+    if average is .Some(a) { if !a.is_finite() { average = .None } }
+    Summary { average, total: totals.k("totalCount").int() ?? (if counted > 0 { counted } else { fallback_total }), bars }
+}
+
+/// None for a review added in the dashboard.
+pub fn platform_name(source: str) -> Option<str> {
+    match source {
+        "google" => .Some("Google")
+        "yelp" => .Some("Yelp")
+        "housecall_pro" => .Some("Housecall Pro")
+        _ => .None
+    }
+}
+
+pub fn source_label(source: str) -> str { platform_name(source) ?? "Other" }
+
+/// A `source` query value Business Dash accepts.
+pub fn source_param(value: str) -> Option<str> {
+    if platform_name(value).is_some() || value == "other" { .Some(value.clone()) } else { .None }
+}
+
+/// The platforms among some reviews, in the order first seen.
+pub fn sources_in(list: [js.Ref]) -> Vec<str> {
+    let seen: Vec<str> = []
+    for r in list {
+        if source_param(r.k("source").s()) is .Some(s) { if !seen.contains(s) { seen.push(s) } }
+    }
+    seen
+}
+
+/// An http(s) address, or none.
+pub fn web_url(url: str) -> Option<str> {
+    let low = url.ascii_lower_str()
+    let rest = low.strip_prefix("https://") ?? (low.strip_prefix("http://") ?? "")
+    if rest.len() == 0 { return .None }
+    let first = rest.byte(0)
+    if first == '/' || first == '?' || first == '#' || first == ':' { return .None }
+    for i in 0..url.len() { let b = url.byte(i); if b <= 32 || b == '"' || b == '<' || b == '>' || b == '\\' { return .None } }
+    .Some(url.clone())
+}
+
+/// The review on its own site; web links on named platforms only.
+pub fn link(r: js.Ref) -> Option<str> {
+    if platform_name(r.k("source").s()).is_none() { return .None }
+    web_url(r.k("reviewUrl").s())
+}
+
+pub fn reviewer_name(r: js.Ref) -> str { txt.or(txt.trim(r.k("reviewerName").s()), "Anonymous") }
+
+pub fn initial(name: str) -> str { txt.take(name, 1).upper() }
+
+/// "★★★★☆", rounded to whole stars.
+pub fn stars(rating: Option<f64>) -> str {
+    let full = std.num.clamp<i64>(txt.round(rating ?? 0.0), 0, 5).to_u64()
+    "${"★".repeat(full)}${"☆".repeat(5 - full)}"
+}
+
+/// A written review, checked: the fields Business Dash takes, or why it can't go.
+pub fn check(input: js.Ref) -> Result<js.Val, str> {
+    let rating = input.k("rating").num() ?? 0.0
+    if rating != rating.trunc() || !(rating >= 1.0 && rating <= 5.0) { return .Err("Choose a rating from 1 to 5 stars.") }
+    let body = txt.trim(input.k("body").s())
+    if body.len() == 0 { return .Err("Write a few words about your experience.") }
+    if body.char_count() > MAX_LENGTH { return .Err("Reviews are up to 5,000 characters.") }
+    let out = js.obj().with("rating", .Num(rating))
+    let title = txt.take(txt.trim(input.k("title").s()), 200)
+    if title.len() > 0 { out.set("title", .Str(title)) }
+    .Ok((move out).with_s("body", body))
+}
+
+priv fn json(text: str) -> js.Val { js.parse(text) ?? .Null }
+
+test "reviews: the summary breaks the rating down by stars" {
+    let totals = json("""
+        {"rating": 4.1, "totalCount": 14, "counts": [{"rating": 5, "count": 8}, {"rating": 4, "count": 3},
+          {"rating": 2, "count": 1}, {"rating": 1, "count": 2}, {"rating": 9, "count": 5}]}
+        """)
+    let s = summarize(totals.r(), 0)
+    assert s.average == .Some(4.1)
+    assert s.total == 14
+    assert s.bars[0].count == 8 && s.bars[2].count == 0 && s.bars[4].count == 2
+    let none = summarize(js.none(), 3)
+    assert none.average == .None && none.total == 3 && none.bars[0].share == 0.0
+}
+
+test "reviews: links open only on named platforms and the web" {
+    let g = json("{\"source\":\"google\",\"reviewUrl\":\"https://maps.google.com/?r=1\"}")
+    assert link(g.r()) == .Some("https://maps.google.com/?r=1")
+    let y = json("{\"source\":\"yelp\",\"reviewUrl\":\"javascript:alert(1)\"}")
+    assert link(y.r()) == .None
+    let o = json("{\"source\":\"other\",\"reviewUrl\":\"https://example.com/r\"}")
+    assert link(o.r()) == .None
+    assert web_url("//example.com/x.jpg") == .None
+    assert source_param("tripadvisor") == .None
+    assert source_label("other") == "Other"
+}
+
+test "reviews: names and stars" {
+    assert reviewer_name(json("{\"reviewerName\":\"  \"}").r()) == "Anonymous"
+    assert initial("élodie") == "É"
+    assert stars(.Some(4.1)) == "★★★★☆"
+    assert stars(.None) == "☆☆☆☆☆"
+}
+
+test "reviews: a written review is checked" {
+    assert check(json("{\"rating\":6,\"body\":\"Good\"}").r()) is .Err(_)
+    assert check(json("{\"rating\":4.5,\"body\":\"Good\"}").r()) is .Err(_)
+    assert check(json("{\"rating\":4,\"body\":\"   \"}").r()) is .Err(_)
+    assert check(json("{\"rating\":4,\"body\":\"${"a".repeat(5001)}\"}").r()) is .Err(_)
+    let ok = check(json("{\"rating\":4,\"title\":\" \",\"body\":\" Good fitting. \"}").r()).ok() ?? .Null
+    assert ok.json() == "{\"rating\":4,\"body\":\"Good fitting.\"}"
+}

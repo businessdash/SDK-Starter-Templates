@@ -1,4 +1,5 @@
 import 'client.dart';
+import 'errors.dart';
 import 'models.dart';
 import 'reviews.dart';
 import 'shop.dart';
@@ -259,12 +260,40 @@ extension BdResources on BdClient {
         : null;
   }
 
+  /// Every plan on sale, with all its ways to pay. `PlanPage` works out what
+  /// to show.
   Future<List<SubscriptionPlan>> subscriptionPlans() async {
-    final body = await get('subscriptions');
-    return ((body['items'] as List?) ?? [])
+    final body = await get('subscriptions', query: {'include': 'prices'});
+    final items = body['items'];
+    // A failure, not "no plans yet".
+    if (items is! List) {
+      throw const BdDecodingException('subscriptions', 'no items');
+    }
+    return items
         .map((s) => SubscriptionPlan.fromJson(s as Map<String, dynamic>))
         .toList();
   }
+
+  /// Start checkout for a plan as the signed-in customer. BD refuses one
+  /// without their [sessionToken] (401): a plan belongs to a person. Open the
+  /// answer's `stripeUrl` in a browser; it's already [successUrl] when there's
+  /// nothing to pay.
+  Future<CheckoutSession> startPlanCheckout(
+    String planId, {
+    required String priceId,
+    required String successUrl,
+    required String cancelUrl,
+    required String sessionToken,
+  }) async =>
+      CheckoutSession.fromJson(await post(
+        'subscriptions/${Uri.encodeComponent(planId)}/checkout',
+        body: {
+          'priceId': priceId,
+          'successUrl': successUrl,
+          'cancelUrl': cancelUrl,
+        },
+        headers: _session(sessionToken),
+      ));
 
   /// Schema-driven, so this returns the raw map — read it with the
   /// `BdBundle` extension and always supply a local fallback.

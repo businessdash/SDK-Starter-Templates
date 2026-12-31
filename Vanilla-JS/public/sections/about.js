@@ -15,12 +15,12 @@ export async function renderAbout(target) {
 		idPrefix: "about-subscribe",
 	}).catch((err) => console.error("[bd] about subscribe failed", err));
 
-	function paint(body) {
+	function paint(body, heading = "Built around how you actually work.") {
 		target.replaceChildren(
 			el("div", { class: "bd-section__lead" }, [
 				el("span", { class: "bd-section__eyebrow" }, ["About"]),
 				el("h2", { class: "bd-section__title" }, [
-					"Built around how you actually work.",
+					heading,
 				]),
 			]),
 			el(
@@ -40,7 +40,7 @@ export async function renderAbout(target) {
 	try {
 		const bundle = await bd.marketing.getPageBundle({ pageKey: "home" });
 		const raw = bundle?.sections?.about;
-		if (raw?.ok && typeof raw.data?.body === "string") paint(raw.data.body);
+		if (raw?.ok && raw.data) paint(raw.data.body ?? fallback, raw.data.heading);
 	} catch {
 		// stay on fallback
 	}

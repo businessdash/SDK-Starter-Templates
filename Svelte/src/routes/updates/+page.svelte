@@ -91,4 +91,14 @@
 		color: var(--text-muted);
 		font-size: 0.8rem;
 	}
+	.update-card__meta {
+		flex-wrap: wrap;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.update-card__meta a {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+		}
+	}
 </style>

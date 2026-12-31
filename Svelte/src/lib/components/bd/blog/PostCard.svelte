@@ -37,6 +37,8 @@
 
 <style>
 	.post-card {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		overflow: hidden;
 		padding: 0;
 	}
@@ -88,7 +90,7 @@
 		}
 		.post-card--lead .post-card__link {
 			display: grid;
-			grid-template-columns: 1.2fr 1fr;
+			grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 		}
 		.post-card--lead .post-card__body {
 			align-content: center;

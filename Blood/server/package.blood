@@ -1,0 +1,12 @@
+/// The production server. Its own package, so that a Mac or Windows machine
+/// never needs OpenSSL to build and test the site.
+Package {
+    name: "bdserver"
+    entry: "bdserver.main"
+    deps: [
+        Dep { name: "bdstarter", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.openssl", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
+    ]
+}

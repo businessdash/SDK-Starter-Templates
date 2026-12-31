@@ -131,9 +131,9 @@ describe('product page', () => {
     variantImages: [{ variantId: 'v2', url: 'black.jpg', order: 1 }],
     crossVariantTitles: [{ id: 't1', title: 'Size', variantId: null }],
     crossVariants: [
-      { id: 'o3', crossVariantTitleId: 't1', value: 'L', price: 125, stock: 3 },
-      { id: 'o1', crossVariantTitleId: 't1', value: 'S', price: 120 },
-      { id: 'o2', crossVariantTitleId: 't1', value: 'M', price: 120, isLive: false },
+      { id: 'o3', crossVariantTitleId: 't1', value: 'L', price: 5, stock: 3 },
+      { id: 'o1', crossVariantTitleId: 't1', value: 'S', price: 9, pricingBehavior: 'note' },
+      { id: 'o2', crossVariantTitleId: 't1', value: 'M', price: 0, isLive: false },
     ],
     specifications: {
       features: ['Light'],

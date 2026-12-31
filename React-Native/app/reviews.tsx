@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { getBd } from '@/bd/client'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { ReviewCard, ReviewSourceFilter, ReviewSummaryCard } from '@/components/review-parts'
 import { styles as ui } from '@/components/shop'
 import {
@@ -99,40 +100,44 @@ export default function ReviewsScreen() {
   }
 
   return (
-    <FlatList
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: '#fff' }}
-      contentContainerStyle={{ padding: 16, gap: 14 }}
-      data={page?.reviews ?? []}
-      keyExtractor={(review) => review.id}
-      ListHeaderComponent={
-        <View style={{ gap: 14 }}>
-          <ReviewSummaryCard summary={summary} />
-          {sources.length > 1 ? <ReviewSourceFilter sources={sources} selected={source} onSelect={setSource} /> : null}
-        </View>
-      }
-      ListEmptyComponent={
-        failed ? (
-          <Text style={ui.muted}>Reviews aren't available right now. Please check back soon.</Text>
-        ) : page ? (
-          <Text style={ui.muted}>
-            {source
-              ? `No ${sourceLabel(source)} reviews yet.`
-              : "No reviews yet. Connect Google or Yelp in BusinessDash, or add reviews in the dashboard, and they'll appear here."}
-          </Text>
-        ) : (
-          <ActivityIndicator style={{ padding: 24 }} />
-        )
-      }
-      renderItem={({ item }) => <ReviewCard review={item} />}
-      ListFooterComponent={
-        page && page.nextOffset !== null ? (
-          <Pressable accessibilityRole="button" disabled={loadingMore} onPress={showMore} style={ui.ghostButton}>
-            <Text style={ui.ghostButtonText}>{loadingMore ? 'Loading…' : 'Show more reviews'}</Text>
-          </Pressable>
-        ) : undefined
-      }
-    />
+    <KeyboardScreen>
+      <FlatList
+        contentInsetAdjustmentBehavior="automatic"
+        style={{ backgroundColor: '#fff' }}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[ui.page, { padding: 16, gap: 14 }]}
+        data={page?.reviews ?? []}
+        keyExtractor={(review) => review.id}
+        ListHeaderComponent={
+          <View style={{ gap: 14 }}>
+            <ReviewSummaryCard summary={summary} />
+            {sources.length > 1 ? <ReviewSourceFilter sources={sources} selected={source} onSelect={setSource} /> : null}
+          </View>
+        }
+        ListEmptyComponent={
+          failed ? (
+            <Text style={ui.muted}>Reviews aren't available right now. Please check back soon.</Text>
+          ) : page ? (
+            <Text style={ui.muted}>
+              {source
+                ? `No ${sourceLabel(source)} reviews yet.`
+                : "No reviews yet. Connect Google or Yelp in BusinessDash, or add reviews in the dashboard, and they'll appear here."}
+            </Text>
+          ) : (
+            <ActivityIndicator style={{ padding: 24 }} />
+          )
+        }
+        renderItem={({ item }) => <ReviewCard review={item} />}
+        ListFooterComponent={
+          page && page.nextOffset !== null ? (
+            <Pressable accessibilityRole="button" disabled={loadingMore} onPress={showMore} style={ui.ghostButton}>
+              <Text style={ui.ghostButtonText}>{loadingMore ? 'Loading…' : 'Show more reviews'}</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
+    </KeyboardScreen>
   )
 }
 

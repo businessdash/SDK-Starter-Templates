@@ -52,7 +52,7 @@ function CartBody() {
 	const checkout = async () => {
 		setCheckoutMsg("Starting checkout…");
 		try {
-			const { url } = await bd.checkout.start({ origin: window.location.origin });
+			const { url } = await bd.checkout.start();
 			window.location.assign(url);
 		} catch (e) {
 			setCheckoutMsg(`Couldn't start checkout: ${e instanceof Error ? e.message : String(e)}`);

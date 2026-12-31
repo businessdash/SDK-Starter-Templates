@@ -89,7 +89,7 @@ export default function BlogScreen() {
   return (
     <FlatList
       style={{ backgroundColor: '#fff' }}
-      contentContainerStyle={{ padding: 16, gap: 20 }}
+      contentContainerStyle={[ui.page, { padding: 16, gap: 20 }]}
       data={posts ?? []}
       keyExtractor={(post) => post.id}
       ListHeaderComponent={

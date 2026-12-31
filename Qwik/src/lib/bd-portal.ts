@@ -18,7 +18,9 @@ import type {
 	CustomerWorkBundle,
 } from "@businessdash/sdk/contracts";
 // [bd:subscriptions]
+import { BdApiError } from "@businessdash/sdk";
 import type { CustomerSubscriptionResponse } from "@businessdash/sdk/contracts";
+import { blocked, type PaywallAccess } from "@businessdash/sdk/paywall";
 // [/bd:subscriptions]
 import type { Cookie } from "@builder.io/qwik-city";
 
@@ -133,26 +135,56 @@ export async function submitCustomerReview(
 
 // [bd:subscriptions]
 /**
- * Start a Stripe subscription checkout for the signed-in customer. Returns
- * null when nobody is signed in: a plan belongs to a person, and BD refuses a
- * plan checkout without the customer's session.
+ * Whether the signed-in customer has a plan or unlock, and where to send them
+ * if not. `null` is any plan; otherwise name one ("pro").
+ *
+ * A yes is remembered for five minutes and a no never is, so someone who has
+ * just paid gets in on the next page.
+ */
+export async function customerPaywall(
+	cookie: Cookie,
+	name: string | null,
+	returnTo: string,
+): Promise<PaywallAccess> {
+	const cfg = baseConfig();
+	if (!cfg) return blocked("unavailable", { returnTo });
+	return createBdApiClient(cfg).paywall(
+		name,
+		cookie.get(SESSION_COOKIE)?.value,
+		{ returnTo },
+	);
+}
+
+/**
+ * Start a Stripe checkout for one of a plan's prices, for the signed-in
+ * customer. Returns null when nobody is signed in: a plan belongs to a person,
+ * and BD refuses a plan checkout without the customer's session.
  */
 export async function startPlanCheckout(
 	cookie: Cookie,
 	planId: string,
-	urls: { successUrl: string; cancelUrl: string },
+	input: { priceId?: string; successUrl: string; cancelUrl: string },
 ): Promise<{ url: string } | null> {
 	const session = await getCustomerSession(cookie);
 	const cfg = baseConfig();
 	if (!session || !cfg) return null;
-	// The session rides as a header, so the checkout is the customer's own.
-	const client = createBdApiClient({
-		apiKey: cfg.apiKey,
-		baseUrl: cfg.baseUrl,
-		defaultHeaders: { "X-BD-Session-Token": session.token },
-	});
-	const res = await client.subscriptions.startCheckout(planId, urls);
-	return { url: res.stripeUrl };
+	try {
+		const res = await createBdApiClient(cfg)
+			.subscriptions.withSession(session.token)
+			.startCheckout(planId, input);
+		return { url: res.stripeUrl };
+	} catch (err) {
+		// The session ended in the meantime.
+		if (err instanceof BdApiError && err.status === 401) return null;
+		throw err;
+	}
+}
+
+/** Why the checkout didn't open, in words for the customer. */
+export function planCheckoutProblem(err: unknown): string {
+	return err instanceof BdApiError && err.code === "already_subscribed"
+		? err.message
+		: "We couldn't open the checkout. Please try again in a minute.";
 }
 
 /** The signed-in customer's plan with this business, and what it offers. */

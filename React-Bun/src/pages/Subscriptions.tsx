@@ -1,13 +1,15 @@
 // [bd-file:subscriptions]
+import { planPage } from "@businessdash/sdk/plans";
 import { useState } from "react";
-import { bd, type Loose, money } from "../lib/bd";
-import { ErrorBox, PageHead } from "./ui";
-import { useApi } from "./use-api";
+import { PlanList } from "../components/plans/PlanList";
 import { StoreNav } from "../components/StoreNav";
+import { bd } from "../lib/bd";
+import { useSearchParams } from "../lib/route";
+import { Link } from "../lib/router";
+import { PageHead } from "./ui";
+import { useApi } from "./use-api";
 
-const SIGN_IN = "/my-account?next=/subscriptions";
-
-/** The plans page, under the store bar. */
+/** The plans page, under the store bar. `?billing=year` shows yearly prices. */
 export function Subscriptions() {
 	return (
 		<>
@@ -19,64 +21,74 @@ export function Subscriptions() {
 
 function SubscriptionsBody() {
 	const { data, error, loading } = useApi(() => bd.subscriptions.list());
-	const items: Loose[] = data?.items ?? [];
-	const subscribed = new URLSearchParams(window.location.search).has("session_id");
+	const params = useSearchParams();
 	const [busyId, setBusyId] = useState<string | null>(null);
-	const [failure, setFailure] = useState<string | null>(null);
+	const [failed, setFailed] = useState(false);
+	const page = data
+		? planPage(data.items, { period: params.get("billing"), locale: "en-US" })
+		: null;
 
-	// A plan is the signed-in customer's own; anyone else signs in first.
-	const subscribe = async (planId: string) => {
-		setBusyId(planId);
-		setFailure(null);
+	// The server answers with the checkout page, or with sign-in and back here.
+	const choose = async (planId: string, priceId: string) => {
+		setBusyId(priceId);
+		setFailed(false);
 		try {
-			const res = await bd.subscriptions.checkout(planId, window.location.origin);
-			window.location.assign(res.url ?? res.signIn ?? SIGN_IN);
-		} catch (e) {
-			setFailure(e instanceof Error ? e.message : "Couldn't start checkout.");
+			const { url } = await bd.subscriptions.checkout({ planId, priceId, billing: page?.period });
+			window.location.assign(url);
+		} catch {
+			setFailed(true);
 			setBusyId(null);
 		}
 	};
+
 	return (
 		<main className="page">
-			<PageHead title="Plans" sub="Recurring subscriptions, billed via Stripe." />
-			{subscribed ? (
-				<p className="muted">
-					Thanks for subscribing. Your plan is in <a href="/my-account">your account</a>.
+			<PageHead title="Plans" sub="Pick the plan that suits you. You can cancel from your account." />
+			{params.has("session_id") ? (
+				<p className="bd-plans__note" role="status">
+					Thank you. Your plan is in <Link to="/my-account">your account</Link>.
+				</p>
+			) : null}
+			{failed ? (
+				<p className="bd-plans__note bd-plans__note--error" role="alert">
+					We couldn't open the checkout. Please try again.
 				</p>
 			) : null}
 			{loading ? <p className="muted">Loading…</p> : null}
-			{error ? <ErrorBox error={error} /> : null}
-			{data && items.length === 0 ? <p className="muted">No subscription plans yet.</p> : null}
-			{items.length > 0 ? (
-				<div className="plan-grid">
-					{items.map((p) => (
-						<div key={p.id} className="plan-card">
-							{p.imageUrl ? <img className="plan-card__img" src={p.imageUrl} alt={p.name} /> : null}
-							<h3 className="plan-card__name">{p.name ?? "Plan"}</h3>
-							{p.description ? <p className="plan-card__desc">{p.description}</p> : null}
-							<div className="plan-card__price">
-								{money(p.amountCents, p.currency)}
-								<span className="plan-card__interval"> / {p.interval ?? "month"}</span>
-							</div>
-							{data?.signedIn ? (
-								<button
-									className="btn btn--primary"
-									type="button"
-									disabled={busyId === p.id}
-									onClick={() => subscribe(p.id)}
-								>
-									{busyId === p.id ? "Working…" : "Subscribe"}
-								</button>
-							) : (
-								<a className="btn btn--primary" href={SIGN_IN}>
-									Sign in to subscribe
-								</a>
-							)}
-						</div>
-					))}
-				</div>
+			{error ? (
+				<p className="bd-plans__note bd-plans__note--error" role="alert">
+					We couldn't load the plans just now. Please try again in a minute.
+				</p>
 			) : null}
-			{failure ? <p className="rf__msg">{failure}</p> : null}
+			{page && page.periods.length > 0 ? (
+				<nav aria-label="Billing" className="bd-plans__switch">
+					{page.periods.map((period) => (
+						<Link
+							aria-current={period.selected ? "true" : undefined}
+							keepScroll
+							key={period.id}
+							to={`/subscriptions?billing=${period.id}`}
+						>
+							{period.label}
+						</Link>
+					))}
+				</nav>
+			) : null}
+			{page ? (
+				<PlanList
+					buy={(plan, price, label) => (
+						<button
+							className="bd-btn"
+							disabled={busyId !== null}
+							onClick={() => choose(plan.id, price.id)}
+							type="button"
+						>
+							{busyId === price.id ? "One moment…" : label}
+						</button>
+					)}
+					page={page}
+				/>
+			) : null}
 		</main>
 	);
 }

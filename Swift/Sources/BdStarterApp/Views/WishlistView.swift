@@ -31,6 +31,7 @@ public struct WishlistView: View {
                 for index in offsets { bd.saved.wishlist.remove(items[index].id) }
             }
         }
+        .readableList()
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView(

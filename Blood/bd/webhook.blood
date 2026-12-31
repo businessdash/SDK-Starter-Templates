@@ -1,0 +1,50 @@
+/// Checks the `content.published` webhook. Business Dash signs it like this:
+///
+///     X-BD-Signature: t=<unix seconds>,v1=<hex hmac-sha256>
+///
+/// over `"{t}.{raw body}"`. Three rules, each silent when broken:
+///
+/// 1. Check the RAW body. Decoding and encoding it again changes the spacing,
+///    and the failure looks exactly like a wrong secret.
+/// 2. Compare in constant time, never `==`.
+/// 3. Enforce the replay window of 5 minutes.
+namespace bd.webhook
+
+priv const WINDOW_SECONDS: i64 = 300
+
+/// The tags to drop, or why the call was refused.
+pub fn verify(raw: [u8], signature: str, secret: str, now_seconds: i64) -> Result<Vec<str>, str> {
+    if secret.len() == 0 { return .Err("no_secret_configured") }
+    let stamp: Option<i64> = .None
+    let v1 = ""
+    for part in signature.split(",") {
+        if (try part.trim().split_once("=")) is .Ok(p) {
+            if p.before == "t" { stamp = try std.num.parse_i64(p.after) }
+            if p.before == "v1" { v1 = p.after.lower() }
+        }
+    }
+    let .Some(t) = stamp else { return .Err("missing_or_malformed_signature") }
+    if v1.len() == 0 { return .Err("missing_or_malformed_signature") }
+    // Compared this way round so a huge `t` can't overflow.
+    if t < now_seconds - WINDOW_SECONDS || t > now_seconds + WINDOW_SECONDS { return .Err("replay_window_expired") }
+
+    let signed = std.bytes.Bytes.new()
+    signed.push_str("$t.")
+    signed.push_bytes(raw)
+    let .Ok(tag) = try std.enc.hex_decode_vec(v1) else { return .Err("signature_mismatch") }
+    if tag.len() != 32 { return .Err("signature_mismatch") }
+    if !std.crypto.hmac_sha256_verify(std.bytes.of_str(secret), signed.view_of(), tag.view_of()) {
+        return .Err("signature_mismatch")
+    }
+
+    let .Ok(text) = try std.bytes.to_str(raw) else { return .Err("body_not_json") }
+    let .Some(body) = js.parse(text) else { return .Err("body_not_json") }
+    if body.k("event").s() != "content.published" || !body.k("tags").is_list() { return .Err("body_shape_invalid") }
+    .Ok(body.k("tags").strs())
+}
+
+/// How Business Dash signs, for the tests.
+pub fn sign(raw: str, secret: str, t: i64) -> str {
+    let mac = std.crypto.hmac_sha256(std.bytes.of_str(secret), std.bytes.of_str("$t.$raw"))
+    "t=$t,v1=${std.enc.hex_32(mac)}"
+}

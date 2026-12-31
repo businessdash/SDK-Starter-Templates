@@ -16,7 +16,7 @@ const firstName = session?.user.firstName ?? null;
 
 <header class="app-header">
 	<div class="app-header__inner">
-		<a class="app-header__brand" href="/">Your Business</a>
+		<a class="app-header__brand" href="/" data-bd-logo>Your Business</a>
 		<nav>
 			<a href="/#services">Services</a>
 			<!-- [bd:store] -->
@@ -59,3 +59,11 @@ const firstName = session?.user.firstName ?? null;
 		</div>
 	</div>
 </header>
+
+<script>
+	// Your logo from the Business Dash dashboard, in place of the name.
+	import { mountBdLogo } from "@businessdash/sdk/vanilla";
+
+	const brand = document.querySelector("[data-bd-logo]");
+	if (brand) mountBdLogo(brand);
+</script>

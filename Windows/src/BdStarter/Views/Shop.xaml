@@ -1,0 +1,539 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:v="clr-namespace:BdStarter.Views"
+                    xmlns:core="clr-namespace:BdStarter;assembly=BdStarter.Core"
+                    xmlns:bd="clr-namespace:BusinessDash.Wpf;assembly=BusinessDash.Wpf">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Styles.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <!-- A row of products to look at next. -->
+  <DataTemplate DataType="{x:Type core:ProductRail}">
+    <StackPanel Visibility="{Binding Any, Converter={StaticResource ShowIf}}">
+      <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}" />
+      <ItemsControl ItemsSource="{Binding Items}" Focusable="False" Tag="{Binding Open}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Style="{StaticResource PlainButton}" Width="140" Padding="8" Margin="0,0,8,8"
+                    Command="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Id}"
+                    AutomationProperties.Name="{Binding Title}">
+              <StackPanel>
+                <Border Height="110" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                  <v:WebImage Url="{Binding Image}" ShownWidth="150" Stretch="Uniform" />
+                </Border>
+                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
+                <TextBlock Text="{Binding Price}" Style="{StaticResource Quiet}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- The sort and the filters. They apply together. -->
+  <DataTemplate x:Key="Filters">
+    <StackPanel>
+      <TextBlock Text="Sort" Style="{StaticResource Strong}" Margin="0,0,0,8" />
+      <ContentControl Content="{Binding SortChoices}" ContentTemplate="{StaticResource Choices}" Focusable="False" />
+      <TextBlock Text="Rating" Style="{StaticResource Strong}" Margin="0,8" />
+      <ContentControl Content="{Binding RatingChoices}" ContentTemplate="{StaticResource Choices}" Focusable="False" />
+      <StackPanel Margin="0,8,0,0">
+        <StackPanel Margin="0,0,0,8">
+          <Label Content="{Binding MinLabel}" Target="{Binding ElementName=MinBox}" Padding="0,0,0,4" />
+          <TextBox MinHeight="32" x:Name="MinBox" Text="{Binding MinText, UpdateSourceTrigger=PropertyChanged}" />
+        </StackPanel>
+        <StackPanel Margin="0,0,0,8">
+          <Label Content="{Binding MaxLabel}" Target="{Binding ElementName=MaxBox}" Padding="0,0,0,4" />
+          <TextBox MinHeight="32" x:Name="MaxBox" Text="{Binding MaxText, UpdateSourceTrigger=PropertyChanged}" />
+        </StackPanel>
+      </StackPanel>
+      <WrapPanel Margin="0,4,0,0">
+        <Button MinHeight="44" Content="Apply" Style="{DynamicResource AccentButtonStyle}" Command="{Binding ApplyCommand}" Margin="0,0,8,0" />
+        <Button MinHeight="32" Content="Clear filters" Command="{Binding ClearFiltersCommand}" />
+      </WrapPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- The store -->
+  <DataTemplate DataType="{x:Type core:StoreScreen}">
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition />
+      </Grid.ColumnDefinitions>
+      <!-- With room, the filters are always here. -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Width="{x:Static core:Layout.FilterWidth}" Margin="32,8,0,0"
+                    Visibility="{Binding App.Layout.FiltersBeside, Converter={StaticResource ShowIf}}">
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Filters}" Focusable="False" Margin="0,0,16,32" />
+      </ScrollViewer>
+    <ScrollViewer Grid.Column="1" Style="{StaticResource Page}">
+      <StackPanel MaxWidth="{x:Static core:Layout.WidestContent}">
+        <StackPanel Visibility="{Binding Notice, Converter={StaticResource ShowIf}}">
+          <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" />
+          <Button MinHeight="32" Content="Try again" Command="{Binding RetryCommand}" Margin="0,12,0,0"
+                  Visibility="{Binding CanRetry, Converter={StaticResource ShowIf}}" />
+        </StackPanel>
+        <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Visibility="{Binding FirstLoad, Converter={StaticResource ShowIf}}" />
+
+        <StackPanel Visibility="{Binding Ready, Converter={StaticResource ShowIf}}">
+          <WrapPanel>
+            <Button MinHeight="32" Command="{Binding ReviewsCommand}" Margin="0,0,8,8" Visibility="{Binding HasRating, Converter={StaticResource ShowIf}}"
+                    AutomationProperties.Name="{Binding RatingLabel}">
+              <StackPanel Orientation="Horizontal">
+                <ContentControl Content="{Binding Rating}" ContentTemplate="{StaticResource Stars}" Focusable="False" />
+                <TextBlock Text="{Binding RatingLabel}" Margin="8,0,0,0" />
+              </StackPanel>
+            </Button>
+            <Button MinHeight="32" Content="{Binding WishlistLabel}" Command="{Binding WishlistCommand}" Margin="0,0,8,8" />
+            <ToggleButton MinHeight="32" IsChecked="{Binding Filtering}" Margin="0,0,8,8"
+                          Visibility="{Binding App.Layout.FiltersBeside, Converter={StaticResource ShowIf}, ConverterParameter=not}">
+              <TextBlock Text="{Binding FiltersLabel}" TextWrapping="Wrap" />
+            </ToggleButton>
+          </WrapPanel>
+          <Label Content="_Search" Target="{Binding ElementName=SearchBox}" Padding="0,0,0,4" />
+          <TextBox MinHeight="32" x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+
+          <ContentControl Content="{Binding Categories}" ContentTemplate="{StaticResource Choices}" Focusable="False"
+                          Visibility="{Binding Categories, Converter={StaticResource ShowIf}}" />
+
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12" Visibility="{Binding HasPicks, Converter={StaticResource ShowIf}}">
+            <WrapPanel>
+              <TextBlock Text="{Binding PicksLabel}" VerticalAlignment="Center" Margin="0,0,16,0" />
+              <Button MinHeight="32" Content="{Binding CompareLabel}" Command="{Binding CompareCommand}" IsEnabled="{Binding CanCompare}" Margin="0,0,8,0" />
+              <Button MinHeight="32" Content="Clear" Command="{Binding ClearPicksCommand}" AutomationProperties.Name="Clear the products picked to compare" />
+            </WrapPanel>
+          </Border>
+
+          <TextBlock v:Say.Text="{Binding CountLabel}" Style="{StaticResource Quiet}" Margin="0,0,0,8" />
+          <TextBlock v:Say.Text="{Binding UpdateProblem}" Style="{StaticResource Problem}" />
+          <StackPanel Visibility="{Binding Empty, Converter={StaticResource ShowIf}}" Margin="0,16">
+            <TextBlock Text="{Binding Empty}" Style="{StaticResource Strong}" />
+            <Button MinHeight="32" Content="Clear search and filters" Command="{Binding ClearCommand}" Margin="0,8,0,0"
+                    Visibility="{Binding CanClear, Converter={StaticResource ShowIf}}" />
+          </StackPanel>
+
+          <!-- The store answers with 24 at most, so this list doesn't need to make rows as they're scrolled to. -->
+          <ItemsControl ItemsSource="{Binding Products}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <v:Columns Count="{Binding App.Layout.ProductColumns}" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource Card}" Padding="8">
+                  <DockPanel>
+                    <WrapPanel DockPanel.Dock="Bottom" DataContext="{Binding Buttons}">
+                      <ToggleButton MinHeight="32" Content="{Binding SaveLabel}" IsChecked="{Binding Saved}" Margin="0,8,8,0"
+                                    AutomationProperties.Name="{Binding SaveSpoken}" />
+                      <ToggleButton MinHeight="32" Content="{Binding CompareLabel}" IsChecked="{Binding Comparing}" IsEnabled="{Binding CanCompare}"
+                                    Margin="0,8,0,0" AutomationProperties.Name="{Binding CompareSpoken}" />
+                    </WrapPanel>
+                    <Button Style="{StaticResource PlainButton}" Command="{Binding Open}" AutomationProperties.Name="{Binding Spoken}">
+                      <StackPanel>
+                        <Border Height="150" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                          <v:WebImage Url="{Binding Image}" ShownWidth="180" Stretch="Uniform" />
+                        </Border>
+                        <TextBlock Text="{Binding Badges}" Style="{StaticResource Quiet}" FontSize="12" Margin="4,8,4,0"
+                                   Visibility="{Binding Badges, Converter={StaticResource ShowIf}}" />
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource Strong}" Margin="4,4,4,0" />
+                        <StackPanel Orientation="Horizontal" Margin="4,2,4,0" Visibility="{Binding Stars, Converter={StaticResource ShowIf}}">
+                          <ContentControl Content="{Binding Stars}" ContentTemplate="{StaticResource Stars}" Focusable="False" />
+                          <TextBlock Text="{Binding ReviewCount}" Style="{StaticResource Quiet}" Margin="4,0,0,0" />
+                        </StackPanel>
+                        <WrapPanel Margin="4,2,4,0">
+                          <TextBlock Text="{Binding Price}" Margin="0,0,8,0" />
+                          <TextBlock Text="{Binding OldPrice}" Style="{StaticResource Quiet}" TextDecorations="Strikethrough" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding LowStock}" FontSize="12" Margin="4,2,4,4"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                   Visibility="{Binding LowStock, Converter={StaticResource ShowIf}}" />
+                      </StackPanel>
+                    </Button>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+      <!-- Without it, they open as a sheet over the store. Escape closes it. -->
+      <Grid Grid.ColumnSpan="2" Visibility="{Binding ShowsFilterSheet, Converter={StaticResource ShowIf}}"
+            KeyboardNavigation.TabNavigation="Cycle" v:Sheet.TakesFocus="True">
+        <Grid.InputBindings>
+          <KeyBinding Key="Escape" Command="{Binding ToggleFiltersCommand}" />
+        </Grid.InputBindings>
+        <Border Background="Black" Opacity="0.4">
+          <Border.InputBindings>
+            <MouseBinding Gesture="LeftClick" Command="{Binding ToggleFiltersCommand}" />
+          </Border.InputBindings>
+        </Border>
+        <Border VerticalAlignment="Bottom" Margin="0,48,0,0" CornerRadius="12,12,0,0" Padding="16"
+                Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Button MinHeight="32" DockPanel.Dock="Right" Content="Close" Command="{Binding ToggleFiltersCommand}" AutomationProperties.Name="Close filters" />
+              <TextBlock Text="Filters" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center" />
+            </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Filters}" Focusable="False" />
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </Grid>
+  </DataTemplate>
+
+  <!-- A product -->
+  <DataTemplate DataType="{x:Type core:ProductScreen}">
+    <ScrollViewer Style="{StaticResource Page}">
+      <v:Column Max="1200">
+      <StackPanel>
+        <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" />
+        <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Visibility="{Binding Loading, Converter={StaticResource ShowIf}}" />
+        <StackPanel Visibility="{Binding Ready, Converter={StaticResource ShowIf}}">
+          <v:TwoPanes Beside="{Binding App.Layout.TwoPanes}">
+          <Grid Visibility="{Binding HasPhotos, Converter={StaticResource ShowIf}}">
+            <Border CornerRadius="8" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+              <v:WebImage Url="{Binding Photo}" ShownWidth="760" MaxHeight="420" MinHeight="200" Stretch="Uniform"
+                     AutomationProperties.Name="{Binding PhotoSpoken}" />
+            </Border>
+            <DockPanel VerticalAlignment="Bottom" Margin="12" LastChildFill="False"
+                       Visibility="{Binding HasMorePhotos, Converter={StaticResource ShowIf}}">
+              <Button MinHeight="32" Command="{Binding PreviousPhotoCommand}" AutomationProperties.Name="Previous photo">
+                <bd:BdIcon Svg="{x:Static core:Icons.Previous}" Size="16" />
+              </Button>
+              <Button MinHeight="32" DockPanel.Dock="Right" Command="{Binding NextPhotoCommand}" AutomationProperties.Name="Next photo">
+                <bd:BdIcon Svg="{x:Static core:Icons.Next}" Size="16" />
+              </Button>
+              <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Margin="0,0,8,0"
+                      Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                <TextBlock Text="{Binding PhotoCount}" />
+              </Border>
+            </DockPanel>
+          </Grid>
+
+          <StackPanel>
+          <TextBlock Text="{Binding View.CategoryName}" Style="{StaticResource Quiet}" Margin="0,16,0,0" />
+          <TextBlock v:Say.Text="{Binding PriceLabel}" FontSize="24" FontWeight="SemiBold" Margin="0,4,0,0" />
+          <TextBlock v:Say.Text="{Binding StockNote}" Style="{StaticResource Problem}" />
+          <TextBlock Text="{Binding View.Description}" Style="{StaticResource Body}" Margin="0,12,0,0"
+                     Visibility="{Binding View.Description, Converter={StaticResource ShowIf}}" />
+
+          <ContentControl Content="{Binding Styles}" ContentTemplate="{StaticResource ChoicesWithHeading}" Focusable="False"
+                          Visibility="{Binding Styles, Converter={StaticResource ShowIf}}" />
+          <ItemsControl ItemsSource="{Binding Options}" ItemTemplate="{StaticResource ChoicesWithHeading}" Focusable="False" />
+
+          <WrapPanel Margin="0,12,0,0">
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+              <Button MinHeight="32" Content="−" Command="{Binding FewerCommand}" IsEnabled="{Binding CanHaveFewer}" AutomationProperties.Name="One fewer" />
+              <TextBlock Text="{Binding Quantity}" MinWidth="36" TextAlignment="Center" VerticalAlignment="Center"
+                         AutomationProperties.Name="{Binding QuantitySpoken}" />
+              <Button MinHeight="32" Content="+" Command="{Binding MoreCommand}" IsEnabled="{Binding CanHaveMore}" AutomationProperties.Name="One more" />
+            </StackPanel>
+            <Button MinHeight="44" Content="{Binding AddLabel}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding AddCommand}"
+                    IsEnabled="{Binding CanAdd}" MinWidth="160" Margin="0,0,8,8" />
+            <Button MinHeight="32" Content="View cart" Command="{Binding ViewCartCommand}" Margin="0,0,8,8"
+                    Visibility="{Binding AddedNote, Converter={StaticResource ShowIf}}" />
+            <WrapPanel DataContext="{Binding Buttons}">
+              <ToggleButton MinHeight="32" Content="{Binding SaveLabel}" IsChecked="{Binding Saved}" Margin="0,0,8,8"
+                            AutomationProperties.Name="{Binding SaveSpoken}" />
+              <ToggleButton MinHeight="32" Content="{Binding CompareLabel}" IsChecked="{Binding Comparing}" IsEnabled="{Binding CanCompare}" Margin="0,0,8,8"
+                            AutomationProperties.Name="{Binding CompareSpoken}" />
+            </WrapPanel>
+            <v:CopyButton MinHeight="32" Text="{Binding Link}" Content="Copy link" Done="Copied" Margin="0,0,0,8" />
+          </WrapPanel>
+          <TextBlock v:Say.Text="{Binding AddedNote}" Style="{StaticResource Good}" />
+          <TextBlock v:Say.Text="{Binding Problem}" Style="{StaticResource Problem}" />
+
+          </StackPanel>
+          </v:TwoPanes>
+
+          <v:Column Max="760">
+          <StackPanel>
+          <StackPanel Visibility="{Binding HasAddons, Converter={StaticResource ShowIf}}">
+            <TextBlock Text="{Binding AddonsTitle}" Style="{StaticResource Heading}" />
+            <ItemsControl ItemsSource="{Binding Addons}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,0,0,8">
+                    <v:WebImage DockPanel.Dock="Left" Width="48" Height="48" Margin="0,0,12,0"
+                           Url="{Binding Image}" ShownWidth="48" />
+                    <Button MinHeight="32" DockPanel.Dock="Right" Content="{Binding Label}" Command="{Binding Add}" IsEnabled="{Binding CanAdd}"
+                            VerticalAlignment="Center" AutomationProperties.Name="{Binding Spoken}" />
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Price}" Style="{StaticResource Quiet}" />
+                    </StackPanel>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Visibility="{Binding View.Features, Converter={StaticResource ShowIf}}">
+            <TextBlock Text="Features" Style="{StaticResource Heading}" />
+            <ItemsControl ItemsSource="{Binding View.Features}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding StringFormat='•  {0}'}" Style="{StaticResource Body}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding View.Specs}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" Style="{StaticResource Heading}" />
+                  <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid Margin="0,4">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="3*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Label}" Style="{StaticResource Quiet}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Text="Reviews" Style="{StaticResource Heading}" />
+          <StackPanel Orientation="Horizontal">
+            <ContentControl Content="{Binding ReviewStars}" ContentTemplate="{StaticResource Stars}" Focusable="False" Margin="0,0,8,0"
+                            Visibility="{Binding ReviewStars, Converter={StaticResource ShowIf}}" />
+            <TextBlock Text="{Binding ReviewsLabel}" Style="{StaticResource Quiet}" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding ReviewRows}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,12,0,0">
+                  <ContentControl Content="{Binding Stars}" ContentTemplate="{StaticResource Stars}" Focusable="False" />
+                  <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}" Visibility="{Binding Title, Converter={StaticResource ShowIf}}" />
+                  <TextBlock Text="{Binding Body}" Style="{StaticResource Body}" Visibility="{Binding Body, Converter={StaticResource ShowIf}}" />
+                  <TextBlock Text="{Binding Byline}" Style="{StaticResource Quiet}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button MinHeight="32" Content="{Binding MoreReviewsLabel}" Command="{Binding MoreReviewsCommand}" IsEnabled="{Binding CanLoadReviews}" Margin="0,12,0,0"
+                  Visibility="{Binding HasMoreReviews, Converter={StaticResource ShowIf}}" />
+
+          </StackPanel>
+          </v:Column>
+          <ContentControl Content="{Binding Related}" Focusable="False" />
+          <ContentControl Content="{Binding Recent}" Focusable="False" />
+        </StackPanel>
+      </StackPanel>
+      </v:Column>
+    </ScrollViewer>
+  </DataTemplate>
+
+  <!-- The wishlist -->
+  <DataTemplate DataType="{x:Type core:WishlistScreen}">
+    <ItemsControl Style="{StaticResource PageList}" ItemsSource="{Binding Page}">
+      <ItemsControl.Resources>
+        <DataTemplate DataType="{x:Type core:PageHead}">
+          <TextBlock Text="Nothing saved yet. Pick Save on a product to keep it here." Style="{StaticResource Quiet}"
+                     Visibility="{Binding Screen.IsEmpty, Converter={StaticResource ShowIf}}" />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type core:PageFoot}">
+          <Border />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type core:SavedProduct}">
+          <v:Column Max="640">
+            <DockPanel Margin="0,0,0,8">
+              <Button MinHeight="32" DockPanel.Dock="Right" Content="Remove" VerticalAlignment="Center" Margin="8,0,0,0"
+                      Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                      CommandParameter="{Binding Id}" AutomationProperties.Name="{Binding Title, StringFormat='Remove {0}'}" />
+              <Button Style="{StaticResource PlainButton}" Padding="8" AutomationProperties.Name="{Binding Title}"
+                      Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                      CommandParameter="{Binding Id}">
+                <DockPanel>
+                  <v:WebImage DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,12,0"
+                         Url="{Binding Image}" ShownWidth="64" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}" />
+                    <TextBlock Text="{Binding Price}" Style="{StaticResource Quiet}" />
+                  </StackPanel>
+                </DockPanel>
+              </Button>
+            </DockPanel>
+          </v:Column>
+        </DataTemplate>
+      </ItemsControl.Resources>
+    </ItemsControl>
+  </DataTemplate>
+
+  <!-- Comparing: an equal column per product, and each line's name above its values. -->
+  <DataTemplate DataType="{x:Type core:CompareScreen}">
+    <ScrollViewer Style="{StaticResource Page}">
+      <v:Column Max="1000">
+      <StackPanel>
+        <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" />
+        <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Visibility="{Binding Loading, Converter={StaticResource ShowIf}}" />
+        <StackPanel Visibility="{Binding Ready, Converter={StaticResource ShowIf}}">
+          <Button MinHeight="32" Content="Clear all" Command="{Binding ClearCommand}" Margin="0,0,0,12" />
+          <ItemsControl ItemsSource="{Binding Columns}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Rows="1" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <Button Style="{StaticResource PlainButton}" Padding="8" AutomationProperties.Name="{Binding Name}"
+                          Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                          CommandParameter="{Binding Id}">
+                    <StackPanel>
+                      <v:WebImage Height="110" Stretch="Uniform" Url="{Binding Image}" ShownWidth="164" />
+                      <TextBlock Text="{Binding Name}" Style="{StaticResource Strong}" Margin="0,8,0,0" />
+                    </StackPanel>
+                  </Button>
+                  <Button MinHeight="32" Content="Remove" Margin="0,4,0,8" Padding="6,4" AutomationProperties.Name="{Binding RemoveSpoken}"
+                          Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                          CommandParameter="{Binding Id}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,8">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Label}" Style="{StaticResource Quiet}" FontSize="12" Margin="8,0" />
+                    <ItemsControl ItemsSource="{Binding Values}" Focusable="False">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <UniformGrid Rows="1" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <TextBlock Text="{Binding}" Margin="8,0" TextWrapping="Wrap" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+      </v:Column>
+    </ScrollViewer>
+  </DataTemplate>
+
+  <!-- The cart -->
+  <DataTemplate DataType="{x:Type core:CartScreen}">
+    <ScrollViewer Style="{StaticResource Page}">
+      <v:Column Max="1100">
+      <StackPanel>
+        <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" />
+        <Button MinHeight="32" Content="Try again" Command="{Binding RetryCommand}" Margin="0,12,0,0"
+                Visibility="{Binding CanRetry, Converter={StaticResource ShowIf}}" />
+        <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Visibility="{Binding Loading, Converter={StaticResource ShowIf}}" />
+        <StackPanel Visibility="{Binding IsEmpty, Converter={StaticResource ShowIf}}">
+          <TextBlock Text="Your cart is empty" Style="{StaticResource Strong}" />
+          <Button MinHeight="32" Content="Browse the shop" Command="{Binding ShopCommand}" Margin="0,12,0,0" />
+        </StackPanel>
+        <v:TwoPanes Beside="{Binding App.Layout.TwoPanes}" FirstShare="0.62" Visibility="{Binding HasLines, Converter={StaticResource ShowIf}}">
+          <ItemsControl ItemsSource="{Binding Lines}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="12">
+                  <DockPanel IsEnabled="{Binding Enabled}">
+                    <v:WebImage DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,12,0" VerticalAlignment="Top"
+                           Url="{Binding Image}" ShownWidth="64" />
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Total}" Style="{StaticResource Strong}" Margin="12,0,0,0" />
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" Style="{StaticResource Strong}" />
+                      <TextBlock Text="{Binding Style}" Style="{StaticResource Quiet}" Visibility="{Binding Style, Converter={StaticResource ShowIf}}" />
+                      <TextBlock Text="{Binding Each, StringFormat='{}{0} each'}" Style="{StaticResource Quiet}" />
+                      <WrapPanel Margin="0,8,0,0">
+                        <Button MinHeight="32" Content="−" Command="{Binding Fewer}" AutomationProperties.Name="{Binding FewerSpoken}" />
+                        <TextBlock Text="{Binding Quantity}" MinWidth="36" TextAlignment="Center" VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding QuantitySpoken}" />
+                        <Button MinHeight="32" Content="+" Command="{Binding More}" AutomationProperties.Name="{Binding MoreSpoken}" />
+                        <Button MinHeight="32" Content="Remove" Command="{Binding Remove}" Margin="16,0,0,0" AutomationProperties.Name="{Binding RemoveSpoken}" />
+                      </WrapPanel>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel>
+          <StackPanel Margin="0,8,0,0" Visibility="{Binding NoCoupon, Converter={StaticResource ShowIf}}">
+            <Label Content="Coupon _code" Target="{Binding ElementName=CouponBox}" Padding="0,0,0,4" />
+            <DockPanel>
+              <Button MinHeight="32" DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyCouponCommand}" IsEnabled="{Binding Idle}" Margin="8,0,0,0" />
+              <TextBox MinHeight="32" x:Name="CouponBox" Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" CharacterCasing="Upper">
+                <TextBox.InputBindings>
+                  <KeyBinding Key="Enter" Command="{Binding ApplyCouponCommand}" />
+                </TextBox.InputBindings>
+              </TextBox>
+            </DockPanel>
+          </StackPanel>
+          <DockPanel Margin="0,8,0,0" Visibility="{Binding Coupon, Converter={StaticResource ShowIf}}">
+            <Button MinHeight="32" DockPanel.Dock="Right" Content="Remove" Command="{Binding RemoveCouponCommand}" IsEnabled="{Binding Idle}"
+                    AutomationProperties.Name="Remove the coupon" />
+            <TextBlock v:Say.Text="{Binding Coupon}" Style="{StaticResource Good}" VerticalAlignment="Center" Margin="0" />
+          </DockPanel>
+          <TextBlock v:Say.Text="{Binding Note}" Style="{StaticResource Problem}" />
+
+          <DockPanel Margin="0,20,0,0">
+            <TextBlock DockPanel.Dock="Right" v:Say.Text="{Binding Subtotal}" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Text="Subtotal" FontSize="20" FontWeight="SemiBold" />
+          </DockPanel>
+          <TextBlock Text="Taxes and shipping are worked out at checkout." Style="{StaticResource Quiet}" />
+          <WrapPanel Margin="0,16,0,0">
+            <Button MinHeight="44" Content="Checkout" Style="{DynamicResource AccentButtonStyle}" Command="{Binding CheckoutCommand}" IsEnabled="{Binding Idle}"
+                    MinWidth="160" Margin="0,0,8,0" />
+            <Button MinHeight="32" Content="Clear cart" Command="{Binding ClearCommand}" IsEnabled="{Binding Idle}" />
+          </WrapPanel>
+          </StackPanel>
+        </v:TwoPanes>
+      </StackPanel>
+      </v:Column>
+    </ScrollViewer>
+  </DataTemplate>
+
+  <!-- Paying, and paid -->
+  <DataTemplate DataType="{x:Type core:OrderScreen}">
+    <ScrollViewer Style="{StaticResource Page}">
+      <v:Column Max="560">
+      <StackPanel>
+        <TextBlock v:Say.Text="{Binding Heading}" Style="{StaticResource Heading}" Margin="0,0,0,8" />
+        <TextBlock v:Say.Text="{Binding Detail}" Style="{StaticResource Body}" />
+        <ProgressBar IsIndeterminate="True" Height="4" Margin="0,20" Visibility="{Binding Paying, Converter={StaticResource ShowIf}}"
+                     AutomationProperties.Name="Waiting for your payment" />
+        <Button MinHeight="32" Content="Open the payment page again" Command="{Binding OpenAgainCommand}"
+                Visibility="{Binding Paying, Converter={StaticResource ShowIf}}" />
+        <Button MinHeight="32" Content="Keep shopping" Command="{Binding ShopCommand}" Margin="0,20,0,0"
+                Visibility="{Binding Done, Converter={StaticResource ShowIf}}" />
+      </StackPanel>
+      </v:Column>
+    </ScrollViewer>
+  </DataTemplate>
+</ResourceDictionary>

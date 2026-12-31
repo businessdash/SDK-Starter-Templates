@@ -14,7 +14,7 @@ plugins {
 // publishable key or the app's server. Depends on nothing but Compose.
 android {
     namespace = "app.bd.signin"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

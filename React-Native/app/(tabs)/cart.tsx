@@ -6,8 +6,10 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import { noteCart } from '@/bd/cart-count'
 import { getBd } from '@/bd/client'
 import { useVisitorToken } from '@/bd/useBd'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { shop, styles as ui } from '@/components/shop'
 import { type Cart, CartLine, CartSummary, CouponField } from '@/components/store-parts'
+import { problemText } from '@/shop/problem'
 
 /** Where Stripe sends the customer back; `app/checkout/success.tsx` opens. */
 const SUCCESS_URL = 'bdstarter://checkout/success?session_id={CHECKOUT_SESSION_ID}'
@@ -67,7 +69,7 @@ export default function CartScreen() {
       setCart(next)
       noteCart(next)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't update your cart. Try again.")
+      setError(problemText(err, "Couldn't update your cart. Try again."))
     } finally {
       setBusy(false)
     }
@@ -91,7 +93,7 @@ export default function CartScreen() {
         if (id) router.push({ pathname: '/checkout/success', params: { session_id: id } })
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't start checkout. Try again.")
+      setError(problemText(err, "Couldn't start checkout. Try again."))
     } finally {
       setBusy(false)
     }
@@ -105,7 +107,7 @@ export default function CartScreen() {
     return (
       <View style={styles.empty}>
         <Text style={ui.sectionTitle}>Your cart is empty</Text>
-        <Pressable accessibilityRole="link" onPress={() => router.navigate('/')}>
+        <Pressable accessibilityRole="link" onPress={() => router.navigate('/')} style={ui.textButton}>
           <Text style={ui.link}>Browse the store →</Text>
         </Pressable>
       </View>
@@ -113,11 +115,13 @@ export default function CartScreen() {
   }
 
   return (
-    <View style={styles.screen}>
+    <KeyboardScreen>
       <FlatList
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         data={items}
         keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={{ padding: 16, gap: 14 }}
+        contentContainerStyle={[ui.page, { padding: 16, gap: 14 }]}
         renderItem={({ item }) => (
           <CartLine
             item={item}
@@ -158,11 +162,10 @@ export default function CartScreen() {
         onClear={() => void change((c) => c.clear())}
         onCheckout={checkout}
       />
-    </View>
+    </KeyboardScreen>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
   empty: { padding: 32, gap: 8, alignItems: 'center' },
 })

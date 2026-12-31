@@ -65,6 +65,7 @@ enum SeoController {
         var headers = HTTPHeaders()
         headers.bearerAuthorization = BearerAuthorization(token: key)
         headers.add(name: .origin, value: origin)
+        headers.add(name: "X-BD-Client", value: BdClient.clientHeader)
 
         guard
             let upstream = try? await req.client.get(uri, headers: headers),

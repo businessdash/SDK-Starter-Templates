@@ -51,6 +51,10 @@ class BdForm extends Component
     #[Locked]
     public string $submitLabel = 'Submit';
 
+    /** Where the form is, kept with the submission: `blog:my-post`. */
+    #[Locked]
+    public string $source = 'laravel-starter';
+
     #[Locked]
     public int $step = 0;
 
@@ -85,9 +89,10 @@ class BdForm extends Component
     /** This request's form, once it has run. */
     private ?FormView $view = null;
 
-    public function mount(string $slug, ?string $submitLabel = null): void
+    public function mount(string $slug, ?string $submitLabel = null, ?string $source = null): void
     {
         $this->slug = $slug;
+        $this->source = $source ?: 'laravel-starter';
         $this->submitLabel = $submitLabel !== null && $submitLabel !== '' ? mb_substr($submitLabel, 0, 60) : 'Submit';
         $this->run('mount');
     }
@@ -186,7 +191,7 @@ class BdForm extends Component
             return;
         }
         $this->unavailable = null;
-        $c = new FormController($schema, Forms::backend($this->slug), new SubmitOptions(source: 'laravel-starter'));
+        $c = new FormController($schema, Forms::backend($this->slug), new SubmitOptions(source: $this->source));
         $notices = [];
         $fileErrors = [];
         if ($action !== 'mount') {

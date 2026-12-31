@@ -56,8 +56,8 @@ function App() {
 			<BdHeader />
 			<main>
 				<Hero hero={home().hero} />
-				<About body={home().about} />
-				<Services services={home().services} />
+				<About body={home().about} heading={home().aboutHeading} />
+				<Services heading={home().servicesHeading} services={home().services} />
 				<Gallery items={home().gallery} />
 				{/* [bd:booking] */}
 				<Booking eventTypes={home().eventTypes} />

@@ -4,6 +4,7 @@ import { bd } from "../lib/bd";
 import { Subscribe } from "./Subscribe";
 
 export function About() {
+	const [heading, setHeading] = useState("Built around how you actually work.");
 	const [body, setBody] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -20,6 +21,7 @@ export function About() {
 				) {
 					const data = (raw as unknown as { data: Record<string, unknown> })
 						.data;
+					if (typeof data?.heading === "string") setHeading(data.heading);
 					if (typeof data?.body === "string") setBody(data.body);
 				}
 			})
@@ -30,7 +32,7 @@ export function About() {
 		<section className="bd-section bd-section--narrow" id="about">
 			<div className="bd-section__lead">
 				<span className="bd-section__eyebrow">About</span>
-				<h2 className="bd-section__title">Built around how you actually work.</h2>
+				<h2 className="bd-section__title">{heading}</h2>
 			</div>
 			<p style={{ color: "var(--text)", fontSize: "1.05rem", textAlign: "center" }}>
 				{body ??

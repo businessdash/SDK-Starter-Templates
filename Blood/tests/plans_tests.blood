@@ -1,0 +1,142 @@
+/// The plans page, buying a plan and the paywall, against a stand-in for
+/// Business Dash.
+namespace web
+
+const PAID_WORDS: str = "thank you for being one"
+const LET_IN: str = "{\"allowed\":true,\"reason\":\"plan\"}"
+const NOT_IN: str = "{\"allowed\":false,\"reason\":\"upgrade\"}"
+
+/// How many calls went to `path`.
+fn calls_to(path: str) -> u64 needs { http.ClientStubCtrl } {
+    let n: u64 = 0
+    for r in http.ClientStubCtrl.requests() { if r.url.contains(path) { n += 1 } }
+    n
+}
+
+/// Every kind of price, from the SDK's own cases.
+fn real_plans() -> str needs { std.sys.Fs } {
+    let file = js.parse((try std.sys.Fs.read_text("tests/fixtures/plans-parity.json")).ok() ?? "") ?? .Null
+    js.obj().with("items", file.k("cases").at(2).k("items").own()).json()
+}
+
+fn paywall_says(status: u16, body: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.clear_routes()
+    http.ClientStubCtrl.on_get("${AT}customer-portal/paywall", status, body)
+}
+
+test "the plans page shows what the SDK shows, case by case" {
+    provide { std.sys.SystemFs } {
+        let file = js.parse(std.sys.Fs.read_text("tests/fixtures/plans-parity.json")?) ?? .Null
+        let wrong: Vec<str> = []
+        let ran: u64 = 0
+        for c in file.k("cases").items() {
+            let got = bd.plans.page(c.k("items").items(), c.k("period").s())
+            if !js.same(got.r(), c.k("page"), 0.0) { wrong.push("${c.k("name").s()}\n  gave ${got.json()}\n  want ${c.k("page").own().json()}") }
+            ran += 1
+        }
+        let report = std.text.join(wrong, "\n")
+        assert report == ""
+        assert ran == file.k("cases").len() && ran >= 5
+    }
+}
+
+test "samples until a plan is published, and never when the plans can't be read" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(webhook_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            let broken: Vec<(u16, str)> = [(500, "{}"), (403, "{}"), (200, "{\"odd\":true}")]
+            for b in broken {
+                http.ClientStubCtrl.clear_routes()
+                http.ClientStubCtrl.on_get("${AT}subscriptions", b.0, b.1)
+                let page = seen(http.call_exchange(http.TestReq.get("/subscriptions")))
+                assert has_all(page, ["We couldn't load the plans"]) && !page.contains("sample plans") && !page.contains("$$49.00")
+            }
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}subscriptions", 200, "{\"items\":[]}")
+            let monthly = seen(http.call_exchange(http.TestReq.get("/subscriptions")))
+            assert has_all(monthly, ["These are sample plans.", "$$49.00", "14-day free trial", "Sample plan</button>", "Compare plans", "</table>"]) && !monthly.contains("/checkout")
+            let yearly = seen(http.call_exchange(http.TestReq.get("/subscriptions?billing=year")))
+            assert yearly.contains("$$490.00") && !yearly.contains("$$49.00")
+
+            // The first real plan shows on the next visit, though answers are kept.
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}subscriptions", 200, real_plans())
+            let real = seen(http.call_exchange(http.TestReq.get("/subscriptions")))
+            assert has_all(real, ["One &lt;van&gt; &amp; a phone.", "Recommended", "50% off for 3 months", "plus $$5.00 per rep, at least 3", "Coming soon", "value=\"p2m\"", "$$129.00", "/3 months", "value=\"p2q\"", "$$999.00", "value=\"p2l\"", "action=\"/subscriptions/p2/checkout\"", "Compare plans", "<td><span class=\"plan-tag\">Coming soon</span></td>"]) && !real.contains("sample")
+            assert has_all(seen(http.call_exchange(http.TestReq.get("/subscriptions?billing=year"))), ["value=\"p2y\"", "aria-current=\"true\""])
+        }
+    }
+}
+
+test "a plan's checkout goes out as the customer, with the price they chose" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let path = "/subscriptions/p2/checkout"
+        let form = "priceId=p2y&billing=year&amountCents=1"
+        let sign_in_first = "/my-account?next=%2Fsubscriptions%3Fbilling%3Dyear"
+        provide { Direct } {
+            http.ClientStubCtrl.on_post("${AT}subscriptions/p2/checkout", 200, "{\"stripeUrl\":\"https://pay.test/1\"}")
+            assert went(http.call_exchange(form_post(path, form))) == sign_in_first
+            assert http.call_exchange(http.TestReq.post(path).host("shop.test").header("Origin", "https://evil.test").header("Cookie", "bd_session=t").header("Content-Type", "application/x-www-form-urlencoded").body_text(form)).status == 403
+            assert calls_to("/checkout") == 0
+
+            let go = http.call_exchange(sending(path, form))
+            assert go.status == 303 && went(go) == "https://pay.test/1"
+            assert sent_to("subscriptions/p2/checkout").json() == "{\"priceId\":\"p2y\",\"successUrl\":\"https://shop.test/subscriptions?billing=year&status=success\",\"cancelUrl\":\"https://shop.test/subscriptions?billing=year&status=cancelled\"}"
+            for r in http.ClientStubCtrl.requests() { if r.url.contains("/checkout") { assert r.headers.get("x-bd-session-token") == .Some("cust_secret") } }
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_post("${AT}subscriptions/p2/checkout", 401, "{}")
+            assert went(http.call_exchange(sending(path, form))) == sign_in_first
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_post("${AT}subscriptions/p2/checkout", 409, "{\"message\":\"You already have this plan.\"}")
+            let held = http.call_exchange(sending(path, form))
+            assert held.status == 422 && has_all(seen(held), ["You already have this plan."])
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_post("${AT}subscriptions/p2/checkout", 400, "{\"error\":\"invalid_request\"}")
+            let refused = seen(http.call_exchange(sending(path, form)))
+            assert has_all(refused, ["We couldn't start your checkout."]) && !refused.contains("invalid_request")
+        }
+    }
+}
+
+test "the members page: signed out, without a plan, with one, and closed when nobody can say" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            let out = http.call_exchange(http.TestReq.get("/members?a=1"))
+            assert out.status == 303 && went(out) == "/my-account?next=%2Fmembers%3Fa%3D1" && !text_of(out).contains(PAID_WORDS)
+            assert page_requests().len() == 0
+
+            paywall_says(401, "{}")
+            assert went(http.call_exchange(mine("/members"))) == "/my-account?next=%2Fmembers"
+
+            let odd: Vec<(u16, str)> = [(500, "{}"), (200, "{\"allowed\":\"yes\"}"), (200, "{\"allowed\":1}"), (200, "{}"), (200, "<html>"), (200, "{\"available\":false,\"reason\":\"payment_required\"}")]
+            for o in odd {
+                paywall_says(o.0, o.1)
+                let shut = http.call_exchange(mine("/members"))
+                assert shut.status == 503 && has_all(seen(shut), ["We couldn't check your plan"]) && !seen(shut).contains(PAID_WORDS)
+            }
+
+            paywall_says(200, NOT_IN)
+            let no = http.call_exchange(mine("/members"))
+            assert no.status == 303 && went(no) == "/subscriptions" && !text_of(no).contains(PAID_WORDS)
+
+            // They have just paid: a no isn't kept.
+            paywall_says(200, LET_IN)
+            let yes = http.call_exchange(mine("/members"))
+            assert yes.status == 200 && yes.header("cache-control") == .Some("no-store") && seen(yes).contains(PAID_WORDS)
+
+            // A yes is, for this customer and this name only.
+            paywall_says(200, NOT_IN)
+            let before = calls_to("customer-portal/paywall")
+            assert http.call_exchange(mine("/members")).status == 200
+            assert calls_to("customer-portal/paywall") == before
+            assert http.call_exchange(http.TestReq.get("/members").header("Cookie", "bd_session=another")).status == 303
+            assert bd.paywall(.Some("cust_secret"), "").allowed
+            assert bd.paywall(.Some("cust_secret"), "pro").reason == "upgrade"
+            assert calls_to("customer-portal/paywall?name=pro") == 1
+            assert bd.paywall(.None, "").reason == "sign_in"
+            assert !bd.paywall_fresh(.Some("cust_secret"), "").allowed && !bd.paywall(.Some("cust_secret"), "").allowed
+            for r in page_requests() { assert r.headers.get("x-bd-session-token").is_some() }
+        }
+    }
+}

@@ -28,11 +28,13 @@ actor BdCache {
     ///
     /// Only successes are cached — a failed read must not pin an error in
     /// place for the whole TTL. On any failure the caller gets `fallback`, so
-    /// a page renders local content instead of 500ing.
+    /// a page renders local content instead of 500ing. `keep` can turn down an
+    /// answer that shouldn't be kept.
     func fetch<T: Codable & Sendable>(
         _ key: String,
         tags: [String],
         fallback: T,
+        keep: (T) -> Bool = { _ in true },
         load: () async throws -> T
     ) async -> T {
         if let entry = entries[key], entry.expiresAt > Date(),
@@ -42,7 +44,7 @@ actor BdCache {
 
         do {
             let value = try await load()
-            if let data = try? JSONEncoder().encode(value) {
+            if keep(value), let data = try? JSONEncoder().encode(value) {
                 entries[key] = Entry(value: data, expiresAt: Date().addingTimeInterval(ttl))
                 for tag in tags { keysByTag[tag, default: []].insert(key) }
             }

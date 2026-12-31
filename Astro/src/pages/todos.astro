@@ -39,9 +39,9 @@ const result = await listTodosWithImages(session?.token ?? null);
 			<h2 class="bd-section__title">Todos</h2>
 			<p class="bd-section__sub">
 				Rows live in your org's custom database — two related collections
-				(<code>todos</code> + <code>todoImages</code>) declared in
-				<code>bd.data-model.config.ts</code>, read via
-				<code>dataModel.listRecords</code>, created through the generated
+				(<code>todos</code> + <code>todoImages</code>) declared in{" "}
+				<code>bd.data-model.config.ts</code>, read via{" "}
+				<code>dataModel.listRecords</code>, created through the generated{" "}
 				<code>todo-form</code>.
 			</p>
 		</div>
@@ -70,7 +70,7 @@ const result = await listTodosWithImages(session?.token ?? null);
 			) : (
 				<ul class="todos-list">
 					{result.todos.map((todo) => (
-						<li class="bd-card">
+						<li class="bd-card" style="padding: 1.25rem;">
 							<div class="todos-item__head">
 								<span class="bd-badge">{todo.done ? "Done" : "Open"}</span>
 								<h3>{todo.title}</h3>
@@ -105,7 +105,7 @@ const result = await listTodosWithImages(session?.token ?? null);
 				<div class="bd-section__lead">
 					<h2 class="bd-section__title">Add a todo</h2>
 				</div>
-				<div class="bd-card" data-bd-todo-form data-slug={TODO_FORM_SLUG} />
+				<div class="bd-card contact" data-bd-todo-form data-slug={TODO_FORM_SLUG} />
 			</section>
 		) : null
 	}
@@ -142,7 +142,7 @@ const result = await listTodosWithImages(session?.token ?? null);
 	.todos-item__images span {
 		display: block;
 		font-size: 0.8rem;
-		opacity: 0.7;
+		color: var(--text-muted);
 	}
 </style>
 
@@ -197,8 +197,7 @@ const result = await listTodosWithImages(session?.token ?? null);
 		form.setAttribute("slug", mount.dataset.slug ?? "todo-form");
 		form.setAttribute("submit-label", "Add todo");
 		form.setAttribute("auto-complete", "false");
-		form.className = mount.className;
-		mount.replaceWith(form);
+		mount.append(form);
 
 		// The row exists server-side on success — reload so the list re-reads
 		// (leaving the confirmation visible for a beat first).

@@ -4,6 +4,11 @@
 	import { page } from '$app/state';
 	import Header from '#lib/components/bd/Header.svelte';
 	import Footer from '#lib/components/bd/Footer.svelte';
+	import { jobGroups, jobLine, jobName, jobsNotice } from '#lib/account-work.ts';
+	// [bd:subscriptions]
+	import { createPaywall } from '@businessdash/sdk/svelte';
+	import { shortDate } from '#lib/account-work.ts';
+	// [/bd:subscriptions]
 	import type { ActionData, PageData } from './$types';
 	import type { ReviewState } from './+page.server';
 	// [bd:subscriptions]
@@ -18,6 +23,7 @@
 	const review = $derived(form?.review as ReviewState | undefined);
 	const user = $derived(data.session?.user);
 	const work = $derived(data.work);
+	const notice = $derived(jobsNotice(work));
 	const start = $derived(
 		page.url.searchParams.get('start') === 'create' ? 'createAccount' : 'signIn'
 	);
@@ -31,6 +37,10 @@
 	// [bd:subscriptions]
 	const planChange = $derived(form?.planChange as PlanChangeState | undefined);
 	const plan = $derived(data.plan?.subscription ?? null);
+	// One answer for the whole site, kept in the browser, and asked again when
+	// the customer comes back from checkout.
+	const access = createPaywall();
+	const isMember = $derived($access?.allowed ?? plan?.hasAccess ?? false);
 	// What just happened wins over the stored status, which lags until the
 	// payment provider confirms.
 	const cancelPending = $derived(
@@ -39,16 +49,7 @@
 	const accessUntil = $derived(
 		(planChange?.status === 'ok' ? planChange.accessUntil : null) ?? plan?.expiresAt ?? null
 	);
-	function formatDate(iso: string): string {
-		return new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date(iso));
-	}
 	// [/bd:subscriptions]
-
-	function displayName(): string {
-		if (!user) return '';
-		const name = [user.firstName, user.lastName].filter(Boolean).join(' ');
-		return name || user.email || 'there';
-	}
 </script>
 
 <svelte:head><title>My account</title></svelte:head>
@@ -80,7 +81,12 @@
 	{:else}
 		<div class="bd-section__lead" style="text-align: left;">
 			<span class="bd-section__eyebrow">Account</span>
-			<h1 class="bd-section__title">Welcome back, {displayName()}.</h1>
+			<h1 class="bd-section__title">My account</h1>
+			<p class="bd-section__sub" style="margin: 0;">
+				{user?.firstName
+					? `Welcome back, ${user.firstName}.`
+					: 'Your jobs, quotes, and invoices live here.'}
+			</p>
 		</div>
 
 		<div class="bd-card account-card">
@@ -94,33 +100,13 @@
 				<a class="bd-btn bd-btn--ghost" href="/api/bd-auth/sign-out">Sign out</a>
 			</div>
 
-			{#if work}
-				{#if work.unlinked}
-					<p class="account-note">
-						Your account isn't linked to a customer record yet. Once we connect your email to a
-						project, your jobs and invoices will appear here.
-					</p>
-				{:else}
-					<div class="account-stats">
-						<div><span>{work.summary.openJobCount}</span>Open jobs</div>
-						<div><span>{work.summary.pendingQuoteCount}</span>Pending quotes</div>
-						<div><span>{work.summary.unpaidInvoiceCount}</span>Unpaid invoices</div>
-						<div><span>{work.summary.awaitingSignatureCount}</span>Awaiting signature</div>
-					</div>
-					{#if work.jobs.length > 0}
-						<div class="account-jobs">
-							<h3>Recent jobs</h3>
-							<ul>
-								{#each work.jobs.slice(0, 5) as job (job.id)}
-									<li>
-										<strong>{job.name ?? 'Job'}</strong>
-										<span class="bd-badge">{job.status}</span>
-									</li>
-								{/each}
-							</ul>
-						</div>
-					{/if}
-				{/if}
+			{#if work && !work.unlinked}
+				<div class="account-stats">
+					<div><span>{work.summary.openJobCount}</span>Open jobs</div>
+					<div><span>{work.summary.pendingQuoteCount}</span>Pending quotes</div>
+					<div><span>{work.summary.unpaidInvoiceCount}</span>Unpaid invoices</div>
+					<div><span>{work.summary.awaitingSignatureCount}</span>Awaiting signature</div>
+				</div>
 			{/if}
 		</div>
 
@@ -137,7 +123,7 @@
 				{:else if cancelPending}
 					<p class="account-note">
 						It won't renew. You keep everything{accessUntil
-							? ` until ${formatDate(accessUntil)}`
+							? ` until ${shortDate(accessUntil)}`
 							: ''}.
 					</p>
 					<form method="POST" action="?/resumePlan" use:enhance>
@@ -145,7 +131,7 @@
 					</form>
 				{:else}
 					<p class="account-note">
-						{accessUntil ? `Renews ${formatDate(accessUntil)}.` : 'Renews automatically.'}
+						{accessUntil ? `Renews ${shortDate(accessUntil)}.` : 'Renews automatically.'}
 					</p>
 					<form method="POST" action="?/cancelPlan" use:enhance>
 						<button class="bd-btn bd-btn--ghost" type="submit">Cancel plan</button>
@@ -153,6 +139,10 @@
 				{/if}
 			{:else}
 				<p class="account-note">You don't have a plan yet.</p>
+			{/if}
+			{#if isMember}
+				<a class="bd-btn bd-btn--ghost" href="/members" style="align-self: flex-start;">Members</a>
+			{:else}
 				<a class="bd-btn" href="/store/subscriptions" style="align-self: flex-start;">See plans</a>
 			{/if}
 			{#if planChange?.status === 'error'}
@@ -161,48 +151,69 @@
 		</div>
 		<!-- [/bd:subscriptions] -->
 
-		<div class="bd-card account-card">
-			<h3>Leave a review</h3>
-			{#if review?.status === 'success'}
-				<div class="account-msg account-msg--ok">{review.message}</div>
-			{:else}
-				<form method="POST" action="?/submitReview" use:enhance class="review-form">
-					<div>
-						<label class="bd-label" for="rating">Rating (1–5)</label>
-						<input
-							class="bd-input"
-							id="rating"
-							name="rating"
-							type="number"
-							min="1"
-							max="5"
-							value="5"
-							style="max-width: 6rem;"
-						/>
-						{#if review?.status === 'error' && review.fieldErrors?.rating}
-							<small style="color: var(--danger);">{review.fieldErrors.rating}</small>
-						{/if}
-					</div>
-					<div>
-						<label class="bd-label" for="title">Title (optional)</label>
-						<input class="bd-input" id="title" name="title" type="text" />
-					</div>
-					<div>
-						<label class="bd-label" for="body">Your review</label>
-						<textarea class="bd-textarea" id="body" name="body" required></textarea>
-						{#if review?.status === 'error' && review.fieldErrors?.body}
-							<small style="color: var(--danger);">{review.fieldErrors.body}</small>
-						{/if}
-					</div>
-					<button class="bd-btn" type="submit" style="align-self: flex-start;">
-						Submit review
-					</button>
-					{#if review?.status === 'error'}
-						<div class="account-msg account-msg--err">{review.message}</div>
-					{/if}
-				</form>
-			{/if}
-		</div>
+		{#if notice}
+			<div class="bd-empty">{notice}</div>
+		{:else}
+			{#each jobGroups(work?.jobs ?? []) as group (group.title)}
+				<section class="account__section">
+					<h2 class="account__sectionTitle">{group.title}</h2>
+					<ul class="account__list">
+						{#each group.jobs as job (job.id)}
+							{@const answer = review?.jobId === job.id ? review : undefined}
+							<li class="bd-card account-job">
+								<div class="account-job__head">
+									<div>
+										<h3>{jobName(job)}</h3>
+										<p class="account-job__meta">{jobLine(job)}</p>
+									</div>
+									<span class={['bd-badge', !group.completed && 'bd-badge--active']}>
+										{group.completed ? 'Completed' : 'In progress'}
+									</span>
+								</div>
+								<details class="account-job__review" open={answer !== undefined}>
+									<summary>★ Leave a review</summary>
+									{#if answer?.status === 'success'}
+										<p class="account-job__sent">{answer.message}</p>
+									{:else}
+										<form
+											method="POST"
+											action="?/submitReview"
+											use:enhance
+											class="account-job__form"
+										>
+											<input name="jobId" type="hidden" value={job.id} />
+											<label>
+												<span class="bd-label">Rating</span>
+												<select class="bd-select" name="rating">
+													{#each [5, 4, 3, 2, 1] as n (n)}
+														<option value={n}>{'★'.repeat(n)} ({n})</option>
+													{/each}
+												</select>
+											</label>
+											<label>
+												<span class="bd-label">Title (optional)</span>
+												<input class="bd-input" name="title" maxlength="200" />
+											</label>
+											<label>
+												<span class="bd-label">Your review</span>
+												<textarea class="bd-textarea" name="body" maxlength="5000" required
+												></textarea>
+											</label>
+											<button class="bd-btn" type="submit">Submit review</button>
+											{#if answer}
+												<p class="account-job__error">
+													{answer.fieldErrors.rating ?? answer.fieldErrors.body ?? answer.message}
+												</p>
+											{/if}
+										</form>
+									{/if}
+								</details>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/each}
+		{/if}
 		<p class="account-delete">
 			<a href="/api/bd-auth/delete-account">Delete my account</a>
 		</p>
@@ -260,36 +271,10 @@
 		font-weight: 800;
 		color: var(--title);
 	}
-	.account-jobs ul {
-		list-style: none;
-		padding: 0;
-		margin: 0.5rem 0 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-	.account-jobs li {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.75rem;
-		padding: 0.6rem 0.85rem;
-		border: 1px solid var(--border);
-		border-radius: 0.5rem;
-	}
-	.review-form {
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
 	.account-msg {
 		padding: 0.75rem 1rem;
 		border-radius: 0.5rem;
 		font-size: 0.9rem;
-	}
-	.account-msg--ok {
-		background: var(--success-bg);
-		color: var(--success);
 	}
 	.account-msg--err {
 		background: var(--danger-bg);

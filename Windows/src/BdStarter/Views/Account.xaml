@@ -1,0 +1,190 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:v="clr-namespace:BdStarter.Views"
+                    xmlns:core="clr-namespace:BdStarter;assembly=BdStarter.Core"
+                    xmlns:bd="clr-namespace:BusinessDash.Wpf;assembly=BusinessDash.Wpf">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Styles.xaml" />
+    <ResourceDictionary Source="Reviews.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <DataTemplate x:Key="Job">
+    <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+      <StackPanel>
+        <DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Margin="8,0,0,0">
+            <TextBlock Text="{Binding Job.Badge}" FontSize="12" />
+          </Border>
+          <TextBlock Text="{Binding Job.Title}" Style="{StaticResource Strong}" />
+        </DockPanel>
+        <TextBlock Text="{Binding Job.Details}" Style="{StaticResource Quiet}" Margin="0,4,0,12" />
+        <ContentControl Content="{Binding Writer}" Focusable="False" />
+      </StackPanel>
+    </Border>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type core:AccountScreen}">
+    <Grid>
+      <TextBlock v:Say.Text="{Binding Notice}" Style="{StaticResource Quiet}" Margin="16,8" />
+      <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Margin="16,8" Visibility="{Binding Checking, Converter={StaticResource ShowIf}}" />
+      <DockPanel Visibility="{Binding ShowsSignIn, Converter={StaticResource ShowIf}}">
+        <!-- Such as "Your sign-in has expired." after trying to delete. -->
+        <TextBlock DockPanel.Dock="Top" v:Say.Text="{Binding DeleteProblem}" Style="{StaticResource Problem}" Margin="16,8" />
+        <v:SignInHost />
+      </DockPanel>
+
+      <ScrollViewer Style="{StaticResource Page}" Visibility="{Binding ShowsAccount, Converter={StaticResource ShowIf}}">
+        <v:Column Max="1100">
+        <StackPanel>
+          <DockPanel>
+            <Button MinHeight="32" DockPanel.Dock="Right" Content="Sign out" Command="{Binding SignOutCommand}" VerticalAlignment="Top" />
+            <StackPanel>
+              <TextBlock Text="My account" FontSize="20" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock Text="{Binding Greeting}" Style="{StaticResource Body}" Margin="0,4,0,0" />
+              <TextBlock Text="{Binding SignedInAs}" Style="{StaticResource Quiet}" />
+            </StackPanel>
+          </DockPanel>
+          <!-- [bd:devicestore] -->
+          <Border Style="{StaticResource Card}" Margin="0,12,0,0" Visibility="{Binding ConfirmingSignOut, Converter={StaticResource ShowIf}}">
+            <StackPanel>
+              <TextBlock Text="Some of your changes haven't been sent yet" Style="{StaticResource Strong}" />
+              <TextBlock Text="They're saved on this device until you're back online. Signing out removes them." Style="{StaticResource Body}" />
+              <WrapPanel Margin="0,12,0,0">
+                <Button MinHeight="32" Content="Sign out and discard them" Command="{Binding DiscardCommand}" Margin="0,0,8,0" />
+                <Button MinHeight="32" Content="Cancel" Command="{Binding StayCommand}" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <!-- [/bd:devicestore] -->
+
+          <!-- The plan and the jobs, then the rest: beside them when there's room. -->
+          <v:TwoPanes Beside="{Binding App.Layout.TwoPanes}" FirstShare="0.6">
+          <StackPanel>
+          <!-- Seeing a plan and stopping it only: an app doesn't sell one. -->
+          <StackPanel Visibility="{Binding ShowsPlan, Converter={StaticResource ShowIf}}">
+            <TextBlock Text="Your plan" Style="{StaticResource Heading}" />
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource ShowIf}}">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Right" Style="{StaticResource Badge}">
+                      <TextBlock Text="{Binding Plan.Badge}" FontSize="12" />
+                    </Border>
+                    <TextBlock Text="{Binding Plan.Name}" Style="{StaticResource Strong}" />
+                  </DockPanel>
+                  <TextBlock Text="{Binding Plan.Note}" Style="{StaticResource Quiet}" Margin="0,4,0,0" />
+                  <Button MinHeight="32" Content="{Binding Plan.Action}" Command="{Binding PlanCommand}" IsEnabled="{Binding PlanIdle}" Margin="0,12,0,0"
+                          Visibility="{Binding CanChangePlan, Converter={StaticResource ShowIf}}" />
+                </StackPanel>
+                <TextBlock Text="{Binding NoPlan}" Style="{StaticResource Body}" Visibility="{Binding NoPlan, Converter={StaticResource ShowIf}}" />
+                <TextBlock v:Say.Text="{Binding PlanProblem}" Style="{StaticResource Problem}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <TextBlock Text="Loading your jobs…" Style="{StaticResource Quiet}" Margin="0,24,0,0"
+                     Visibility="{Binding LoadingJobs, Converter={StaticResource ShowIf}}" />
+          <TextBlock v:Say.Text="{Binding JobsNote}" Style="{StaticResource Body}" Margin="0,24,0,0" />
+          <Button MinHeight="32" Content="Try again" Command="{Binding RetryCommand}" Margin="0,8,0,0"
+                  Visibility="{Binding CanRetryJobs, Converter={StaticResource ShowIf}}" />
+          <StackPanel Visibility="{Binding HasCurrentJobs, Converter={StaticResource ShowIf}}">
+            <TextBlock Text="Current jobs" Style="{StaticResource Heading}" />
+            <ItemsControl ItemsSource="{Binding CurrentJobs}" ItemTemplate="{StaticResource Job}" Focusable="False" />
+          </StackPanel>
+          <StackPanel Visibility="{Binding HasPastJobs, Converter={StaticResource ShowIf}}">
+            <TextBlock Text="Past jobs" Style="{StaticResource Heading}" />
+            <ItemsControl ItemsSource="{Binding PastJobs}" ItemTemplate="{StaticResource Job}" Focusable="False" />
+          </StackPanel>
+          </StackPanel>
+          <StackPanel>
+          <TextBlock Text="My todos" Style="{StaticResource Heading}" />
+          <TextBlock Text="Only you see your todos. Your team sees them all in the dashboard." Style="{StaticResource Quiet}" Margin="0,0,0,8" />
+          <Button MinHeight="32" Content="Open my todos" Command="{Binding TodosCommand}" />
+
+          <TextBlock Text="Delete account" Style="{StaticResource Heading}" />
+          <TextBlock Text="Deletes your account with us. Records of past orders and invoices stay with us, as the law asks."
+                     Style="{StaticResource Quiet}" Margin="0,0,0,8" />
+          <Button MinHeight="32" Content="Delete account" Command="{Binding AskToDeleteCommand}" IsEnabled="{Binding CanDelete}"
+                  Visibility="{Binding ConfirmingDelete, Converter={StaticResource ShowIf}, ConverterParameter=not}" />
+          <Border Style="{StaticResource Card}" Visibility="{Binding ConfirmingDelete, Converter={StaticResource ShowIf}}">
+            <StackPanel>
+              <TextBlock Text="Delete your account?" Style="{StaticResource Strong}" />
+              <TextBlock Text="Your profile, saved settings and cart are deleted and you're signed out. This can't be undone."
+                         Style="{StaticResource Body}" />
+              <WrapPanel Margin="0,12,0,0">
+                <Button MinHeight="32" Content="Delete account" Command="{Binding DeleteCommand}" Margin="0,0,8,0" />
+                <Button MinHeight="32" Content="Cancel" Command="{Binding KeepCommand}" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="Deleting…" Style="{StaticResource Quiet}" Margin="0,8,0,0" Visibility="{Binding Deleting, Converter={StaticResource ShowIf}}" />
+          <TextBlock v:Say.Text="{Binding DeleteProblem}" Style="{StaticResource Problem}" />
+          </StackPanel>
+          </v:TwoPanes>
+        </StackPanel>
+        </v:Column>
+      </ScrollViewer>
+    </Grid>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type core:TodosScreen}">
+    <ItemsControl Style="{StaticResource PageList}" ItemsSource="{Binding Page}">
+      <ItemsControl.Resources>
+        <DataTemplate DataType="{x:Type core:PageHead}">
+          <v:Column Max="640" DataContext="{Binding Screen}">
+            <StackPanel>
+            <TextBlock Text="Only you see your todos. Your team sees them all in the dashboard." Style="{StaticResource Quiet}" />
+            <Label Content="New _todo" Target="{Binding ElementName=TodoBox}" Padding="0,16,0,4" />
+            <DockPanel>
+              <Button MinHeight="32" DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" Margin="8,0,0,0" />
+              <Button MinHeight="44" DockPanel.Dock="Right" Content="Add" Style="{DynamicResource AccentButtonStyle}" Command="{Binding AddCommand}"
+                      IsEnabled="{Binding CanAdd}" Margin="8,0,0,0" />
+              <TextBox MinHeight="32" x:Name="TodoBox" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}">
+                <TextBox.InputBindings>
+                  <KeyBinding Key="Enter" Command="{Binding AddCommand}" />
+                </TextBox.InputBindings>
+              </TextBox>
+            </DockPanel>
+            <TextBlock v:Say.Text="{Binding Problem}" Style="{StaticResource Problem}" />
+            <!-- [bd:devicestore] -->
+            <TextBlock Text="You're offline. These are the todos saved on this device; new ones are sent when you're back online."
+                       Style="{StaticResource Quiet}" Margin="0,12,0,0" Visibility="{Binding ShowingSavedCopy, Converter={StaticResource ShowIf}}" />
+            <!-- [/bd:devicestore] -->
+            <TextBlock Text="Loading…" Style="{StaticResource Quiet}" Margin="0,16,0,0" Visibility="{Binding Loading, Converter={StaticResource ShowIf}}" />
+            <TextBlock Text="No todos yet." Style="{StaticResource Quiet}" Margin="0,16,0,0" Visibility="{Binding IsEmpty, Converter={StaticResource ShowIf}}" />
+            </StackPanel>
+          </v:Column>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type core:Todo}">
+          <v:Column Max="640">
+              <StackPanel Margin="0,0,0,12">
+                <DockPanel>
+                  <bd:BdIcon Svg="{x:Static core:Icons.Done}" Size="16" DockPanel.Dock="Left" Margin="0,0,8,0"
+                             Visibility="{Binding Done, Converter={StaticResource ShowIf}}" />
+                  <TextBlock Text="{Binding Title}" TextWrapping="Wrap" AutomationProperties.Name="{Binding Spoken}" />
+                </DockPanel>
+                <!-- [bd:devicestore] -->
+                <TextBlock Text="{Binding Waiting}" Style="{StaticResource Quiet}" FontSize="12"
+                           Visibility="{Binding Waiting, Converter={StaticResource ShowIf}}" />
+                <StackPanel Visibility="{Binding Refused, Converter={StaticResource ShowIf}}">
+                  <TextBlock Text="{Binding Refusal}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                  <WrapPanel Margin="0,4,0,0">
+                    <Button MinHeight="32" Content="Try again" Margin="0,0,8,0" CommandParameter="{Binding}" AutomationProperties.Name="{Binding RetrySpoken}"
+                            Command="{Binding DataContext.RetryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                    <Button MinHeight="32" Content="Remove" CommandParameter="{Binding}" AutomationProperties.Name="{Binding RemoveSpoken}"
+                            Command="{Binding DataContext.DiscardCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                  </WrapPanel>
+                </StackPanel>
+                <!-- [/bd:devicestore] -->
+              </StackPanel>
+          </v:Column>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type core:PageFoot}">
+          <v:Column Max="640" DataContext="{Binding Screen}">
+            <Border />
+          </v:Column>
+        </DataTemplate>
+      </ItemsControl.Resources>
+    </ItemsControl>
+  </DataTemplate>
+</ResourceDictionary>

@@ -40,7 +40,7 @@ class OptionValue {
   final String titleId;
   final String value;
 
-  /// Dollars, added to the option total.
+  /// Dollars added to the style's price. 0 for a choice that's only noted.
   final double price;
   final int? stock;
   final bool available;
@@ -334,7 +334,9 @@ class ProductView {
           id: _text(option['id']),
           titleId: _text(option['crossVariantTitleId']),
           value: _text(option['value']),
-          price: _num(option['price']) ?? 0,
+          price: _text(option['pricingBehavior']) == 'note'
+              ? 0
+              : _num(option['price']) ?? 0,
           stock: stock,
           available: option['isLive'] != false && stock != 0,
         );
@@ -435,7 +437,7 @@ class ProductView {
       if (release != null) {
         return ProductPrice(amount: release, from: false, ready: false);
       }
-      var lowest = 0.0;
+      var lowest = variant.price ?? 0.0;
       for (final group in groups) {
         final open = group.values
             .where((value) => value.available)
@@ -449,8 +451,9 @@ class ProductView {
     }
     final stocks = picks.map((pick) => pick!.stock).whereType<int>();
     return ProductPrice(
-      amount:
-          release ?? picks.fold<double>(0, (sum, pick) => sum + pick!.price),
+      amount: release ??
+          picks.fold<double>(
+              variant.price ?? 0, (sum, pick) => sum + pick!.price),
       from: false,
       stock: stocks.isEmpty ? null : stocks.reduce((a, b) => a < b ? a : b),
       ready: true,

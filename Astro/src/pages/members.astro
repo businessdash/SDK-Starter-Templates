@@ -1,0 +1,30 @@
+---
+// [bd-file:subscriptions]
+/**
+ * A page for customers with a plan. For one plan or unlock, put its key where
+ * `null` is. Everything below the check is only sent to them.
+ */
+import Layout from "../layouts/Layout.astro";
+import { checkPaywall } from "../lib/bd-portal";
+
+export const prerender = false;
+
+const access = await checkPaywall(Astro.cookies, null, "/members");
+if (!access.allowed) return Astro.redirect(access.href);
+Astro.response.headers.set("Cache-Control", "private, no-store");
+---
+
+<Layout title="Members — Your Business">
+	<section class="bd-section bd-section--narrow">
+		<div class="bd-section__lead">
+			<h1 class="bd-section__title">Members</h1>
+		</div>
+		<p>
+			Thank you for being a member. Only customers with a plan can see this
+			page.
+		</p>
+		<p>
+			You can see or cancel your plan in <a href="/my-account">your account</a>.
+		</p>
+	</section>
+</Layout>

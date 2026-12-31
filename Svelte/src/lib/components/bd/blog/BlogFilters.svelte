@@ -80,4 +80,21 @@
 		background: var(--accent-bg);
 		color: var(--accent);
 	}
+	.blog-filters ul,
+	.blog-filters li {
+		min-width: 0;
+	}
+	.blog-filters a {
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.blog-filters a {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			min-width: 2.75rem;
+			min-height: 2.75rem;
+		}
+	}
 </style>

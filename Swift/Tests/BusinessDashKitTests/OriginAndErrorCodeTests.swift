@@ -24,6 +24,7 @@ struct OriginAndErrorCodeTests {
         #expect(request.url?.path == "/api/package/v1/customer-portal/unlocks")
         #expect(request.value(forHTTPHeaderField: "Origin") == "https://zude.app")
         #expect(request.value(forHTTPHeaderField: "X-BD-Session-Token") == "tok")
+        #expect(request.value(forHTTPHeaderField: "X-BD-Client") == "swift/1")
     }
 
     @Test("No origin, none sent; an empty one counts as none")

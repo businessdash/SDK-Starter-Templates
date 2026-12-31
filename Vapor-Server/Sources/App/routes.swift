@@ -11,7 +11,13 @@ func routes(_ app: Application) throws {
     app.get("reviews", use: ReviewsController.page)
     // Writing a review, for signed-in customers (JSON, from <bd-review-writer>).
     app.on(.POST, "reviews", "write", body: .collect(maxSize: "64kb"), use: ReviewsController.write)
-    app.get("subscriptions", use: PageController.subscriptions)
+    // Google Business Profile posts, from the home page's bundle.
+    app.get("updates", use: UpdatesController.page)
+    app.get("subscriptions", use: PlansController.page)
+    app.post("subscriptions", ":id", "checkout", use: PlansController.checkout)
+    // For paying customers only. `Paywall()` lets in any plan; name one with
+    // `Paywall("pro")` (a plan's key or id). Group any routes you sell access to.
+    app.grouped(Paywall()).get("members", use: PlansController.members)
     app.get("todos", use: PageController.todos)
 
     // Programmatic SEO — one template, N variants, copy owned by the dashboard.
@@ -37,10 +43,18 @@ func routes(_ app: Application) throws {
     // (SignInController): password, emailed codes, Google / Apple / GitHub /
     // Discord links — WorkOS underneath, through BD's customer routes.
     app.get("my-account", use: AccountController.page)
+    // The dashboard's forms: the plan, and a review of a job or the business.
+    app.post("my-account", "plan", use: AccountController.changePlan)
+    app.on(.POST, "my-account", "review", body: .collect(maxSize: "64kb"), use: AccountController.review)
     app.post("my-account", "sign-in", use: SignInController.submit)
     app.post("my-account", "sign-in", "check", use: SignInController.check)
     app.on(.GET, "api", "bd-auth", "customer", "**", use: AccountController.customer)
     app.on(.POST, "api", "bd-auth", "customer", "**", body: .collect(maxSize: "64kb"), use: AccountController.customer)
+    // Beta sign-up and the business's logos as JSON, for the SDK's
+    // createBetaSignup and <bd-logo>. Pages here use BdAccess and #bdLogo.
+    app.get("api", "bd-auth", "access", ":program", use: AccessController.show)
+    app.on(.POST, "api", "bd-auth", "access", ":program", body: .collect(maxSize: "16kb"), use: AccessController.apply)
+    app.get("api", "bd-auth", "branding", use: AccessController.branding)
     app.get("api", "bd-auth", "sign-out", use: AccountController.signOut)
     app.post("api", "bd-auth", "sign-out", use: AccountController.signOut)
     app.get("api", "bd-auth", "delete-account", use: AccountController.deleteAccount)

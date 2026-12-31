@@ -67,3 +67,23 @@ struct BdAPITests {
         #expect(list.count == 1)
     }
 }
+
+/// The starter version sent with every request, from businessdash.json.
+struct ClientHeaderTests {
+    private func token(for json: String?) throws -> String {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try json?.write(toFile: path, atomically: true, encoding: .utf8)
+        return BdClient.starterToken(in: path)
+    }
+
+    @Test func namesTheStarterVersion() throws {
+        #expect(try token(for: #"{"starter":"vapor","version":"1.2.0"}"#) == " starter-vapor/1.2.0")
+    }
+
+    @Test func saysNothingWithoutAGoodRecord() throws {
+        #expect(try token(for: nil) == "")
+        #expect(try token(for: "{ not json") == "")
+        #expect(try token(for: #"{"version":"1.2.0\r\nX-Evil: 1"}"#) == "")
+    }
+}

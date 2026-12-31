@@ -654,14 +654,20 @@ class _BdQuizState extends State<BdQuiz> {
 
   Widget _progress(_Look look, BdQuizProgress progress) => Column(
         children: [
-          Row(
-            children: [
-              Expanded(
-                  child: Text(progress.position, style: look.text.labelLarge)),
-              if (progress.note case final note?)
-                Text(note,
-                    style: look.text.labelMedium?.copyWith(color: look.muted)),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                Text(progress.position, style: look.text.labelLarge),
+                if (progress.note case final note?)
+                  Text(note,
+                      style:
+                          look.text.labelMedium?.copyWith(color: look.muted)),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           look.bar(progress.percent, look.primary),

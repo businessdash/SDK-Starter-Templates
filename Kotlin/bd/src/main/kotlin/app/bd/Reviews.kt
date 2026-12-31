@@ -84,13 +84,13 @@ public object Reviews {
     public fun date(iso: String?): String = PostHtml.formatDate(iso, short = true)
 
     /** A review ready to send, or what to fix first. */
-    public fun check(rating: Int, title: String? = null, body: String): ReviewCheck {
+    public fun check(rating: Int, title: String? = null, body: String, jobId: String? = null): ReviewCheck {
         if (rating !in 1..5) return ReviewCheck(error = "Choose a rating from 1 to 5 stars.")
         val text = body.trim()
         if (text.isEmpty()) return ReviewCheck(error = "Write a few words about your experience.")
         if (text.length > MAX_LENGTH) return ReviewCheck(error = "Reviews are up to 5,000 characters.")
         val heading = title?.trim().orEmpty().take(MAX_TITLE_LENGTH)
-        return ReviewCheck(review = ReviewInput(rating, heading.ifEmpty { null }, text))
+        return ReviewCheck(review = ReviewInput(rating, heading.ifEmpty { null }, text, jobId))
     }
 
     private val WEB_URL = Regex("^https?://([^/?#]*)", RegexOption.IGNORE_CASE)
@@ -107,12 +107,14 @@ public data class ReviewSummary(
 /** One bar: how many reviews gave [stars], and their [share] of all counted (0 to 1). */
 public data class StarBar(val stars: Int, val count: Int, val share: Double)
 
-/** A review to post to `customer-portal/reviews`. A null title is left out. */
+/** A review to post to `customer-portal/reviews`. What's null is left out. */
 @Serializable
 public data class ReviewInput(
     val rating: Int,
     val title: String? = null,
     val body: String,
+    /** Ties the review to one of the customer's jobs. */
+    val jobId: String? = null,
 )
 
 public data class ReviewCheck(

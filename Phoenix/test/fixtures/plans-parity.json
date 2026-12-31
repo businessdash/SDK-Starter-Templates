@@ -1,0 +1,1664 @@
+{
+	"note": "What the Business Dash SDK's planPage answers for the same plans (locale en-US). Fix a difference in this starter's code, not here.",
+	"cases": [
+		{
+			"name": "samples, monthly",
+			"items": [],
+			"period": null,
+			"page": {
+				"plans": [
+					{
+						"id": "sample-starter",
+						"name": "Starter",
+						"tagline": "For trying things out",
+						"description": "The essentials for one person getting set up.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "sample-starter-month",
+							"label": "Monthly",
+							"amount": "$19.00",
+							"per": "/month",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "1 user",
+								"comingSoon": false
+							},
+							{
+								"text": "Core features",
+								"comingSoon": false
+							},
+							{
+								"text": "Email support",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "sample-pro",
+						"name": "Pro",
+						"tagline": "For growing teams",
+						"description": "More room, more people and faster help.",
+						"imageUrl": null,
+						"isFeatured": true,
+						"trial": "14-day free trial",
+						"perPerson": null,
+						"price": {
+							"id": "sample-pro-month",
+							"label": "Monthly",
+							"amount": "$49.00",
+							"per": "/month",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "10 users",
+								"comingSoon": false
+							},
+							{
+								"text": "Core features",
+								"comingSoon": false
+							},
+							{
+								"text": "Advanced reports",
+								"comingSoon": false
+							},
+							{
+								"text": "Priority support",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "sample-lifetime",
+						"name": "Lifetime",
+						"tagline": "Pay once, keep it",
+						"description": "Everything in Pro with a single payment.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "sample-lifetime-once",
+							"label": "Lifetime",
+							"amount": "$999.00",
+							"per": " once",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "10 users",
+								"comingSoon": false
+							},
+							{
+								"text": "Core features",
+								"comingSoon": false
+							},
+							{
+								"text": "Advanced reports",
+								"comingSoon": false
+							},
+							{
+								"text": "Priority support",
+								"comingSoon": false
+							}
+						]
+					}
+				],
+				"isSample": true,
+				"period": "month",
+				"periods": [
+					{
+						"id": "month",
+						"label": "Monthly",
+						"selected": true
+					},
+					{
+						"id": "year",
+						"label": "Yearly",
+						"selected": false
+					}
+				],
+				"comparison": [
+					{
+						"text": "1 user",
+						"included": [
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Core features",
+						"included": [
+							true,
+							true,
+							true
+						]
+					},
+					{
+						"text": "Email support",
+						"included": [
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "10 users",
+						"included": [
+							false,
+							true,
+							true
+						]
+					},
+					{
+						"text": "Advanced reports",
+						"included": [
+							false,
+							true,
+							true
+						]
+					},
+					{
+						"text": "Priority support",
+						"included": [
+							false,
+							true,
+							true
+						]
+					}
+				]
+			}
+		},
+		{
+			"name": "samples, yearly",
+			"items": [],
+			"period": "year",
+			"page": {
+				"plans": [
+					{
+						"id": "sample-starter",
+						"name": "Starter",
+						"tagline": "For trying things out",
+						"description": "The essentials for one person getting set up.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "sample-starter-year",
+							"label": "Annual",
+							"amount": "$190.00",
+							"per": "/year",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "1 user",
+								"comingSoon": false
+							},
+							{
+								"text": "Core features",
+								"comingSoon": false
+							},
+							{
+								"text": "Email support",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "sample-pro",
+						"name": "Pro",
+						"tagline": "For growing teams",
+						"description": "More room, more people and faster help.",
+						"imageUrl": null,
+						"isFeatured": true,
+						"trial": "14-day free trial",
+						"perPerson": null,
+						"price": {
+							"id": "sample-pro-year",
+							"label": "Annual",
+							"amount": "$490.00",
+							"per": "/year",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "10 users",
+								"comingSoon": false
+							},
+							{
+								"text": "Core features",
+								"comingSoon": false
+							},
+							{
+								"text": "Advanced reports",
+								"comingSoon": false
+							},
+							{
+								"text": "Priority support",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "sample-lifetime",
+						"name": "Lifetime",
+						"tagline": "Pay once, keep it",
+						"description": "Everything in Pro with a single payment.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "sample-lifetime-once",
+							"label": "Lifetime",
+							"amount": "$999.00",
+							"per": " once",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "10 users",
+								"comingSoon": false
+							},
+							{
+								"text": "Core features",
+								"comingSoon": false
+							},
+							{
+								"text": "Advanced reports",
+								"comingSoon": false
+							},
+							{
+								"text": "Priority support",
+								"comingSoon": false
+							}
+						]
+					}
+				],
+				"isSample": true,
+				"period": "year",
+				"periods": [
+					{
+						"id": "month",
+						"label": "Monthly",
+						"selected": false
+					},
+					{
+						"id": "year",
+						"label": "Yearly",
+						"selected": true
+					}
+				],
+				"comparison": [
+					{
+						"text": "1 user",
+						"included": [
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Core features",
+						"included": [
+							true,
+							true,
+							true
+						]
+					},
+					{
+						"text": "Email support",
+						"included": [
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "10 users",
+						"included": [
+							false,
+							true,
+							true
+						]
+					},
+					{
+						"text": "Advanced reports",
+						"included": [
+							false,
+							true,
+							true
+						]
+					},
+					{
+						"text": "Priority support",
+						"included": [
+							false,
+							true,
+							true
+						]
+					}
+				]
+			}
+		},
+		{
+			"name": "every kind of price, monthly",
+			"items": [
+				{
+					"id": "p1",
+					"name": "Basic",
+					"tagline": "Start here",
+					"description": "One <van> & a phone.",
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [
+						{
+							"text": "Booking",
+							"comingSoon": false
+						},
+						{
+							"text": "Invoices",
+							"comingSoon": false
+						}
+					],
+					"prices": [
+						{
+							"id": "p1m",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 900,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p1y",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 9000,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					]
+				},
+				{
+					"id": "p2",
+					"name": "Crew",
+					"tagline": null,
+					"description": null,
+					"imageUrl": "https://img.test/crew.png",
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": 14,
+					"isFeatured": true,
+					"features": [
+						{
+							"text": "Booking",
+							"comingSoon": false
+						},
+						{
+							"text": "Route planner",
+							"comingSoon": true
+						}
+					],
+					"prices": [
+						{
+							"id": "p2q",
+							"label": "Quarterly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 3,
+							"amountCents": 12900,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p2m",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 4900,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": {
+								"description": "50% off for 3 months, then $49.00/month"
+							}
+						},
+						{
+							"id": "p2y",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 123456789,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p2l",
+							"label": "Lifetime",
+							"kind": "one_time",
+							"interval": null,
+							"intervalCount": 1,
+							"amountCents": 99900,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					],
+					"perUnit": {
+						"name": "rep",
+						"amountCents": 500,
+						"minimum": 3,
+						"basis": "added"
+					}
+				},
+				{
+					"id": "p3",
+					"name": "Forever",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": [
+						{
+							"id": "p3l",
+							"label": "Lifetime",
+							"kind": "one_time",
+							"interval": null,
+							"intervalCount": 1,
+							"amountCents": 50000,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p3w",
+							"label": "Weekly",
+							"kind": "recurring",
+							"interval": "week",
+							"intervalCount": 1,
+							"amountCents": 300,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					],
+					"highlights": [
+						"Invoices",
+						"Everything else"
+					],
+					"perUnit": {
+						"name": "employee",
+						"amountCents": 50000,
+						"minimum": 1,
+						"basis": "each"
+					}
+				},
+				{
+					"id": "p4",
+					"name": "Ask us",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": []
+				}
+			],
+			"period": "month",
+			"page": {
+				"plans": [
+					{
+						"id": "p1",
+						"name": "Basic",
+						"tagline": "Start here",
+						"description": "One <van> & a phone.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "p1m",
+							"label": "Monthly",
+							"amount": "$9.00",
+							"per": "/month",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "Booking",
+								"comingSoon": false
+							},
+							{
+								"text": "Invoices",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "p2",
+						"name": "Crew",
+						"tagline": null,
+						"description": null,
+						"imageUrl": "https://img.test/crew.png",
+						"isFeatured": true,
+						"trial": "14-day free trial",
+						"perPerson": "plus $5.00 per rep, at least 3",
+						"price": {
+							"id": "p2m",
+							"label": "Monthly",
+							"amount": "$49.00",
+							"per": "/month",
+							"promotion": "50% off for 3 months, then $49.00/month"
+						},
+						"otherPrices": [
+							{
+								"id": "p2q",
+								"label": "Quarterly",
+								"amount": "$129.00",
+								"per": "/3 months",
+								"promotion": null
+							},
+							{
+								"id": "p2l",
+								"label": "Lifetime",
+								"amount": "$999.00",
+								"per": " once",
+								"promotion": null
+							}
+						],
+						"features": [
+							{
+								"text": "Booking",
+								"comingSoon": false
+							},
+							{
+								"text": "Route planner",
+								"comingSoon": true
+							}
+						]
+					},
+					{
+						"id": "p3",
+						"name": "Forever",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": "$500.00 per employee",
+						"price": {
+							"id": "p3l",
+							"label": "Lifetime",
+							"amount": "$500.00",
+							"per": " once",
+							"promotion": null
+						},
+						"otherPrices": [
+							{
+								"id": "p3w",
+								"label": "Weekly",
+								"amount": "$3.00",
+								"per": "/week",
+								"promotion": null
+							}
+						],
+						"features": [
+							{
+								"text": "Invoices",
+								"comingSoon": false
+							},
+							{
+								"text": "Everything else",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "p4",
+						"name": "Ask us",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": null,
+						"otherPrices": [],
+						"features": []
+					}
+				],
+				"isSample": false,
+				"period": "month",
+				"periods": [
+					{
+						"id": "month",
+						"label": "Monthly",
+						"selected": true
+					},
+					{
+						"id": "year",
+						"label": "Yearly",
+						"selected": false
+					}
+				],
+				"comparison": [
+					{
+						"text": "Booking",
+						"included": [
+							true,
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Invoices",
+						"included": [
+							true,
+							false,
+							true,
+							false
+						]
+					},
+					{
+						"text": "Route planner",
+						"included": [
+							false,
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Everything else",
+						"included": [
+							false,
+							false,
+							true,
+							false
+						]
+					}
+				]
+			}
+		},
+		{
+			"name": "every kind of price, yearly",
+			"items": [
+				{
+					"id": "p1",
+					"name": "Basic",
+					"tagline": "Start here",
+					"description": "One <van> & a phone.",
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [
+						{
+							"text": "Booking",
+							"comingSoon": false
+						},
+						{
+							"text": "Invoices",
+							"comingSoon": false
+						}
+					],
+					"prices": [
+						{
+							"id": "p1m",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 900,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p1y",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 9000,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					]
+				},
+				{
+					"id": "p2",
+					"name": "Crew",
+					"tagline": null,
+					"description": null,
+					"imageUrl": "https://img.test/crew.png",
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": 14,
+					"isFeatured": true,
+					"features": [
+						{
+							"text": "Booking",
+							"comingSoon": false
+						},
+						{
+							"text": "Route planner",
+							"comingSoon": true
+						}
+					],
+					"prices": [
+						{
+							"id": "p2q",
+							"label": "Quarterly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 3,
+							"amountCents": 12900,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p2m",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 4900,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": {
+								"description": "50% off for 3 months, then $49.00/month"
+							}
+						},
+						{
+							"id": "p2y",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 123456789,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p2l",
+							"label": "Lifetime",
+							"kind": "one_time",
+							"interval": null,
+							"intervalCount": 1,
+							"amountCents": 99900,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					],
+					"perUnit": {
+						"name": "rep",
+						"amountCents": 500,
+						"minimum": 3,
+						"basis": "added"
+					}
+				},
+				{
+					"id": "p3",
+					"name": "Forever",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": [
+						{
+							"id": "p3l",
+							"label": "Lifetime",
+							"kind": "one_time",
+							"interval": null,
+							"intervalCount": 1,
+							"amountCents": 50000,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p3w",
+							"label": "Weekly",
+							"kind": "recurring",
+							"interval": "week",
+							"intervalCount": 1,
+							"amountCents": 300,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					],
+					"highlights": [
+						"Invoices",
+						"Everything else"
+					],
+					"perUnit": {
+						"name": "employee",
+						"amountCents": 50000,
+						"minimum": 1,
+						"basis": "each"
+					}
+				},
+				{
+					"id": "p4",
+					"name": "Ask us",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": []
+				}
+			],
+			"period": "year",
+			"page": {
+				"plans": [
+					{
+						"id": "p1",
+						"name": "Basic",
+						"tagline": "Start here",
+						"description": "One <van> & a phone.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "p1y",
+							"label": "Annual",
+							"amount": "$90.00",
+							"per": "/year",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "Booking",
+								"comingSoon": false
+							},
+							{
+								"text": "Invoices",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "p2",
+						"name": "Crew",
+						"tagline": null,
+						"description": null,
+						"imageUrl": "https://img.test/crew.png",
+						"isFeatured": true,
+						"trial": "14-day free trial",
+						"perPerson": "plus $5.00 per rep, at least 3",
+						"price": {
+							"id": "p2y",
+							"label": "Annual",
+							"amount": "$1,234,567.89",
+							"per": "/year",
+							"promotion": null
+						},
+						"otherPrices": [
+							{
+								"id": "p2q",
+								"label": "Quarterly",
+								"amount": "$129.00",
+								"per": "/3 months",
+								"promotion": null
+							},
+							{
+								"id": "p2l",
+								"label": "Lifetime",
+								"amount": "$999.00",
+								"per": " once",
+								"promotion": null
+							}
+						],
+						"features": [
+							{
+								"text": "Booking",
+								"comingSoon": false
+							},
+							{
+								"text": "Route planner",
+								"comingSoon": true
+							}
+						]
+					},
+					{
+						"id": "p3",
+						"name": "Forever",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": "$500.00 per employee",
+						"price": {
+							"id": "p3l",
+							"label": "Lifetime",
+							"amount": "$500.00",
+							"per": " once",
+							"promotion": null
+						},
+						"otherPrices": [
+							{
+								"id": "p3w",
+								"label": "Weekly",
+								"amount": "$3.00",
+								"per": "/week",
+								"promotion": null
+							}
+						],
+						"features": [
+							{
+								"text": "Invoices",
+								"comingSoon": false
+							},
+							{
+								"text": "Everything else",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "p4",
+						"name": "Ask us",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": null,
+						"otherPrices": [],
+						"features": []
+					}
+				],
+				"isSample": false,
+				"period": "year",
+				"periods": [
+					{
+						"id": "month",
+						"label": "Monthly",
+						"selected": false
+					},
+					{
+						"id": "year",
+						"label": "Yearly",
+						"selected": true
+					}
+				],
+				"comparison": [
+					{
+						"text": "Booking",
+						"included": [
+							true,
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Invoices",
+						"included": [
+							true,
+							false,
+							true,
+							false
+						]
+					},
+					{
+						"text": "Route planner",
+						"included": [
+							false,
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Everything else",
+						"included": [
+							false,
+							false,
+							true,
+							false
+						]
+					}
+				]
+			}
+		},
+		{
+			"name": "an unknown period",
+			"items": [
+				{
+					"id": "p1",
+					"name": "Basic",
+					"tagline": "Start here",
+					"description": "One <van> & a phone.",
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [
+						{
+							"text": "Booking",
+							"comingSoon": false
+						},
+						{
+							"text": "Invoices",
+							"comingSoon": false
+						}
+					],
+					"prices": [
+						{
+							"id": "p1m",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 900,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p1y",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 9000,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					]
+				},
+				{
+					"id": "p2",
+					"name": "Crew",
+					"tagline": null,
+					"description": null,
+					"imageUrl": "https://img.test/crew.png",
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": 14,
+					"isFeatured": true,
+					"features": [
+						{
+							"text": "Booking",
+							"comingSoon": false
+						},
+						{
+							"text": "Route planner",
+							"comingSoon": true
+						}
+					],
+					"prices": [
+						{
+							"id": "p2q",
+							"label": "Quarterly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 3,
+							"amountCents": 12900,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p2m",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 4900,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": {
+								"description": "50% off for 3 months, then $49.00/month"
+							}
+						},
+						{
+							"id": "p2y",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 123456789,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p2l",
+							"label": "Lifetime",
+							"kind": "one_time",
+							"interval": null,
+							"intervalCount": 1,
+							"amountCents": 99900,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					],
+					"perUnit": {
+						"name": "rep",
+						"amountCents": 500,
+						"minimum": 3,
+						"basis": "added"
+					}
+				},
+				{
+					"id": "p3",
+					"name": "Forever",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": [
+						{
+							"id": "p3l",
+							"label": "Lifetime",
+							"kind": "one_time",
+							"interval": null,
+							"intervalCount": 1,
+							"amountCents": 50000,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "p3w",
+							"label": "Weekly",
+							"kind": "recurring",
+							"interval": "week",
+							"intervalCount": 1,
+							"amountCents": 300,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					],
+					"highlights": [
+						"Invoices",
+						"Everything else"
+					],
+					"perUnit": {
+						"name": "employee",
+						"amountCents": 50000,
+						"minimum": 1,
+						"basis": "each"
+					}
+				},
+				{
+					"id": "p4",
+					"name": "Ask us",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": []
+				}
+			],
+			"period": "weekly",
+			"page": {
+				"plans": [
+					{
+						"id": "p1",
+						"name": "Basic",
+						"tagline": "Start here",
+						"description": "One <van> & a phone.",
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "p1m",
+							"label": "Monthly",
+							"amount": "$9.00",
+							"per": "/month",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": [
+							{
+								"text": "Booking",
+								"comingSoon": false
+							},
+							{
+								"text": "Invoices",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "p2",
+						"name": "Crew",
+						"tagline": null,
+						"description": null,
+						"imageUrl": "https://img.test/crew.png",
+						"isFeatured": true,
+						"trial": "14-day free trial",
+						"perPerson": "plus $5.00 per rep, at least 3",
+						"price": {
+							"id": "p2m",
+							"label": "Monthly",
+							"amount": "$49.00",
+							"per": "/month",
+							"promotion": "50% off for 3 months, then $49.00/month"
+						},
+						"otherPrices": [
+							{
+								"id": "p2q",
+								"label": "Quarterly",
+								"amount": "$129.00",
+								"per": "/3 months",
+								"promotion": null
+							},
+							{
+								"id": "p2l",
+								"label": "Lifetime",
+								"amount": "$999.00",
+								"per": " once",
+								"promotion": null
+							}
+						],
+						"features": [
+							{
+								"text": "Booking",
+								"comingSoon": false
+							},
+							{
+								"text": "Route planner",
+								"comingSoon": true
+							}
+						]
+					},
+					{
+						"id": "p3",
+						"name": "Forever",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": "$500.00 per employee",
+						"price": {
+							"id": "p3l",
+							"label": "Lifetime",
+							"amount": "$500.00",
+							"per": " once",
+							"promotion": null
+						},
+						"otherPrices": [
+							{
+								"id": "p3w",
+								"label": "Weekly",
+								"amount": "$3.00",
+								"per": "/week",
+								"promotion": null
+							}
+						],
+						"features": [
+							{
+								"text": "Invoices",
+								"comingSoon": false
+							},
+							{
+								"text": "Everything else",
+								"comingSoon": false
+							}
+						]
+					},
+					{
+						"id": "p4",
+						"name": "Ask us",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": null,
+						"otherPrices": [],
+						"features": []
+					}
+				],
+				"isSample": false,
+				"period": "month",
+				"periods": [
+					{
+						"id": "month",
+						"label": "Monthly",
+						"selected": true
+					},
+					{
+						"id": "year",
+						"label": "Yearly",
+						"selected": false
+					}
+				],
+				"comparison": [
+					{
+						"text": "Booking",
+						"included": [
+							true,
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Invoices",
+						"included": [
+							true,
+							false,
+							true,
+							false
+						]
+					},
+					{
+						"text": "Route planner",
+						"included": [
+							false,
+							true,
+							false,
+							false
+						]
+					},
+					{
+						"text": "Everything else",
+						"included": [
+							false,
+							false,
+							true,
+							false
+						]
+					}
+				]
+			}
+		},
+		{
+			"name": "only yearly: nothing to switch",
+			"items": [
+				{
+					"id": "y",
+					"name": "Yearly",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": [
+						{
+							"id": "yy",
+							"label": "Annual",
+							"kind": "recurring",
+							"interval": "year",
+							"intervalCount": 1,
+							"amountCents": 2999,
+							"currency": "EUR",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						}
+					]
+				}
+			],
+			"period": "year",
+			"page": {
+				"plans": [
+					{
+						"id": "y",
+						"name": "Yearly",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "yy",
+							"label": "Annual",
+							"amount": "€29.99",
+							"per": "/year",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": []
+					}
+				],
+				"isSample": false,
+				"period": "month",
+				"periods": [],
+				"comparison": []
+			}
+		},
+		{
+			"name": "no yearly price",
+			"items": [
+				{
+					"id": "a",
+					"name": "Fortnightly",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": [
+						{
+							"id": "a2",
+							"label": "Every two weeks",
+							"kind": "recurring",
+							"interval": "week",
+							"intervalCount": 2,
+							"amountCents": 1999,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					]
+				},
+				{
+					"id": "b",
+					"name": "B",
+					"tagline": null,
+					"description": null,
+					"imageUrl": null,
+					"amountCents": null,
+					"interval": null,
+					"planGroup": null,
+					"trialDays": null,
+					"isFeatured": false,
+					"features": [],
+					"prices": [
+						{
+							"id": "bd",
+							"label": "Daily",
+							"kind": "recurring",
+							"interval": "day",
+							"intervalCount": 1,
+							"amountCents": 5,
+							"currency": "USD",
+							"isDefault": true,
+							"bonuses": [],
+							"promotion": null
+						},
+						{
+							"id": "bm",
+							"label": "Monthly",
+							"kind": "recurring",
+							"interval": "month",
+							"intervalCount": 1,
+							"amountCents": 0,
+							"currency": "USD",
+							"isDefault": false,
+							"bonuses": [],
+							"promotion": null
+						}
+					]
+				}
+			],
+			"period": "year",
+			"page": {
+				"plans": [
+					{
+						"id": "a",
+						"name": "Fortnightly",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "a2",
+							"label": "Every two weeks",
+							"amount": "$19.99",
+							"per": "/2 weeks",
+							"promotion": null
+						},
+						"otherPrices": [],
+						"features": []
+					},
+					{
+						"id": "b",
+						"name": "B",
+						"tagline": null,
+						"description": null,
+						"imageUrl": null,
+						"isFeatured": false,
+						"trial": null,
+						"perPerson": null,
+						"price": {
+							"id": "bm",
+							"label": "Monthly",
+							"amount": "$0.00",
+							"per": "/month",
+							"promotion": null
+						},
+						"otherPrices": [
+							{
+								"id": "bd",
+								"label": "Daily",
+								"amount": "$0.05",
+								"per": "/day",
+								"promotion": null
+							}
+						],
+						"features": []
+					}
+				],
+				"isSample": false,
+				"period": "month",
+				"periods": [],
+				"comparison": []
+			}
+		}
+	]
+}

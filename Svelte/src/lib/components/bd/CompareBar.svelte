@@ -60,7 +60,8 @@
 		padding: 0.75rem 1rem;
 		border: 1px solid var(--border-strong);
 		border-radius: 1rem;
-		background: var(--glass-card);
+		/* The page's colour behind the see-through one: products scroll under it. */
+		background: linear-gradient(var(--glass-card), var(--glass-card)), var(--bg);
 		backdrop-filter: blur(12px);
 		box-shadow: 0 12px 32px var(--card-neu-shadow);
 	}
@@ -68,6 +69,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.5rem;
+		min-width: 0;
 		margin: 0;
 		padding: 0;
 		list-style: none;
@@ -103,5 +105,30 @@
 	.compare-bar__actions a[aria-disabled='true'] {
 		pointer-events: none;
 		opacity: 0.55;
+	}
+	.compare-bar__items span {
+		max-width: 14rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.compare-bar__items button {
+			width: 2.75rem;
+			height: 2.75rem;
+		}
+	}
+	@media (max-width: 640px) {
+		/* One row to swipe, so the bar never covers half the screen. */
+		.compare-bar__items {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+		}
+		.compare-bar__items li {
+			flex: none;
+		}
+		.compare-bar__items span {
+			max-width: 9rem;
+		}
 	}
 </style>

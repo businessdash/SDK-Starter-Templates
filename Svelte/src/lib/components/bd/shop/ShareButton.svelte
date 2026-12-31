@@ -36,4 +36,9 @@
 		color: var(--success);
 		font-size: 0.85rem;
 	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.share {
+			min-height: 2.75rem;
+		}
+	}
 </style>

@@ -1,0 +1,143 @@
+/// Booking, against a stand-in for Business Dash. The answers have the shapes
+/// the platform's routes send.
+namespace web
+
+const SCHED: str = "/api/package/v1/sites/site%201/scheduling/"
+
+test "the scheduling calls go to the routes the platform has" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let c = test_settings().client ?? bd.Client { base_url: "", api_key: "", site_id: "", origin: "" }
+        http.ClientStubCtrl.on_get("${SCHED}event-types", 200, "{\"items\":[]}")
+        http.ClientStubCtrl.on_get("${SCHED}event-types/a%2Fb", 200, "{\"eventType\":{}}")
+        http.ClientStubCtrl.on_get("${SCHED}event-types/a/slots", 200, "{\"slots\":[]}")
+        http.ClientStubCtrl.on_post("${SCHED}bookings", 200, "{\"bookingId\":\"b\"}")
+        http.ClientStubCtrl.on_get("${SCHED}bookings/by-token/t.1", 200, "{\"booking\":{}}")
+        http.ClientStubCtrl.on_post("${SCHED}bookings/by-token/t.1", 200, "{\"ok\":true}")
+        http.ClientStubCtrl.on_post("${SCHED}bookings/id1/manage", 200, "{\"ok\":true}")
+        assert (try bd.scheduling.event_types(c)).is_ok() && (try bd.scheduling.event_type(c, "a/b")).is_ok()
+        assert (try bd.scheduling.slots(c, "a", "2027-01-01T00:00:00Z", "2027-01-02T00:00:00Z")).is_ok() && (try bd.scheduling.book(c, js.obj())).is_ok()
+        assert (try bd.scheduling.booking(c, "t.1", "cancel")).is_ok() && (try bd.scheduling.reschedule(c, "t.1", "2027-01-01T00:00:00Z", .Some("late"))).is_ok()
+        assert sent_to("by-token/t.1").json() == "{\"action\":\"reschedule\",\"newStartAt\":\"2027-01-01T00:00:00Z\",\"reason\":\"late\"}"
+        assert (try bd.scheduling.cancel(c, "t.1", .None)).is_ok()
+        assert sent_to("by-token/t.1").json() == "{\"action\":\"cancel\"}"
+        assert (try bd.scheduling.reschedule_as_staff(c, "id1", "2027-01-01T00:00:00Z", .None, .Some("u"))).is_ok() && (try bd.scheduling.cancel_as_staff(c, "id1", .None, .None)).is_ok()
+        assert http.ClientStubCtrl.requests()[4].url.ends_with("/by-token/t.1?type=cancel")
+    }
+}
+
+/// Three open times from `first`, half an hour apart, as the platform sends them.
+fn slots_json(first: i64) -> str {
+    let list = js.list()
+    for i: i64 in 0..3 { list.push(js.obj().with_s("startUtc", iso_at(first + i * 1800)).with_s("endUtc", iso_at(first + (i + 1) * 1800))) }
+    js.obj().with("slots", list).json()
+}
+
+const EVENT: str = """
+    {"eventType":{"name":"Intro <call>","slug":"intro","description":"Talk","durationMinutes":30,"locationType":"google_meet","requiresApproval":false},"questions":[{"id":"q1","label":"Why?","fieldType":"textarea","isRequired":true},{"id":"q2","label":"Size","fieldType":"select","optionsJson":"[\\"S\\",\\"L\\"]","isRequired":false},{"id":"q3","label":"Extras","fieldType":"checkbox","optionsJson":"[\\"a\\",\\"b\\",\\"c\\"]","isRequired":false},{"id":"q4","label":"Agree","fieldType":"checkbox","optionsJson":null,"isRequired":false},{"id":"q5","label":"Cell","fieldType":"phone","optionsJson":"{bad","isRequired":false}]}
+    """
+
+test "booking: the week in the visitor's zone, the questions, and a taken time" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        // 23:30 UTC, which is the next morning in Tokyo.
+        let day = (now_secs() / 86_400 + 30) * 86_400
+        let first = day + 84_600
+        let week = utc_zone().day(day)
+        let at = bd.esc(iso_at(first))
+        http.ClientStubCtrl.on_get("${SCHED}event-types", 200, "{\"items\":[{\"slug\":\"intro\",\"name\":\"Intro <call>\",\"durationMinutes\":30,\"locationType\":\"google_meet\"}]}")
+        http.ClientStubCtrl.on_get("${SCHED}event-types/intro", 200, EVENT)
+        http.ClientStubCtrl.on_get("${SCHED}event-types/intro/slots", 200, slots_json(first))
+        http.ClientStubCtrl.on_get("${SCHED}event-types/gone", 404, "{\"error\":\"not_found\"}")
+        http.ClientStubCtrl.on_get("${SCHED}event-types/broken", 500, "{}")
+        http.ClientStubCtrl.on_post("${SCHED}bookings", 200, "{\"bookingId\":\"b1\",\"manageToken\":\"man.token\",\"rescheduleToken\":\"res.token\",\"cancelToken\":\"can.token\",\"awaitingApproval\":false,\"payment\":null}")
+        provide { Direct } {
+            assert has_all(seen(http.call_exchange(http.TestReq.get("/book"))), ["Intro &lt;call&gt;", "/book/intro", "30 minutes · Google Meet"])
+            assert http.call_exchange(http.TestReq.get("/book/gone")).status == 404 && http.call_exchange(http.TestReq.get("/book/broken")).status == 503
+
+            let plain_page = seen(http.call_exchange(http.TestReq.get("/book/intro?week=$week")))
+            assert has_all(plain_page, ["11:30 PM", "12:00 AM", "12:30 AM", "Pick a time", "Earlier", "Later", "value=\"UTC\" selected", utc_zone().day_words(first)]) && id_trouble(plain_page) == ""
+            let tokyo = http.call_exchange(http.TestReq.get("/book/intro?week=$week&tz=Asia%2FTokyo"))
+            assert seen(tokyo).contains("8:30 AM") && !seen(tokyo).contains("11:30 PM") && cookies(tokyo).contains("bd_zone=Asia/Tokyo")
+            assert seen(http.call_exchange(http.TestReq.get("/book/intro?week=$week").header("Cookie", "bd_tz=Asia%2FTokyo"))).contains("8:30 AM")
+            assert seen(http.call_exchange(http.TestReq.get("/book/intro?week=$week").header("Cookie", "bd_tz=..%2F..%2Fetc%2Fpasswd"))).contains("11:30 PM")
+
+            let form = seen(http.call_exchange(http.TestReq.get("/book/intro?week=$week&at=$at&tz=Asia%2FTokyo")))
+            assert has_all(form, ["8:30 AM", "Tokyo time", "name=\"q.q1\"", "value=\"L\"", "name=\"q.q3\" value=\"b\"", "name=\"q.q4\" value=\"Yes\"", "type=\"tel\"", "Book this time", "name=\"notes\""]) && id_trouble(form) == ""
+            assert seen(http.call_exchange(http.TestReq.get("/book/intro?at=2020-01-01T00%3A00%3A00Z"))).contains("That time has passed")
+
+            let who = "week=$week&tz=Asia%2FTokyo&at=$at&name=Ann&email=a%40b.co"
+            let bad: Vec<(str, str)> = [("$who", "Why?"), ("at=$at&email=a%40b.co&q.q1=x", "Add your name."), ("at=$at&name=Ann&email=no&q.q1=x", "Add an email address"), ("name=Ann&email=a%40b.co&q.q1=x&week=$week", "Pick a time."), ("at=1999-01-01T00%3A00%3A00Z&name=Ann&email=a%40b.co&q.q1=x&week=$week", "That time has passed")]
+            for b in bad {
+                let r = http.call_exchange(form_post("/book/intro", b.0))
+                assert r.status == 422 && has_all(seen(r), [b.1.clone(), "notice-error"])
+            }
+            assert sent_to("/bookings") is .Null
+
+            let done = http.call_exchange(form_post("/book/intro", "$who&phone=555&notes=Hey&q.q1=%3Cb%3E&q.q2=XXL&q.q3=a&q.q3=c&q.q3=zzz&q.q4=Yes"))
+            assert done.status == 303 && went(done) == "/book/manage?done=new"
+            assert has_all(cookies(done), ["bd_booking=man.token~res.token~can.token;", "HttpOnly", "Path=/book/manage"])
+            assert sent_to("/bookings").json() == "{\"eventTypeSlug\":\"intro\",\"startAt\":\"${iso_at(first)}\",\"invitee\":{\"name\":\"Ann\",\"email\":\"a@b.co\",\"phone\":\"555\",\"timezone\":\"Asia/Tokyo\"},\"answers\":[{\"questionId\":\"q1\",\"valueText\":\"<b>\"},{\"questionId\":\"q3\",\"valueText\":\"a, c\"},{\"questionId\":\"q4\",\"valueText\":\"Yes\"}],\"notes\":\"Hey\"}"
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${SCHED}event-types/intro", 200, EVENT)
+            http.ClientStubCtrl.on_get("${SCHED}event-types/intro/slots", 200, slots_json(first))
+            http.ClientStubCtrl.on_post("${SCHED}bookings", 400, "{\"error\":\"bad_request\",\"message\":\"Selected time is no longer available. Please refresh and pick another slot.\"}")
+            let taken = http.call_exchange(form_post("/book/intro", "$who&q.q1=Because&q.q2=L"))
+            assert taken.status == 409 && has_all(seen(taken), ["Somebody just took that time", "type=\"radio\"", "Because", "value=\"Ann\"", "value=\"L\" selected", "8:30 AM"]) && id_trouble(seen(taken)) == ""
+
+            // A time with a price is held, not booked, and the page says so.
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${SCHED}event-types/intro", 200, EVENT)
+            http.ClientStubCtrl.on_post("${SCHED}bookings", 200, "{\"manageToken\":\"man.token\",\"awaitingApproval\":true,\"payment\":{\"clientSecret\":\"pi_secret_1\",\"amountCents\":5000,\"currency\":\"usd\"}}")
+            let priced = seen(http.call_exchange(form_post("/book/intro", "$who&q.q1=x")))
+            assert has_all(priced, ["Requested", "$$50.00", "isn't confirmed until it's paid"]) && !priced.contains("pi_secret_1")
+        }
+    }
+}
+
+test "a booking is shown, moved and canceled with the token for each" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        // 15:00 UTC, midnight in Tokyo.
+        let first = (now_secs() / 86_400 + 3) * 86_400 + 54_000
+        let shown = js.obj().with("booking", js.obj().with_s("startAt", iso_at(first)).with_s("status", "pending").with_s("conferenceLink", "javascript:alert(1)"))
+            .with("invitee", js.obj().with_s("name", "<Ann>").with_s("email", "a@b.co").with_s("timezone", "Asia/Tokyo")).with("eventType", js.obj().with_s("name", "Intro").with_s("slug", "intro"))
+        http.ClientStubCtrl.on_get("${SCHED}bookings/by-token/man.token", 200, shown.json())
+        http.ClientStubCtrl.on_get("${SCHED}event-types/intro/slots", 200, slots_json(first))
+        http.ClientStubCtrl.on_post("${SCHED}bookings/by-token/res.token", 200, "{\"bookingId\":\"b\"}")
+        http.ClientStubCtrl.on_post("${SCHED}bookings/by-token/can.token", 200, "{\"ok\":true}")
+        let all = "bd_booking=man.token~res.token~can.token"
+        provide { Direct } {
+            let link = http.call_exchange(http.TestReq.get("/book/manage?manage=man.token&reschedule=res.token&cancel=%0d%0abad"))
+            assert link.status == 303 && went(link) == "/book/manage" && cookies(link).contains("bd_booking=man.token~res.token~;")
+            assert seen(http.call_exchange(http.TestReq.get("/book/manage"))).contains("Open the link you got")
+
+            let sent = http.call_exchange(http.TestReq.get("/book/manage?done=new").header("Cookie", all))
+            assert sent.header("referrer-policy") == .Some("same-origin")
+            let page = seen(sent)
+            assert has_all(page, ["Requested", "We've received your request", "12:00 AM", "Tokyo time", "&lt;Ann&gt;", "Move to another time", "Cancel this booking"])
+            assert !page.contains("javascript:") && !page.contains("res.token") && !page.contains(">Booked<")
+            let moving = seen(http.call_exchange(http.TestReq.get("/book/manage?move=1").header("Cookie", all)))
+            assert has_all(moving, ["Pick a new time", "value=\"${iso_at(first + 1800)}\""])
+
+            assert went(http.call_exchange(form_post("/book/manage", "action=move&at=${bd.esc(iso_at(first + 1800))}").header("Cookie", all))) == "/book/manage?done=moved"
+            assert sent_to("by-token/res.token").k("newStartAt").s() == iso_at(first + 1800)
+            assert went(http.call_exchange(form_post("/book/manage", "action=cancel&reason=Sick").header("Cookie", all))) == "/book/manage?done=canceled"
+            assert sent_to("by-token/can.token").json() == "{\"action\":\"cancel\",\"reason\":\"Sick\"}"
+            assert http.call_exchange(form_post("/book/manage", "action=move&at=never").header("Cookie", all)).status == 422
+
+            // The emailed token alone only shows it; the platform refuses the rest.
+            let only = seen(http.call_exchange(http.TestReq.get("/book/manage").header("Cookie", "bd_booking=man.token~~")))
+            assert has_all(only, ["/b/man.token"]) && !only.contains("Cancel this booking")
+            assert http.call_exchange(form_post("/book/manage", "action=cancel").header("Cookie", "bd_booking=man.token~~")).status == 422
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${SCHED}bookings/by-token/man.token", 200, shown.json())
+            http.ClientStubCtrl.on_post("${SCHED}bookings/by-token/res.token", 400, "{\"message\":\"Selected time is no longer available.\"}")
+            let taken = http.call_exchange(form_post("/book/manage", "action=move&at=${bd.esc(iso_at(first))}").header("Cookie", all))
+            assert taken.status == 409 && seen(taken).contains("Your booking hasn't moved")
+            http.ClientStubCtrl.clear_routes()
+            for t in ["man.token", "res.token", "can.token"] { http.ClientStubCtrl.on_get("${SCHED}bookings/by-token/$t", 403, "{\"error\":\"forbidden\"}") }
+            let old = http.call_exchange(http.TestReq.get("/book/manage").header("Cookie", all))
+            assert old.status == 403 && seen(old).contains("expired") && cookies(old).contains("Max-Age=0")
+        }
+    }
+}

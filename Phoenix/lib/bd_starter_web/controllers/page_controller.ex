@@ -12,7 +12,19 @@ defmodule BdStarterWeb.PageController do
   end
 
   def updates(conn, _params) do
-    render(conn, :updates, updates: Map.get(Bd.page_bundle("home"), "updates", []))
+    feed = Bd.page_bundle("home")["updates"] || %{}
+    render(conn, :updates, updates: feed["items"] || [])
+  end
+
+  @doc "For customers with a plan: the `:members` pipeline in router.ex keeps it."
+  def members(conn, _params), do: render(conn, :members, page_title: "Members")
+
+  @doc "Any address this site doesn't have (the last route in router.ex)."
+  def not_found(conn, _params) do
+    conn
+    |> put_status(:not_found)
+    |> put_view(html: BdStarterWeb.PageHTML)
+    |> render(:not_found, page_title: "Page not found")
   end
 
   @doc """

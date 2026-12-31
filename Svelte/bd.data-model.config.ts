@@ -42,8 +42,8 @@ export const todos = collection('todos', {
 			name: 'own todos',
 			roles: ['customer'],
 			actions: ['read'],
-			using: { owner: 'owner' },
-		},
+			using: { owner: 'owner' }
+		}
 	],
 	fields: {
 		title: bd.text().formElement('short_text').required().helper('What needs doing.'),
@@ -53,10 +53,7 @@ export const todos = collection('todos', {
 			.default(false)
 			.helper("Flip on when it's finished."),
 		notes: bd.text().formElement('long_text').optional().helper('Optional details.'),
-		owner: bd
-			.text()
-			.optional()
-			.helper('The signed-in customer who added it. Set by BusinessDash.')
+		owner: bd.text().optional().helper('The signed-in customer who added it. Set by BusinessDash.')
 	}
 });
 
@@ -72,18 +69,15 @@ export const todoImages = collection('todoImages', {
 			name: 'own todo images',
 			roles: ['customer'],
 			actions: ['read'],
-			using: { owner: 'owner' },
-		},
+			using: { owner: 'owner' }
+		}
 	],
 	fields: {
 		todo: bd.relation().references('todos').onDelete('CASCADE').required(),
 		url: bd.text().formElement('url').required().helper('Where the image lives.'),
 		alt: bd.text().formElement('short_text').optional().helper('Accessible description.'),
 		label: bd.text().formElement('short_text').optional().helper('Short caption.'),
-		owner: bd
-			.text()
-			.optional()
-			.helper('The signed-in customer who added it. Set by BusinessDash.')
+		owner: bd.text().optional().helper('The signed-in customer who added it. Set by BusinessDash.')
 	}
 });
 

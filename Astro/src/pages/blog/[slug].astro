@@ -68,7 +68,7 @@ const api = `/api/bd/blog/${encodeURIComponent(slug)}`;
 							/>
 						</header>
 						{post.imageUrl ? <img alt="" class="post__cover" referrerpolicy="no-referrer" src={post.imageUrl} /> : null}
-						{paywalled ? <MembersOnly signInHref={signInHref} /> : <PostBody html={safePostHtml(post.content)} />}
+						{paywalled ? <MembersOnly signInHref={signInHref} /> : <PostBody html={safePostHtml(post.content)} slug={post.slug} />}
 						{post.ctaHref && post.ctaLabel ? (
 							<PostCta description={post.ctaDescription} href={post.ctaHref} label={post.ctaLabel} />
 						) : null}

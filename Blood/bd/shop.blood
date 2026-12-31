@@ -1,0 +1,278 @@
+/// The product page's rules, the same as `shop.ts` in the other starters
+/// (Public/shop/shop.js here, which the browser uses): shaping a product for
+/// its page, which photos show for an option, what "from $40" means, and the
+/// product as the saved lists keep it.
+///
+/// The page is drawn here as it opens. `<bd-gallery>` and `<bd-product-form>`
+/// take over in the browser, and read the same JSON, so every shape below is
+/// a plain JSON value.
+///
+/// Money: variants and options carry DOLLARS; cards and saved products carry
+/// whole CENTS.
+namespace shop
+
+priv fn text(r: js.Ref) -> str { txt.trim(r.s()) }
+priv fn num(r: js.Ref) -> Option<f64> { if r.num() is .Some(n) { if n.is_finite() { return .Some(n) } }; .None }
+priv fn num_val(n: Option<f64>) -> js.Val { if n is .Some(x) { .Num(x) } else { .Null } }
+priv fn text_val(s: str) -> js.Val { if s.len() > 0 { .Str(s.clone()) } else { .Null } }
+priv fn records(r: js.Ref) -> Vec<js.Ref> from { r } {
+    let out: Vec<js.Ref> = []
+    for x in r.items() { if x.is_obj() { out.push(x) } }
+    out
+}
+priv fn texts(r: js.Ref) -> js.Val {
+    let out = js.list()
+    for x in r.items() { let t = text(x); if t.len() > 0 { out.push(.Str(t)) } }
+    out
+}
+priv fn available(r: js.Ref) -> bool {
+    let live = r.k("isLive").boolean() ?? true
+    live && num(r.k("stock")) != .Some(0.0)
+}
+
+/// Shape a `storefront/products/{id}` answer for the product page.
+pub fn product_view(p: js.Ref) -> js.Val {
+    let images = texts(p.k("images"))
+    if images.r().len() == 0 { images = urls_in_order(p.k("productImages")) }
+
+    let variants = js.list()
+    for v in records(p.k("variants")) {
+        variants.push(js.obj()
+            .with_s("id", text(v.k("id")))
+            .with_s("name", txt.or(text(v.k("name")), "Default"))
+            .with("price", num_val(num(v.k("price"))))
+            .with("stock", num_val(num(v.k("stock"))))
+            .with("available", .Bool(available(v))))
+    }
+    let variant_images = js.list()
+    for v in records(p.k("variantImages")) {
+        let url = text(v.k("url"))
+        if url.len() == 0 { continue }
+        variant_images.push(js.obj().with_s("variantId", text(v.k("variantId"))).with_s("url", url)
+            .with("order", .Num(num(v.k("order")) ?? 0.0)))
+    }
+    let titles = js.list()
+    for t in records(p.k("crossVariantTitles")) {
+        titles.push(js.obj().with_s("id", text(t.k("id"))).with_s("title", text(t.k("title")))
+            .with("variantId", text_val(text(t.k("variantId")))))
+    }
+    let values = js.list()
+    for o in records(p.k("crossVariants")) {
+        values.push(js.obj()
+            .with_s("id", text(o.k("id")))
+            .with_s("titleId", text(o.k("crossVariantTitleId")))
+            .with_s("value", text(o.k("value")))
+            .with("price", .Num(if text(o.k("pricingBehavior")) == "note" { 0.0 } else { num(o.k("price")) ?? 0.0 }))
+            .with("stock", num_val(num(o.k("stock"))))
+            .with("available", .Bool(available(o))))
+    }
+    let specs = js.list()
+    for g in records(p.k("specifications").k("groups")) {
+        let rows = js.list()
+        for row in records(g.k("rows")) {
+            let label = text(row.k("label"))
+            let value = text(row.k("value"))
+            if label.len() > 0 && value.len() > 0 { rows.push(js.obj().with_s("label", label).with_s("value", value)) }
+        }
+        let name = text(g.k("name"))
+        if name.len() > 0 && rows.r().len() > 0 { specs.push(js.obj().with_s("name", name).with("rows", move rows)) }
+    }
+    js.obj()
+        .with_s("id", text(p.k("id")))
+        .with_s("name", txt.or(text(p.k("name")), "Untitled"))
+        .with_s("description", text(p.k("description")))
+        .with("categoryId", text_val(text(p.k("categoryId"))))
+        .with("categoryName", text_val(text(p.k("category").k("name"))))
+        .with("images", move images)
+        .with("variants", move variants)
+        .with("variantImages", move variant_images)
+        .with("optionTitles", move titles)
+        .with("optionValues", move values)
+        .with("features", texts(p.k("specifications").k("features")))
+        .with("specs", move specs)
+        .with("priceRelease", price_release(p.k("priceRelease")))
+}
+
+/// The URLs of `[{ url, order }]`, lowest order first, equal ones as they came.
+priv fn urls_in_order(r: js.Ref) -> js.Val {
+    let rows: Vec<(f64, u64, str)> = []
+    for x in records(r) {
+        let url = text(x.k("url"))
+        if url.len() > 0 { rows.push((num(x.k("order")) ?? 0.0, rows.len(), url)) }
+    }
+    rows.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else if a.1 < b.1 { .Less } else { .Greater } })
+    let out = js.list()
+    for row in rows { out.push(js.str_of(row.2)) }
+    out
+}
+
+/// A running launch price ("first 500 at $29.99, then $34.99"). Null without a
+/// numeric price; a step without one is left out.
+priv fn price_release(r: js.Ref) -> js.Val {
+    let .Some(cents) = num(r.k("priceCents")) else { return .Null }
+    let tiers = js.list()
+    for t in records(r.k("tiers")) {
+        let .Some(c) = num(t.k("priceCents")) else { continue }
+        tiers.push(js.obj().with_s("label", text(t.k("label"))).with("priceCents", .Num(c))
+            .with("quantity", num_val(num(t.k("quantity")))).with("remaining", num_val(num(t.k("remaining"))))
+            .with_s("state", text(t.k("state"))))
+    }
+    js.obj().with_s("name", text(r.k("name"))).with_s("currency", txt.or(text(r.k("currency")), "usd"))
+        .with_s("label", text(r.k("label"))).with("priceCents", .Num(cents))
+        .with("remaining", num_val(num(r.k("remaining")))).with("tiers", move tiers)
+}
+
+/// The variant a page opens on: the first one that can be bought.
+pub fn default_variant(view: js.Ref) -> js.Ref from { view } {
+    for v in view.k("variants").items() { if v.k("available").yes() { return v } }
+    view.k("variants").at(0)
+}
+
+/// The photos for a variant: its own when it has any, else the product's.
+pub fn gallery_for(view: js.Ref, variant: str) -> js.Val {
+    let own = js.list()
+    for x in view.k("variantImages").items() { if x.k("variantId").s() == variant { own.push(x.own()) } }
+    let urls = urls_in_order(own.r())
+    if urls.r().len() > 0 { urls } else { view.k("images").own() }
+}
+
+priv const SIZES: [str; 14] = ["XXS", "2XS", "XS", "S", "SM", "M", "MD", "L", "LG", "XL", "2XL", "XXL", "3XL", "4XL"]
+
+priv fn size_rank(value: str) -> u64 {
+    let v = value.upper()
+    for i in 0..14 { if SIZES[i] == v { return i } }
+    14
+}
+
+/// One option group's choices, sizes in size order.
+priv fn group_of(view: js.Ref, title: js.Ref, variant: js.Val) -> js.Val {
+    let id = title.k("id").s()
+    let name = title.k("title").s()
+    let sized = name.eq_ignore_ascii_case("size") || name.eq_ignore_ascii_case("sizes")
+    let rows: Vec<(u64, u64, js.Val)> = []
+    for v in view.k("optionValues").items() {
+        if v.k("titleId").s() != id { continue }
+        rows.push((if sized { size_rank(v.k("value").s()) } else { 0 }, rows.len(), v.own()))
+    }
+    rows.sort_by({ a, b => if a.0 != b.0 { if a.0 < b.0 { .Less } else { .Greater } } else if a.1 < b.1 { .Less } else { .Greater } })
+    let values = js.list()
+    for row in rows { values.push(row.2.clone()) }
+    js.obj().with_s("id", id).with_s("title", name).with("values", move values).with("variantId", variant.clone())
+}
+
+/// The option groups (Size, Color) that apply to a variant.
+pub fn option_groups_for(view: js.Ref, variant: str) -> js.Val {
+    let out = js.list()
+    for t in view.k("optionTitles").items() {
+        if !t.k("variantId").nil() && t.k("variantId").s() != variant { continue }
+        let g = group_of(view, t, .Null)
+        if g.k("values").len() > 0 { out.push(move g) }
+    }
+    out
+}
+
+/// Every option group, with the variant it belongs to (null: every variant).
+/// The page draws them all; `<bd-product-form>` shows the chosen variant's.
+pub fn all_option_groups(view: js.Ref) -> js.Val {
+    let out = js.list()
+    for t in view.k("optionTitles").items() {
+        let g = group_of(view, t, t.k("variantId").own())
+        if g.k("values").len() > 0 { out.push(move g) }
+    }
+    out
+}
+
+/// The sets of photos the page draws: the product's (variant ""), then one per
+/// variant with photos of its own.
+pub fn photo_sets(view: js.Ref) -> js.Val {
+    let out = js.list()
+    out.push(js.obj().with_s("variantId", "").with("photos", view.k("images").own()))
+    let seen: Vec<str> = []
+    for x in view.k("variantImages").items() {
+        let id = x.k("variantId").s()
+        if id.len() == 0 || seen.contains(id) { continue }
+        out.push(js.obj().with_s("variantId", id).with("photos", gallery_for(view, id)))
+        seen.push(id)
+    }
+    out
+}
+
+priv fn price(amount: Option<f64>, from: bool, stock: Option<f64>, ready: bool) -> js.Val {
+    js.obj().with("amount", num_val(amount)).with("from", .Bool(from)).with("stock", num_val(stock)).with("ready", .Bool(ready))
+}
+
+/// The price for a variant and the options chosen so far (`chosen` maps an
+/// option group's id to an option value's id).
+///
+/// While a price release runs, its price is the price: checkout charges that
+/// whatever is chosen, so options add nothing and there is no "from".
+pub fn price_for(view: js.Ref, variant: str, chosen: js.Ref) -> js.Val {
+    let usual = usual_price(view, variant, chosen)
+    let release = view.k("priceRelease").k("priceCents").num()
+    if release is .Some(cents) {
+        if usual.k("amount").num().is_some() {
+            return price(.Some(cents / 100.0), false, usual.k("stock").num(), usual.k("ready").yes())
+        }
+    }
+    usual
+}
+
+/// What a product is listed at when a choice has no price, in dollars.
+pub fn starting_price(view: js.Ref) -> Option<f64> {
+    if view.k("priceRelease").k("priceCents").num() is .Some(cents) { return .Some(cents / 100.0) }
+    view.k("variants").at(0).k("price").num()
+}
+
+/// The usual price, as checkout charges it: the variant's plus its options'.
+priv fn usual_price(view: js.Ref, variant: str, chosen: js.Ref) -> js.Val {
+    let found: Option<js.Val> = .None
+    for v in view.k("variants").items() { if v.k("id").s() == variant { found = .Some(v.own()); break } }
+    let .Some(v) = found else { return price(.None, false, .Some(0.0), false) }
+    if !v.k("available").yes() { return price(.None, false, .Some(0.0), false) }
+
+    let groups = option_groups_for(view, variant)
+    if groups.r().len() == 0 { return price(v.k("price").num(), false, v.k("stock").num(), true) }
+
+    let all_chosen = true
+    let blocked = false
+    let lowest: f64 = v.k("price").num() ?? 0.0
+    let sum: f64 = v.k("price").num() ?? 0.0
+    let stock: Option<f64> = .None
+    for g in groups.r().items() {
+        let pick = chosen.k(g.k("id").s())
+        let cheapest: Option<f64> = .None
+        let picked = false
+        for o in g.k("values").items() {
+            let p = o.k("price").num() ?? 0.0
+            if o.k("available").yes() && p < (cheapest ?? std.f64.INFINITY) { cheapest = .Some(p) }
+            if !picked && pick.is_str() && o.k("id").s() == pick.s() {
+                picked = true
+                sum += p
+                if !o.k("available").yes() { blocked = true }
+                if o.k("stock").num() is .Some(n) { if n < (stock ?? std.f64.INFINITY) { stock = .Some(n) } }
+            }
+        }
+        lowest += cheapest ?? 0.0
+        if !picked { all_chosen = false }
+    }
+    if !all_chosen { return price(.Some(lowest), true, .None, false) }
+    if blocked { return price(.None, false, .Some(0.0), false) }
+    price(.Some(sum), false, stock, true)
+}
+
+/// The product as the saved lists keep it, priced for what's chosen.
+pub fn product_summary(view: js.Ref, variant: str, chosen: js.Ref) -> js.Val {
+    let now = price_for(view, variant, chosen)
+    let start = now.k("amount").num()
+    if start.is_none() { start = starting_price(view) }
+    js.obj().with_s("id", view.k("id").s()).with_s("name", view.k("name").s())
+        .with("image", view.k("images").at(0).own())
+        .with("priceCents", if start is .Some(d) { .Num(txt.round(d * 100.0).to_f64()) } else { .Null })
+}
+
+/// The variant an add-on is added as: its first.
+pub fn addon_variant(addon: js.Ref) -> Option<str> {
+    let first = addon.k("variants").at(0)
+    if first.k("variantId").text() is .Some(id) { return .Some(id) }
+    first.k("id").text()
+}

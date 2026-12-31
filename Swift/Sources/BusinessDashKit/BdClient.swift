@@ -25,7 +25,7 @@ import Foundation
 public struct BdClient: Sendable {
     let baseURL: URL
     let apiKey: String
-    let siteID: String
+    public let siteID: String
     /// Sent as `Origin` on every request. The customer portal answers only
     /// requests from one of the business's verified domains, and a native app
     /// has no page to send one from — so it names one here.
@@ -154,6 +154,9 @@ public struct BdClient: Sendable {
         request.httpBody = body
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Says what this is, so Business Dash can tell the app from an old
+        // JavaScript SDK when it checks for security updates.
+        request.setValue("swift/1", forHTTPHeaderField: "X-BD-Client")
         if let origin {
             request.setValue(origin, forHTTPHeaderField: "Origin")
         }

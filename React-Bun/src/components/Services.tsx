@@ -46,6 +46,7 @@ function formatPrice(s: Service): string {
  * the local fallback above keeps the page looking real.
  */
 export function Services() {
+	const [heading, setHeading] = useState("Services");
 	const [items, setItems] = useState<Service[]>(FALLBACK);
 
 	useEffect(() => {
@@ -62,8 +63,17 @@ export function Services() {
 				) {
 					const data = (raw as unknown as { data: Record<string, unknown> })
 						.data;
-					const list = (data?.items as Service[] | undefined) ?? null;
-					if (list && list.length > 0) setItems(list);
+					if (typeof data?.heading === "string") setHeading(data.heading);
+					const list = data?.items as { type: string; description: string }[] | undefined;
+					if (list && list.length > 0) {
+						setItems(
+							list.map((item, index) => ({
+								id: `service-${index}`,
+								title: item.type,
+								description: item.description,
+							})),
+						);
+					}
 				}
 			})
 			.catch(() => undefined);
@@ -73,7 +83,7 @@ export function Services() {
 		<section className="bd-section" id="services">
 			<div className="bd-section__lead">
 				<span className="bd-section__eyebrow">What we do</span>
-				<h2 className="bd-section__title">Services</h2>
+				<h2 className="bd-section__title">{heading}</h2>
 				<p className="bd-section__sub">
 					Clear scope, clear price. Add-ons quoted before any work starts.
 				</p>

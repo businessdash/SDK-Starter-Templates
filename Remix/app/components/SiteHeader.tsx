@@ -1,3 +1,4 @@
+import { BdLogo } from "@businessdash/sdk/react";
 import { Link } from "react-router";
 
 /**
@@ -9,7 +10,7 @@ export function SiteHeader() {
 	return (
 		<header className="header">
 			<Link className="brand" to="/">
-				Your Business
+				<BdLogo height={32}>Your Business</BdLogo>
 			</Link>
 			<nav>
 				{/* [bd:store] */}

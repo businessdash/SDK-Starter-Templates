@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,10 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.bd.BlogCategory
@@ -109,15 +111,17 @@ fun PostCard(post: BlogPost, modifier: Modifier = Modifier, onOpen: (() -> Unit)
 }
 
 /** The author with their photo, the date and the reading time. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PostMeta(post: BlogPost, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!post.authorAvatarUrl.isNullOrEmpty()) Photo(post.authorAvatarUrl, Modifier.size(24.dp).clip(CircleShape))
         post.authorName?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
         Text(
             "${PostHtml.date(post.publishedAt)} · ${PostHtml.readingMinutes(post.content)} min read",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterVertically),
         )
     }
 }
@@ -166,7 +170,9 @@ fun PostCta(post: BlogPost, modifier: Modifier = Modifier, onOpen: ((String) -> 
     val uri = LocalUriHandler.current
     InfoPanel(modifier) {
         post.ctaDescription?.takeIf { it.isNotEmpty() }?.let { Text(it) }
-        Button(onClick = { if (onOpen != null) onOpen(link) else runCatching { uri.openUri(link) } }) { Text(post.ctaLabel.orEmpty()) }
+        Button(onClick = { if (onOpen != null) onOpen(link) else runCatching { uri.openUri(link) } }) {
+            Text(post.ctaLabel.orEmpty(), textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -183,6 +189,7 @@ fun PostTags(tags: List<String>, modifier: Modifier = Modifier) {
 }
 
 /** ♡ Like with the count. Signed out, Sign in to like. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LikeButton(
     signedIn: Boolean,
@@ -193,7 +200,7 @@ fun LikeButton(
     onToggle: () -> Unit,
     onSignIn: () -> Unit,
 ) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (signedIn) {
             OutlinedButton(onClick = onToggle, enabled = !liking) {
                 Icon(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null, Modifier.size(18.dp))
@@ -209,6 +216,7 @@ fun LikeButton(
             "$count ${if (count == 1) "like" else "likes"}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterVertically),
         )
     }
 }
@@ -249,7 +257,7 @@ fun CommentForm(
         } else {
             OutlinedButton(onClick = onSignIn) { Text("Sign in to comment") }
         }
-        note?.let { Text(it, color = if (noteOk) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error) }
+        note?.let { Text(it, color = if (noteOk) okColor() else MaterialTheme.colorScheme.error) }
     }
 }
 

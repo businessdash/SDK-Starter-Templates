@@ -84,7 +84,8 @@
 		height: 2.5rem;
 		border: none;
 		border-radius: 9999px;
-		background: var(--glass-card);
+		/* The page's colour behind the see-through one: this sits on a photo. */
+		background: linear-gradient(var(--glass-card), var(--glass-card)), var(--bg);
 		color: var(--title);
 		font-size: 1.4rem;
 		cursor: pointer;
@@ -118,5 +119,11 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+	}
+	@media (max-width: 640px), (pointer: coarse) {
+		.gallery__step {
+			width: 2.75rem;
+			height: 2.75rem;
+		}
 	}
 </style>

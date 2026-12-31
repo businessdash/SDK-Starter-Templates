@@ -1,0 +1,175 @@
+/// What every page shares about a request: its query, its cookies, the checks
+/// on a POST, and the answers that aren't a page.
+namespace web
+
+pub const SESSION_COOKIE: str = "bd_session"
+pub const CART_COOKIE: str = "bd_cart_visitor"
+
+// ── reading ──────────────────────────────────────────────────────────────
+
+/// `a=1&b=two+words` as pairs. Bad escapes become U+FFFD, never an error.
+pub fn pairs(raw: str) -> Vec<bd.Pair> {
+    let out: Vec<bd.Pair> = []
+    for part in raw.split("&") {
+        if part.len() == 0 { continue }
+        let name = part.clone()
+        let value = ""
+        if (try part.split_once("=")) is .Ok(p) { name = p.before.clone(); value = p.after.clone() }
+        out.push(bd.Pair { name: plain(name), value: plain(value) })
+    }
+    out
+}
+
+priv fn plain(s: str) -> str {
+    let out = ""
+    std.enc.push_percent_decode_form_lossy(mut out, s)
+    out
+}
+
+pub fn query(req: http.Request, name: str) -> Option<str> {
+    for p in pairs(std.text.from_utf8_lossy(req.query())) { if p.name == name && p.value.len() > 0 { return .Some(p.value.clone()) } }
+    .None
+}
+
+/// A path parameter, decoded.
+pub fn param(req: http.Request, i: u64) -> str {
+    let raw = req.param(i) ?? ""
+    let out = ""
+    // The router hands the segment over as it was sent.
+    std.enc.push_percent_decode_lossy(mut out, raw)
+    out
+}
+
+pub fn path_of(req: http.Request) -> str { std.text.from_utf8_lossy(req.path()) }
+
+pub fn cookie(req: http.Request, name: str) -> Option<str> {
+    let .Some(header) = req.header("cookie") else { return .None }
+    let .Some(value) = http.Cookie.get(header, name) else { return .None }
+    if value.len() == 0 || value.len() > 4096 { .None } else { .Some(value) }
+}
+
+pub fn body_text(req: http.Request) -> str { std.text.from_utf8_lossy(req.body_bytes()) }
+
+/// Behind a proxy the request itself is plain http; the proxy says so.
+pub fn is_https(req: http.Request) -> bool { req.header("x-forwarded-proto") == .Some("https") }
+
+pub fn is_htmx(req: http.Request) -> bool { req.header("hx-request") == .Some("true") }
+
+pub fn one_of(list: [str], x: str) -> bool {
+    for s in list { if s == x { return true } }
+    false
+}
+
+// ── where a visitor may be sent ──────────────────────────────────────────
+
+/// A path on this site, or none: one leading `/`, no `//`, `\` or control
+/// characters, so `?next=` can't send anyone to another site.
+pub fn safe_next(raw: Option<str>) -> Option<str> {
+    let .Some(s) = raw.clone() else { return .None }
+    if s.len() > 512 || !s.starts_with("/") || s.starts_with("//") { return .None }
+    for i in 0..s.len() { let b = s.byte(i); if b < 32 || b == 127 || b == '\\' { return .None } }
+    .Some(s)
+}
+
+/// No Origin (an older browser), or one naming this host.
+pub fn from_this_site(req: http.Request) -> bool {
+    let .Some(origin) = req.header("origin") else { return true }
+    let low = origin.lower()
+    let name = low.strip_prefix("https://") ?? (low.strip_prefix("http://") ?? "")
+    if name.len() == 0 { return false }
+    if (req.header("host") ?? "").lower() == name { return true }
+    (req.header("x-forwarded-host") ?? "").lower() == name
+}
+
+/// The shop, blog and review elements' POSTs act with the visitor's cookies.
+/// Two checks stand in for a CSRF token: the body must be JSON (a form on
+/// another site can't send that without a preflight this server never
+/// answers), and an `Origin`, when sent, must be this site.
+pub fn json_refusal(req: http.Request) -> Option<http.Response> {
+    let kind = (req.header("content-type") ?? "").lower()
+    if kind != "application/json" && !kind.starts_with("application/json;") {
+        return .Some(refuse(415, "Send JSON."))
+    }
+    if !from_this_site(req) { return .Some(refuse(403, "Send this from the site's own pages.")) }
+    .None
+}
+
+/// The JSON object in the body, or null.
+pub fn json_body(req: http.Request) -> js.Val {
+    let .Ok(text) = try std.bytes.to_str(req.body_bytes()) else { return .Null }
+    js.parse(text) ?? .Null
+}
+
+// ── answers ──────────────────────────────────────────────────────────────
+
+pub fn json(status: u16, body: js.Val) -> http.Response {
+    http.Response.text(status, body.json())
+        .with_content_type("application/json; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+}
+
+pub fn refuse(status: u16, message: str) -> http.Response {
+    json(status, js.obj().with("ok", .Bool(false)).with_s("error", message))
+}
+
+pub fn text(status: u16, body: str, kind: str) -> http.Response {
+    http.Response.text(status, body.clone()).with_content_type(kind)
+}
+
+/// 303, so the browser asks for the next page with GET.
+pub fn redirect(to: str) -> http.Response {
+    http.Response.status(303).with_header("Location", to).with_header("Cache-Control", "no-store")
+}
+
+pub fn set_cookie(move r: http.Response, req: http.Request, name: str, value: str, path: str, max_age: u64) -> http.Response {
+    let options = http.CookieOptions { http_only: true, secure: is_https(req), same_site: .Lax, path: path.clone(), max_age: .Some(max_age) }
+    if http.Cookie.format(name, value, options) is .Some(line) { return (move r).with_added_header("Set-Cookie", line) }
+    r
+}
+
+pub fn clear_cookie(move r: http.Response, req: http.Request, name: str, path: str) -> http.Response {
+    set_cookie(move r, req, name, "", path, 0)
+}
+
+/// A random name nobody can guess: 128 bits. Empty when the system has no
+/// randomness to give, and an empty name never matches anything here.
+pub fn token() -> str needs { std.sys.Random } {
+    let bytes = std.sys.Random.bytes(16) catch { std.os.Errno => std.Vec.zeroed_u8(0) }
+    std.enc.hex_str(bytes.view_of())
+}
+
+// ── who is here ──────────────────────────────────────────────────────────
+
+pub struct Customer { token: str, me: js.Val }
+
+/// The session cookie and who it is, when `auth/me` says it still belongs to a
+/// customer. Never cached: it is per person.
+pub fn signed_in(req: http.Request) -> Option<Customer> needs { bd.Site, http.Client } {
+    let .Some(t) = cookie(req, SESSION_COOKIE) else { return .None }
+    let .Ok(c) = try bd.client() else { return .None }
+    let .Ok(me) = try bd.auth_me(c, t) else { return .None }
+    if !me.k("user").is_obj() { return .None }
+    .Some(Customer { token: t, me })
+}
+
+/// The visitor's cart token, and whether it is new and has to be set. The cart
+/// itself lives at Business Dash under this token, so nothing about it is kept
+/// here.
+pub fn cart_token(req: http.Request) -> (str, bool) needs { std.sys.Random } {
+    if cookie(req, CART_COOKIE) is .Some(t) { return (t, false) }
+    (token(), true)
+}
+
+pub fn keep_cart(move r: http.Response, req: http.Request, token: str, fresh: bool) -> http.Response {
+    if fresh { set_cookie(move r, req, CART_COOKIE, token, "/", 2_592_000) } else { r }
+}
+
+/// How many items are in this visitor's cart, for the store bar.
+pub fn cart_count(req: http.Request) -> i64 needs { bd.Site, http.Client } {
+    let .Some(t) = cookie(req, CART_COOKIE) else { return 0 }
+    let .Ok(c) = try bd.client() else { return 0 }
+    let .Ok(cart) = try bd.cart(c, t) else { return 0 }
+    cart.k("itemCount").count()
+}
+
+pub fn posted(req: http.Request) -> bool { req.method() is .Post }

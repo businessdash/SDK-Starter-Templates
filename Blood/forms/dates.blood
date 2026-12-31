@@ -1,0 +1,196 @@
+/// Dates by the platform's rules: a bare `YYYY-MM-DD` is midnight UTC, an ISO
+/// time with an offset is that instant, and anything else gets the looser
+/// shapes `Date.parse` takes. A date is milliseconds since 1970, as in
+/// JavaScript. The arithmetic is done here and not with `std.time.Date`,
+/// because month 13 has to roll into the next year.
+namespace forms
+
+const DAY_MS: f64 = 86400000.0
+
+/// The most a JavaScript date holds.
+const MOST_MS: f64 = 8640000000000000.0
+
+/// Whether `s` has the shape `p`: 9 stands for a digit, A for a letter, and
+/// everything else for itself.
+fn shaped(s: str, p: str) -> bool {
+    if s.len() != p.len() { return false }
+    for i in 0..p.len() {
+        let want = p.byte(i)
+        let b = s.byte(i)
+        let ok = if want == '9' { js.digit(b) } else if want == 'A' { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') } else { b == want }
+        if !ok { return false }
+    }
+    true
+}
+
+/// The digits of `s[from..to]` as a number; other characters are skipped.
+fn digits_at(s: str, from: u64, to: u64) -> i64 {
+    let n: i64 = 0
+    for i in from..std.num.min<u64>(to, s.len()) {
+        if js.digit(s.byte(i)) && n < 1_000_000_000_000 { n = n * 10 + (s.byte(i).to_i64() - 48) }
+    }
+    n
+}
+
+/// Days from 1970-01-01 to a date in the usual calendar.
+priv fn day_number(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+/// A UTC calendar time. Parts past their range roll over.
+pub fn utc_ms(year: i64, month: i64, day: i64, seconds: i64) -> f64 {
+    let m0 = month - 1
+    let y = year + (if m0 >= 0 { m0 / 12 } else { -1 })
+    let m = if m0 >= 0 { m0 % 12 + 1 } else { 12 }
+    ((day_number(y, m, 1) + day - 1) * 86400 + seconds).to_f64() * 1000.0
+}
+
+/// Year, month and day in UTC.
+pub fn utc_parts(ms: f64) -> (i64, i64, i64) {
+    let z = (ms.clamp(-MOST_MS, MOST_MS) / DAY_MS).floor().to_i64() + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if m <= 2 { 1 } else { 0 }), m, d)
+}
+
+fn days_in(y: i64, m: i64) -> i64 {
+    match m { 2 => if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 29 } else { 28 }, 4 => 30, 6 => 30, 9 => 30, 11 => 30, _ => 31 }
+}
+
+fn real_day(y: i64, m: i64, d: i64) -> bool { m >= 1 && m <= 12 && d >= 1 && d <= days_in(y, m) }
+
+/// "2024-03-15T10:00:00.000Z"
+pub fn iso_string(ms: f64) -> str {
+    let (y, m, d) = utc_parts(ms)
+    let whole = ms.clamp(-MOST_MS, MOST_MS).floor()
+    let left = (whole - (whole / DAY_MS).floor() * DAY_MS).to_i64()
+    let millis = left % 1000
+    let s = left / 1000
+    "${four(y)}-${txt.pad2(m)}-${txt.pad2(d)}T${txt.pad2(s / 3600)}:${txt.pad2(s / 60 % 60)}:${txt.pad2(s % 60)}.${if millis < 100 { "0" } else { "" }}${txt.pad2(millis)}Z"
+}
+
+pub fn iso_day(ms: f64) -> str {
+    let (y, m, d) = utc_parts(ms)
+    "${four(y)}-${txt.pad2(m)}-${txt.pad2(d)}"
+}
+
+fn four(n: i64) -> str { let s = "$n"; if n >= 0 && s.len() < 4 { "${"0".repeat(4 - s.len())}$s" } else { s } }
+
+/// A date from a number of milliseconds or from text.
+pub fn parse_date(v: js.Ref) -> Option<f64> needs { std.sys.Clock } {
+    if v.num() is .Some(n) { return if n.is_finite() && n.abs() <= MOST_MS { .Some(n) } else { .None } }
+    parse_instant(js.string(v))
+}
+
+pub fn parse_instant(raw: str) -> Option<f64> needs { std.sys.Clock } {
+    let s = txt.trim(raw)
+    if shaped(s, "9999-99-99") { return .Some(utc_ms(digits_at(s, 0, 4), digits_at(s, 5, 7), digits_at(s, 8, 10), 0)) }
+    if shaped(s, "9999-99") { return .Some(utc_ms(digits_at(s, 0, 4), digits_at(s, 5, 7), 1, 0)) }
+    if shaped(s, "9999") { return .Some(utc_ms(digits_at(s, 0, 4), 1, 1, 0)) }
+    if s.len() >= 16 && shaped(s.get_view(0, 16) ?? "", "9999-99-99 99:99".replace(" ", (s.get_view(10, 11) ?? "").to_owned())) {
+        return timed(s)
+    }
+    loose(s)
+}
+
+/// A date with a time. Without an offset it is this server's own time.
+priv fn timed(s: str) -> Option<f64> needs { std.sys.Clock } {
+    let sep = s.byte(10)
+    if sep != 'T' && sep != 't' && sep != ' ' { return .None }
+    let seconds = digits_at(s, 11, 13) * 3600 + digits_at(s, 14, 16) * 60
+    let i: u64 = 16
+    let millis = 0.0
+    if i + 2 < s.len() && s.byte(i) == ':' && js.digit(s.byte(i + 1)) && js.digit(s.byte(i + 2)) {
+        seconds += digits_at(s, i + 1, i + 3)
+        i += 3
+        if i < s.len() && (s.byte(i) == '.' || s.byte(i) == ',') {
+            let from = i + 1
+            i = from
+            let worth = 100.0
+            while i < s.len() && js.digit(s.byte(i)) { millis += (s.byte(i).to_f64() - 48.0) * worth; worth = worth / 10.0; i += 1 }
+            if i == from || i - from > 9 { return .None }
+        }
+    }
+    let base = utc_ms(digits_at(s, 0, 4), digits_at(s, 5, 7), digits_at(s, 8, 10), seconds) + millis
+    let zone = s.get_view(i, s.len()) ?? ""
+    if zone == "Z" || zone == "z" { return .Some(base) }
+    if zone.len == 0 {
+        if sep == ' ' { return .None }
+        return .Some(base - local_offset_ms(base))
+    }
+    let z = zone.to_owned()
+    if !shaped(z, "+99:99") && !shaped(z, "-99:99") && !shaped(z, "+9999") && !shaped(z, "-9999") { return .None }
+    let offset = (digits_at(z, 1, 3) * 3600 + digits_at(z, z.len() - 2, z.len()) * 60).to_f64() * 1000.0
+    .Some(if z.byte(0) == '-' { base + offset } else { base - offset })
+}
+
+priv fn local_offset_ms(ms: f64) -> f64 needs { std.sys.Clock } {
+    let at = std.time.Timestamp { ns: ms.clamp(-9.0e12, 9.0e12).to_i64() * 1_000_000 }
+    let seconds: i64 = std.sys.Clock.zone_offset(at) catch { std.sys.IoError => 0 }
+    seconds.to_f64() * 1000.0
+}
+
+priv const MONTHS: [str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+
+priv fn month_named(name: str) -> i64 {
+    let low = name.lower()
+    for i in 0..12 { if MONTHS[i] == low || (low.len() == 3 && MONTHS[i].starts_with(low)) { return i.to_i64() + 1 } }
+    0
+}
+
+/// "March 5, 2024", "2024/3/5", "3/5/2024" and "Tue, 05 Mar 2024 10:00:00 GMT".
+/// An impossible day is none.
+priv fn loose(s: str) -> Option<f64> {
+    if s.contains("/") {
+        let parts: Vec<str> = []
+        for p in s.split("/") { parts.push(p.clone()) }
+        if parts.len() != 3 { return .None }
+        for p in parts { if p.len() == 0 || p.len() > 4 || digits_only(p) == false { return .None } }
+        if parts[0].len() == 4 && parts[1].len() <= 2 && parts[2].len() <= 2 { return strict(num_of(parts[0]), num_of(parts[1]), num_of(parts[2])) }
+        if parts[2].len() == 4 && parts[0].len() <= 2 && parts[1].len() <= 2 { return strict(num_of(parts[2]), num_of(parts[0]), num_of(parts[1])) }
+        return .None
+    }
+    if shaped(s, "AAA, 99 AAA 9999 99:99:99 GMT") || shaped(s, "AAA, 99 AAA 9999 99:99:99 UTC") {
+        let name = s.get_view(8, 11) ?? ""
+        let h = digits_at(s, 17, 19)
+        let mi = digits_at(s, 20, 22)
+        let sec = digits_at(s, 23, 25)
+        let y = digits_at(s, 12, 16)
+        let m = month_named(name.to_owned())
+        let d = digits_at(s, 5, 7)
+        if !real_day(y, m, d) || h > 23 || mi > 59 || sec > 59 { return .None }
+        return .Some(utc_ms(y, m, d, h * 3600 + mi * 60 + sec))
+    }
+    let .Ok(p) = try s.split_once(" ") else { return .None }
+    let m = month_named(p.before.clone())
+    let rest = p.after.clone()
+    if m == 0 || !(shaped(rest, "9, 9999") || shaped(rest, "99, 9999")) { return .None }
+    strict(digits_at(rest, rest.len() - 4, rest.len()), m, digits_at(rest, 0, rest.len() - 6))
+}
+
+fn digits_only(s: str) -> bool { for i in 0..s.len() { if !js.digit(s.byte(i)) { return false } }; s.len() > 0 }
+priv fn num_of(s: str) -> i64 { digits_at(s, 0, s.len()) }
+priv fn strict(y: i64, m: i64, d: i64) -> Option<f64> { if real_day(y, m, d) { .Some(utc_ms(y, m, d, 0)) } else { .None } }
+
+test "dates by JavaScript's rules" {
+    provide { std.sys.Clock.Live } {
+        assert parse_instant("2024-02-30") == parse_instant("2024-03-01")
+        assert iso_string(parse_instant("2024-03-15T10:00:00.250+02:00") ?? 0.0) == "2024-03-15T08:00:00.250Z"
+        assert parse_instant("March 5, 2024") == .Some(1709596800000.0)
+        assert parse_instant("3/5/2024") == parse_instant("Mar 5, 2024")
+        assert parse_instant("Tue, 05 Mar 2024 00:00:00 GMT") == parse_instant("2024-03-05")
+        for bad in ["", "tomorrow", "2/30/2024", "2024-3-5", "2024-03-15T10", "2024-03-15 10:00", "é024-03-15T10:00", "0000-00"] { let _ = parse_instant(bad) }
+        assert parse_instant("2/30/2024").is_none()
+        assert utc_parts(-1.0) == (1969i64, 12i64, 31i64)
+        assert iso_day(951782400000.0) == "2000-02-29"
+    }
+}

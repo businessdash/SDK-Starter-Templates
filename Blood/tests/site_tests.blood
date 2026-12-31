@@ -1,0 +1,292 @@
+/// The routes themselves, with Business Dash answered by `http.Client.Stub`.
+namespace web
+
+/// The site's routes, answered on the spot instead of by the pool of workers.
+layer Direct: http.Exchange needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        let id: u32 = 0
+        for l in lines() { b.add_with_plan(l.method, l.path, id, .Buffer { max_bytes: .Some(l.max_body) })?; id += 1 }
+    }
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.match_status != 0 && req.match_status != 200 { return .Reply(http.Response.status(req.match_status)) }
+        .Reply(answer(meta.route_id, req))
+    }
+}
+
+fn posting(path: str, body: str) -> http.TestReq {
+    http.TestReq.post(path).host("shop.test").header("Origin", "https://shop.test").header("Content-Type", "application/json").body_text(body)
+}
+
+fn site_with_providers() -> bd.Settings { let s = test_settings(); s.oauth_providers = ["google"]; s.cache_ttl_ms = 0; s }
+
+fn text_of(r: http.TestRes) -> str { std.text.from_utf8_lossy(r.body) }
+
+const AT: str = "/api/package/v1/"
+
+/// The calls the pages made for their own content. Every page also reads the
+/// business's logos first, which is left out here.
+fn page_requests() -> Vec<http.ClientRequest> needs { http.ClientStubCtrl } {
+    let out: Vec<http.ClientRequest> = []
+    for r in http.ClientStubCtrl.requests() { if !r.url.ends_with("/branding") { out.push(r.clone()) } }
+    out
+}
+
+test "every call carries the key, the origin and the client's name, and the gate is not a success" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let c = test_settings().client ?? bd.Client { base_url: "", api_key: "", site_id: "", origin: "" }
+        http.ClientStubCtrl.on_get("${AT}subscriptions", 200, "{\"items\":[]}")
+        assert (try bd.get(c, "subscriptions", [], [])).is_ok()
+        for r in http.ClientStubCtrl.requests() {
+            assert r.url == "https://bd.test/api/package/v1/subscriptions"
+            assert r.headers.get("authorization") == .Some("Bearer $KEY") && r.headers.get("origin") == .Some("https://shop.test")
+            assert r.headers.get("accept") == .Some("application/json") && r.headers.get("x-bd-client") == .Some("blood/1")
+        }
+        let cases: Vec<(u16, str, str)> = [
+            (200, "{\"available\":false,\"reason\":\"payment_required\",\"message\":\"Lapsed\"}", "refused: payment_required")
+            (500, "{\"message\":\"broken\"}", "answered 500")
+            (200, "<html>", "isn't JSON")
+        ]
+        for case in cases {
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}subscriptions", case.0, case.1)
+            let .Err(e) = try bd.get(c, "subscriptions", [], []) else { assert false; return }
+            assert e.log_line().contains(case.2) && !e.log_line().contains(KEY)
+        }
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_error(.Get, .Exact("${AT}subscriptions"), .Timeout { phase: .Total })
+        let .Err(e) = try bd.get(c, "subscriptions", [], []) else { assert false; return }
+        assert e.log_line().contains("could not be reached") && !e.is_unavailable()
+        // An id can't climb out of its place in the path.
+        assert bd.esc("../a/b?c") == "..%2Fa%2Fb%3Fc" && bd.esc(".") == "%252E" && bd.esc("..") == "%252E%252E"
+    }
+}
+
+test "with no credentials every page still opens, with the setup banner" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(bd.Settings {}), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemStdio, std.sys.SystemFs } {
+        provide { DeskLive(read_sample("form"), read_sample("quiz")) } {
+            provide { Direct } {
+                for path in ["/", "/blog", "/blog/x", "/reviews", "/subscriptions", "/todos", "/services", "/store", "/store/wishlist", "/store/compare", "/store/order", "/store/x", "/cart", "/my-account", "/forms/demo", "/quiz", "/quiz/x", "/quiz-invite/x", "/give", "/give/thanks", "/give/manage", "/book", "/book/x", "/book/manage", "/chat"] {
+                    let r = http.call_exchange(http.TestReq.get(path))
+                    if r.status != 200 || !text_of(r).contains("BD_API_KEY") { std.sys.Stdio.eprintln("$path gave ${r.status}") }
+                    assert r.status == 200 && text_of(r).contains("BD_API_KEY")
+                }
+                assert http.ClientStubCtrl.request_count() == 0
+            }
+        }
+    }
+}
+
+const BAD: str = "<script>alert(1)</script>\\\"'"
+
+test "what the dashboard sends is escaped on every page, and no page loses a part" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let product = "{\"id\":\"p 1\",\"name\":\"$BAD\",\"description\":\"$BAD\",\"cheapestPriceCents\":1999,\"images\":[\"javascript:alert(1)\"],\"variants\":[{\"id\":\"v1\",\"name\":\"$BAD\",\"price\":19.99,\"stock\":3},{\"id\":\"v2\",\"name\":\"B\",\"price\":29,\"stock\":1}]}"
+        http.ClientStubCtrl.on_get("${AT}storefront/products", 200, "{\"items\":[$product],\"products\":[$product]}")
+        http.ClientStubCtrl.on_get("${AT}storefront/categories", 200, "{\"items\":[{\"id\":\"c\",\"name\":\"$BAD\"}]}")
+        http.ClientStubCtrl.on_get("${AT}storefront/products/p%201", 200, product)
+        http.ClientStubCtrl.on_get("${AT}blog/posts", 200, "{\"items\":[{\"slug\":\"a\",\"title\":\"$BAD\",\"excerpt\":\"$BAD\"}],\"nextCursor\":12}")
+        http.ClientStubCtrl.on_get("${AT}blog/tags", 200, "{\"items\":[\"$BAD\"]}")
+        http.ClientStubCtrl.on_get("${AT}blog/posts/a", 200, "{\"post\":{\"slug\":\"a\",\"title\":\"$BAD\",\"content\":\"<p onclick=x>Hi<script>alert(1)</script></p>\",\"ctaHref\":\"javascript:x\",\"ctaLabel\":\"$BAD\",\"tags\":[\"$BAD\"]}}")
+        http.ClientStubCtrl.on_get("${AT}reviews", 200, "{\"items\":[{\"reviewerName\":\"$BAD\",\"text\":\"$BAD\",\"rating\":5,\"source\":\"google\"}],\"totalCount\":1}")
+        http.ClientStubCtrl.on_get("${AT}cart", 200, "{\"items\":[{\"productName\":\"$BAD\",\"unitPrice\":2,\"quantity\":2}],\"subtotal\":4,\"itemCount\":2}")
+        http.ClientStubCtrl.on_get("${AT}auth/me", 200, "{\"user\":{\"email\":\"$BAD\"}}")
+        http.ClientStubCtrl.on_get("${AT}customer-portal/work", 200, "{\"jobs\":[{\"name\":\"$BAD\",\"status\":\"new\"}]}")
+        // Each path with the last things its page draws. A template that is
+        // refused a value leaves a part out without a word, so look for the end.
+        http.ClientStubCtrl.on_get("${AT}sites/site%201/marketing/bundle", 200, "{\"sections\":{\"hero\":{\"data\":{\"headline\":\"Our $BAD hero\",\"subheadline\":\"Sub line\",\"ctaText\":\"Call $BAD\",\"ctaLink\":\"tel:+15550100\"}},\"services\":{\"data\":{\"heading\":\"Our trades\"}},\"about\":{\"data\":{\"heading\":\"About heading\",\"body\":\"About body\"}}}}")
+        let pages: Vec<(str, Vec<str>)> = [
+            ("/", ["Our &lt;script&gt;", "Sub line", "About heading", "About body", "href=\"tel:+15550100\"", ">Call &lt;script&gt;", "Our trades", "$$19.99", "Get in touch"])
+            ("/store?q=%22%3E%3Cscript%3E", ["value=\"price-asc\"", "product-card__link", "bd-compare-bar", "store-price"])
+            ("/store/p%201", ["data-bd-variant=\"v2\"", "data-bd-add", "bd-recently-viewed", "gallery"])
+            ("/blog", ["post-card__link", "cursor=12", "blog-filters"])
+            ("/blog/a", ["post__body", "<p>Hi</p>", "bd-post-comments", "post__cta"])
+            ("/reviews", ["review-card__text", "bd-review-writer"])
+            ("/cart", ["cart-lines", "$$4.00", "Checkout"])
+            ("/my-account", ["Current jobs", "Leave a review", "Sign out", "Delete my account"])
+        ]
+        provide { Direct } {
+            for p in pages {
+                let r = http.call_exchange(http.TestReq.get(p.0).header("Cookie", "bd_session=cust_secret; bd_cart_visitor=tok"))
+                let body = text_of(r)
+                let missing = lacks(body, p.1)
+                if r.status != 200 || missing != "" { std.sys.Stdio.eprintln("${p.0} gave ${r.status}, without $missing") }
+                assert r.status == 200 && missing == ""
+                assert !body.contains("<script>alert") && !body.contains("=\"javascript:") && !body.contains("onclick=x")
+                assert !body.contains(KEY) && !body.contains("cust_secret")
+            }
+        }
+    }
+}
+
+test "posts from another site are refused, and so is a body that isn't JSON" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        provide { Direct } {
+            for path in ["/api/bd/cart/add", "/blog/a/like", "/blog/a/comment", "/reviews/write", "/api/bd-auth/customer/sign-in", "/api/bd-auth/access/x"] {
+                assert http.call_exchange(http.TestReq.post(path).host("shop.test").header("Origin", "https://evil.test").header("Content-Type", "application/json").body_text("{}")).status == 403
+                assert http.call_exchange(http.TestReq.post(path).host("shop.test").header("Origin", "https://shop.test").header("Content-Type", "text/plain").body_text("{}")).status >= 400
+            }
+            for path in ["/cart/items", "/cart/clear", "/cart/checkout", "/subscriptions/x/checkout", "/forms/x", "/quiz/x", "/my-account/sign-in", "/my-account/plan", "/my-account/review", "/give", "/give/manage", "/book/manage", "/chat"] {
+                assert http.call_exchange(http.TestReq.post(path).host("shop.test").header("Origin", "https://evil.test").header("Content-Type", "application/x-www-form-urlencoded").body_text("a=b")).status == 403
+            }
+            assert http.ClientStubCtrl.request_count() == 0
+        }
+    }
+}
+
+test "signing in sets a cookie the page's scripts can't read, and next stays on this site" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let good = "{\"sessionToken\":\"tok_1\",\"expiresAt\":\"2099-01-01T00:00:00Z\",\"user\":{\"email\":\"a@b.co\"}}"
+        http.ClientStubCtrl.on_post("${AT}auth/customer/sign-in", 200, good)
+        http.ClientStubCtrl.on_get("${AT}auth/me", 200, "{\"user\":{\"email\":\"a@b.co\"}}")
+        provide { Direct } {
+            let r = http.call_exchange(posting("/api/bd-auth/customer/sign-in", "{\"email\":\"a@b.co\",\"password\":\"x\"}").header("X-Forwarded-Proto", "https"))
+            let set = (r.header("set-cookie") ?? "").to_owned()
+            assert r.status == 200 && !text_of(r).contains("tok_1")
+            assert set.starts_with("bd_session=tok_1;") && set.contains("HttpOnly") && set.contains("SameSite=Lax") && set.contains("Secure")
+            for next in ["//evil.test", "https://evil.test", "/\\evil.test", "/%5Cevil.test", "javascript:x"] {
+                assert http.call_exchange(http.TestReq.get("/my-account?next=${bd.esc(next)}").header("Cookie", "bd_session=t")).status == 200 || next == "/%5Cevil.test"
+            }
+            let back = http.call_exchange(http.TestReq.get("/my-account?next=%2Fquiz").header("Cookie", "bd_session=t"))
+            assert back.status == 303 && back.header("location") == .Some("/quiz")
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_post("${AT}auth/customer/sign-in", 401, "{\"error\":\"invalid_credentials\",\"message\":\"Wrong password.\"}")
+            let no = http.call_exchange(posting("/api/bd-auth/customer/sign-in", "{\"email\":\"a@b.co\",\"password\":\"x\"}"))
+            assert no.status == 401 && no.header("set-cookie").is_none() && text_of(no).contains("Wrong password.")
+        }
+    }
+}
+
+test "Continue with Google: only an allowed provider, and only with this browser's verifier" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_post("${AT}auth/customer/oauth/start", 200, "{\"url\":\"https://accounts.test/go\"}")
+        http.ClientStubCtrl.on_post("${AT}auth/customer/oauth/exchange", 200, "{\"sessionToken\":\"tok_2\",\"expiresAt\":\"2099-01-01T00:00:00Z\"}")
+        provide { Direct } {
+            assert http.call_exchange(http.TestReq.get("/api/bd-auth/customer/oauth/github")).status == 404
+            let go = http.call_exchange(http.TestReq.get("/api/bd-auth/customer/oauth/google?returnTo=%2Fcart"))
+            assert go.status == 302 && go.header("location") == .Some("https://accounts.test/go")
+            assert (go.header("set-cookie") ?? "").starts_with("bd_oauth_pkce=")
+            let alone = http.call_exchange(http.TestReq.get("/api/bd-auth/customer/oauth/callback?bd_oauth_code=c&bd_return_to=%2Fcart"))
+            assert (alone.header("location") ?? "").starts_with("/cart?bd_oauth_error=failed")
+            let done = http.call_exchange(http.TestReq.get("/api/bd-auth/customer/oauth/callback?bd_oauth_code=c&bd_return_to=%2Fcart").header("Cookie", "bd_oauth_pkce=v"))
+            assert done.header("location") == .Some("/cart") && std.text.join(done.headers_all("set-cookie"), " ").contains("bd_session=tok_2")
+        }
+    }
+}
+
+test "deleting an account asks first, then signs out" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}auth/me", 200, "{\"user\":{\"email\":\"a@b.co\"}}")
+        http.ClientStubCtrl.on_post("${AT}auth/customer/delete-account", 200, "{\"ok\":true}")
+        provide { Direct } {
+            let ask = http.call_exchange(http.TestReq.get("/api/bd-auth/delete-account").header("Cookie", "bd_session=t"))
+            assert ask.status == 200 && text_of(ask).contains("<form")
+            let calls: u64 = 0
+            for r in http.ClientStubCtrl.requests() { if r.url.contains("delete-account") { calls += 1 } }
+            assert calls == 0
+            let gone = http.call_exchange(posting("/api/bd-auth/delete-account", "{}").header("Cookie", "bd_session=t"))
+            assert (gone.header("set-cookie") ?? "").contains("Max-Age=0")
+            for r in http.ClientStubCtrl.requests() { if r.url.contains("delete-account") { calls += 1 } }
+            assert calls == 1
+        }
+    }
+}
+
+test "hostile requests get an answer, never a stopped server" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        let nines = "9".repeat(60)
+        let deep = "[".repeat(5_000)
+        provide { Direct } {
+            for x in [nines, "-1", "1e999", "%ff%fe", "%00", "%F0%9F%98%80", "..%2f..%2fetc%2fpasswd", "{}", "a%0d%0aSet-Cookie:x"] {
+                for path in ["/blog/$x", "/store/$x", "/services/$x/$x", "/forms/$x", "/quiz/$x", "/quiz-invite/$x", "/quiz-timer/$x", "/api/bd-auth/customer/$x", "/api/bd-auth/customer/oauth/$x", "/api/bd-auth/access/$x", "/blog?cursor=$x&tag=$x", "/store?priceMin=$x&priceMax=$x&rating=$x&sort=$x", "/reviews?shown=$x&source=$x", "/subscriptions?billing=$x&status=$x", "/members?x=$x", "/store/order?session_id=$x", "/my-account?next=$x", "/give?x=$x", "/give/fee?frequency=$x&preset_one_time=$x&custom=$x&coverFees=on", "/give/thanks?gift=$x", "/give/manage?bd_donor_token=$x", "/give/manage?done=$x", "/book/$x?week=$x&at=$x&tz=$x", "/book/manage?manage=$x&cancel=$x", "/book/manage?move=$x&week=$x", "/chat", "/chat/messages", "/chat/panel"] {
+                    let r = http.call_exchange(http.TestReq.get(path).header("Cookie", "bd_session=$x; bd_cart_visitor=$x; bd_quiz_run=$x; bd_chat=$x~$x; bd_donor=$x; bd_booking=$x~$x~$x; bd_tz=$x; bd_zone=$x; =; a"))
+                    assert r.status >= 200 && r.status < 600 && !r.has_header("x")
+                }
+            }
+            for body in ["", "{", deep, "null", "[]", "{\"quantity\":1e300,\"productId\":\"p\"}", "{\"productId\":{},\"rating\":\"x\"}", "{\"rating\":-1e308,\"text\":\"${"é".repeat(9000)}\"}", "\\ud800"] {
+                for path in ["/api/bd/cart/add", "/blog/a/like", "/blog/a/comment", "/reviews/write", "/api/bd-auth/customer/sign-in", "/api/bd-auth/customer/verify", "/api/bd/revalidate", "/api/bd-auth/delete-account", "/api/bd-auth/access/x"] {
+                    assert http.call_exchange(posting(path, body).header("Cookie", "bd_session=s")).status >= 200
+                }
+                for path in ["/cart/items", "/subscriptions/x/checkout", "/forms/x", "/quiz/x", "/quiz-invite/x", "/my-account/sign-in", "/my-account/plan", "/my-account/review", "/my-account/sign-in/check", "/give", "/give/manage", "/book/x", "/book/manage", "/chat"] {
+                    for kind in ["application/x-www-form-urlencoded", "multipart/form-data", "multipart/form-data; boundary=x", "text/plain"] {
+                        assert http.call_exchange(http.TestReq.post(path).header("Content-Type", kind).body_text("--x\r\n$body")).status >= 200
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "a signed webhook clears the pages it names; any other is refused" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(webhook_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}subscriptions", 200, "{\"items\":[{\"name\":\"First\"}]}")
+        provide { Direct } {
+            assert text_of(http.call_exchange(http.TestReq.get("/subscriptions"))).contains("First")
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("${AT}subscriptions", 200, "{\"items\":[{\"name\":\"Second\"}]}")
+            assert text_of(http.call_exchange(http.TestReq.get("/subscriptions"))).contains("First")
+
+            let raw = "{\"event\":\"content.published\",\"tags\":[\"bd:subscriptions\"]}"
+            let now = std.sys.Clock.wall().ns / 1_000_000_000
+            for bad in ["", "t=1,v1=00", bd.webhook.sign(raw, "another", now), bd.webhook.sign(raw, "whsec_t", now - 4000), bd.webhook.sign("$raw ", "whsec_t", now)] {
+                assert http.call_exchange(posting("/api/bd/revalidate", raw).header("X-BD-Signature", bad)).status == 400
+            }
+            assert text_of(http.call_exchange(http.TestReq.get("/subscriptions"))).contains("First")
+            assert http.call_exchange(posting("/api/bd/revalidate", raw).header("X-BD-Signature", bd.webhook.sign(raw, "whsec_t", now))).status == 200
+            assert text_of(http.call_exchange(http.TestReq.get("/subscriptions"))).contains("Second")
+        }
+    }
+}
+
+fn webhook_settings() -> bd.Settings { let s = test_settings(); s.revalidation_secret = "whsec_t"; s.cache_ttl_ms = 60_000; s }
+
+test "a signed-in customer's review goes to Business Dash as that customer" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}auth/me", 200, "{\"user\":{\"email\":\"a@b.co\"}}")
+        http.ClientStubCtrl.on_post("${AT}customer-portal/reviews", 200, "{\"id\":\"r\",\"status\":\"pending\"}")
+        provide { Direct } {
+            let review = "{\"rating\":5,\"body\":\"Good work\"}"
+            assert http.call_exchange(posting("/reviews/write", review)).status == 401
+            assert http.call_exchange(posting("/reviews/write", "{\"rating\":9,\"body\":\"x\"}").header("Cookie", "bd_session=t")).status == 400
+            assert http.call_exchange(posting("/reviews/write", review).header("Cookie", "bd_session=t")).status == 200
+            let sent: u64 = 0
+            for r in http.ClientStubCtrl.requests() {
+                if r.url.contains("customer-portal/reviews") { sent += 1; assert r.headers.get("x-bd-session-token") == .Some("t") }
+            }
+            assert sent == 1
+        }
+    }
+}
+
+/// The value of a hidden box on a page.
+fn hidden(page: str, name: str) -> str {
+    let .Ok(a) = try page.split_once("name=\"$name\" value=\"") else { return "" }
+    let .Ok(b) = try a.after.split_once("\"") else { return "" }
+    b.before.clone()
+}
+
+fn form_post(path: str, body: str) -> http.TestReq {
+    http.TestReq.post(path).host("shop.test").header("Origin", "https://shop.test").header("Content-Type", "application/x-www-form-urlencoded").body_text(body)
+}
+
+test "a new account: the code step's details are sealed, and a changed one starts again" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(site_with_providers()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemStdio } {
+        http.ClientStubCtrl.on_get("${AT}auth/customer/options", 200, "{\"business\":{\"name\":\"$BAD\"},\"oauth\":[\"google\"]}")
+        http.ClientStubCtrl.on_post("${AT}auth/customer/sign-up", 200, "{\"pendingId\":\"pend_1\",\"expiresAt\":\"2099-01-01T00:00:00Z\"}")
+        http.ClientStubCtrl.on_post("${AT}auth/customer/verify", 200, "{\"sessionToken\":\"tok_3\",\"expiresAt\":\"2099-01-01T00:00:00Z\"}")
+        provide { Direct } {
+            let short = text_of(http.call_exchange(form_post("/my-account/sign-in", "step=createAccount&email=nope&password=x")))
+            assert !short.contains("pend_1") && http.ClientStubCtrl.request_count() == 1
+
+            let code = text_of(http.call_exchange(form_post("/my-account/sign-in", "step=createAccount&firstName=A&lastName=B&email=a%40b.co&password=correct-horse-9&next=%2Fcart")))
+            let state = hidden(code, "state")
+            assert state.len() > 40 && !code.contains("pend_1") && !code.contains("correct-horse-9") && !code.contains("<script>alert")
+
+            let changed = text_of(http.call_exchange(form_post("/my-account/sign-in", "step=code&code=123456&state=A${bd.esc(state)}")))
+            assert changed.contains("That code has expired. Start again.")
+
+            let done = http.call_exchange(form_post("/my-account/sign-in", "step=code&code=123456&next=%2Fcart&state=${bd.esc(state)}"))
+            assert done.status == 303 && done.header("location") == .Some("/cart") && (done.header("set-cookie") ?? "").starts_with("bd_session=tok_3;")
+        }
+    }
+}

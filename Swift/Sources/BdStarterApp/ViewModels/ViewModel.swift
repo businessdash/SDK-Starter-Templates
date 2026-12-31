@@ -43,11 +43,15 @@ extension ScreenViewModel {
 /// that decides whether "try again" is useful advice.
 @MainActor
 func failureState<T>(_ error: Error) -> LoadState<T> {
-    if let bdError = error as? BdError {
-        return .failed(
-            bdError.errorDescription ?? "Something went wrong.",
-            isUnavailable: bdError.isUnavailable
-        )
+    .failed(problemText(error), isUnavailable: (error as? BdError)?.isUnavailable ?? false)
+}
+
+/// BD's own sentence when it turned the request down. A server's or a
+/// parser's message means nothing to a customer, so they get a plain one.
+func problemText(_ error: Error) -> String {
+    switch error {
+    case BdError.http(let status, _, let message?, _) where (400..<500).contains(status): message
+    case BdError.accessRejected(_, _, let message), BdError.configuration(let message): message
+    default: "Check your connection and try again."
     }
-    return .failed(error.localizedDescription, isUnavailable: false)
 }

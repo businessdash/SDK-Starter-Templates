@@ -17,19 +17,21 @@ defmodule BdStarter.Bd.Api do
   Pass the tokens the calls need and each call sends the right header:
   `:session_token` for anything about a signed-in customer, `:cart_visitor`
   for an anonymous shopper's cart, `:portal_org` to pick one company's portal,
-  `:visitor_key` for the consent banner.
+  `:visitor_key` for the consent banner, `:donor_token` (the `bd_donor_token`
+  in a donor's emailed link) for their monthly gifts.
   """
 
   alias BdStarter.Bd.Client
 
-  defstruct [:client, :session_token, :cart_visitor, :portal_org, :visitor_key]
+  defstruct [:client, :session_token, :cart_visitor, :portal_org, :visitor_key, :donor_token]
 
   @type t :: %__MODULE__{
           client: Client.t() | nil,
           session_token: String.t() | nil,
           cart_visitor: String.t() | nil,
           portal_org: String.t() | nil,
-          visitor_key: String.t() | nil
+          visitor_key: String.t() | nil,
+          donor_token: String.t() | nil
         }
 
   @doc "Every call the JS SDK makes, for `client` with these tokens."
@@ -40,7 +42,8 @@ defmodule BdStarter.Bd.Api do
       session_token: opts[:session_token],
       cart_visitor: opts[:cart_visitor],
       portal_org: opts[:portal_org],
-      visitor_key: opts[:visitor_key]
+      visitor_key: opts[:visitor_key],
+      donor_token: opts[:donor_token]
     }
   end
 
@@ -57,7 +60,8 @@ defmodule BdStarter.Bd.Api do
     cart_visitor: "x-bd-cart-visitor",
     portal_org: "x-bd-customer-portal-org",
     visitor_key: "x-bd-visitor",
-    auth_session: "x-bd-session"
+    auth_session: "x-bd-session",
+    donor_token: "x-bd-donor-token"
   }
 
   @doc false
@@ -84,4 +88,5 @@ defmodule BdStarter.Bd.Api do
   defp value(api, :cart_visitor), do: api.cart_visitor
   defp value(api, :portal_org), do: api.portal_org
   defp value(api, :visitor_key), do: api.visitor_key
+  defp value(api, :donor_token), do: api.donor_token
 end

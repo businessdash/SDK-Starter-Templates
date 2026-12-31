@@ -1,0 +1,132 @@
+/// The quiz pages end to end, against a stand-in for Business Dash.
+namespace web
+
+fn quiz_post(source: bd.QuizSource, run: str, values: [(str, str)]) -> str needs { Desk, bd.Site, http.Client, std.sys.Clock, std.sys.Random } {
+    let p = forms.no_post()
+    p.add("_run", run)
+    for v in values { p.add(v.0, v.1) }
+    post_quiz(source, p, .Some("cust_1")).body.into_str()
+}
+
+/// What stands between `before` and the next quote.
+fn between(text: str, before: str) -> str {
+    let .Ok(i) = try text.find(before) else { return "" }
+    let rest = text.get_view(i + before.len(), text.len()) ?? ""
+    let .Ok(end) = try rest.find("\"") else { return "" }
+    (rest.get_view(0, end) ?? "").to_owned()
+}
+
+test "the sample quiz, taken from start to finish" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(bd.Settings {}), std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs } {
+        provide { DeskLive(js.obj(), read_sample("quiz")) } {
+            let opened = open_quiz(.Sample, .None, "")
+            let run = opened.remember ?? ""
+            let first = opened.body.into_str()
+            assert run.len() == 32 && between(first, "name=\"_run\" value=\"") == run
+            assert first.contains("Ready to begin?") && first.contains("5 minutes")
+            // The answers are never in the page before they are earned.
+            assert !first.contains("987")
+
+            let started = quiz_post(.Sample, run, [("_action", "start")])
+            assert started.contains("Question 1 of 4") && started.contains("hx-get=\"/quiz-timer/$run\"") && !started.contains("987")
+            // Required: no answer, no verdict.
+            assert quiz_post(.Sample, run, [("q.q_capital.~", "1"), ("_action", "primary")]).contains("What is the capital of France? is required.")
+            let wrong = quiz_post(.Sample, run, [("q.q_capital.~", "1"), ("q.q_capital", "Lyon"), ("_action", "lock")])
+            assert wrong.contains("data-tone=\"incorrect\"") && wrong.contains("third-largest")
+            // Locked: another answer changes nothing.
+            assert !quiz_post(.Sample, run, [("q.q_capital.~", "1"), ("q.q_capital", "Paris")]).contains("data-tone=\"correct\"")
+            // A reload picks up here, and so does the clock.
+            assert open_quiz(.Sample, .None, run).body.into_str().contains("third-largest")
+            assert quiz_timer(run).status == 200 && quiz_timer("nope").status == 286
+
+            assert quiz_post(.Sample, run, [("_action", "next")]).contains("Question 2 of 4")
+            // "I don't know" beside other choices, then a real pick clears it.
+            assert quiz_post(.Sample, run, [("q.q_primes.~", "1"), ("q.q_primes.dk", "1")]).contains("name=\"q.q_primes.dk\" value=\"1\" checked")
+            assert !quiz_post(.Sample, run, [("q.q_primes.~", "1"), ("q.q_primes", "7"), ("q.q_primes.dk", "1")]).contains("name=\"q.q_primes.dk\" value=\"1\" checked")
+            assert quiz_post(.Sample, run, [("q.q_primes.~", "1"), ("q.q_primes", "7"), ("_action", "lock")]).contains("data-tone=\"correct\"")
+            let _ = quiz_post(.Sample, run, [("_action", "next")])
+            let typed = quiz_post(.Sample, run, [("q.q_ocean.~", "1"), ("q.q_ocean", "<b>\"Pacific"), ("_action", "lock")])
+            assert typed.contains("&lt;b&gt;&quot;Pacific") && !typed.contains("<b>\"")
+            let _ = quiz_post(.Sample, run, [("_action", "next")])
+            let _ = quiz_post(.Sample, run, [("q.q_ice.~", "1"), ("q.q_ice", "It is lighter"), ("_action", "lock")])
+            let done = quiz_post(.Sample, run, [("_action", "finish")])
+            assert done.contains("bd-quiz__results") && done.contains("bd-quiz__score") && done.contains("/ 4 correct") && done.contains("Completed in")
+            assert quiz_post(.Sample, run, [("_action", "retake")]).contains("Ready to begin?")
+            assert http.ClientStubCtrl.request_count() == 0
+            // A run from another quiz can't be posted to here.
+            assert !quiz_post(.Practice { slug: "x" }, run, [("_action", "start")]).contains("Question 1")
+        }
+    }
+}
+
+const INVITE: str = """
+    {"id":"inv1","name":"Safety <1>","active":true,"status":"opened","authenticationStatus":"verified","feedbackMode":"end","timeLimitMinutes":1,"questionFieldIds":["q1","q2"],
+    "fields":[{"id":"q1","type":"radio","label":"One?","options":["a","b"],"required":true},{"id":"q2","type":"text","label":"Two?"}],"answers":{"q1":"b"},"startedAt":"STARTED","deadlineAt":"DEADLINE","serverNow":1767225600000}
+    """
+
+test "an invitation: resumed, drafted, submitted, and refused in plain words" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        let at = "/api/package/v1/quizzes/invitations/t%2F1"
+        let me: bd.QuizSource = .Invitation { token: "t/1" }
+        http.ClientStubCtrl.on_get(at, 200, INVITE.replace("STARTED", "2026-01-01T00:00:00.000Z").replace("DEADLINE", "2026-01-01T00:01:00.000Z"))
+        http.ClientStubCtrl.on_post("$at/draft", 200, "{\"ok\":true}")
+        http.ClientStubCtrl.on_post("$at/submit", 200, "{\"status\":\"scored\",\"scorePercent\":100,\"passed\":true,\"results\":[{\"fieldId\":\"q1\",\"label\":\"One?\",\"status\":\"correct\",\"answer\":\"b\",\"pointsPossible\":1,\"pointsEarned\":1}]}")
+        let opened = open_quiz(me, .Some("cust_1"), "")
+        assert opened.remember.is_none()
+        let first = opened.body.into_str()
+        let run = between(first, "name=\"_run\" value=\"")
+        assert first.contains("Safety &lt;1&gt;") && first.contains("value=\"b\" checked") && first.contains("Time remaining")
+        assert !first.contains(KEY) && !first.contains("cust_1")
+
+        http.ClientStubCtrl.clear_requests()
+        assert quiz_post(me, run, [("q.q1.~", "1"), ("q.q1", "b"), ("_action", "next")]).contains("Question 2 of 2")
+        assert http.ClientStubCtrl.request_count() == 0
+        let _ = quiz_post(me, run, [("q.q2.~", "1"), ("q.q2", "hi")])
+        assert http.ClientStubCtrl.request_count() == 1
+        for r in http.ClientStubCtrl.requests() { assert r.url.ends_with("/quizzes/invitations/t%2F1/draft") && r.headers.get("x-bd-session-token") == .Some("cust_1") }
+        assert quiz_post(me, run, [("q.q2.~", "1"), ("q.q2", "hi"), ("_action", "submit")]).contains("100%")
+
+        // Gates and failures.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get(at, 200, "{\"name\":\"Q\",\"active\":true,\"authenticationStatus\":\"required\",\"recipientEmailHint\":\"a@b\"}")
+        assert open_quiz(me, .None, "").body.into_str().contains("href=\"/my-account?next=%2Fquiz-invite%2Ft%252F1\"")
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get(at, 404, "{}")
+        assert open_quiz(me, .None, "").body.into_str().contains("valid or has been withdrawn")
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get(at, 500, "{}")
+        assert open_quiz(me, .None, "").body.into_str().contains("load this quiz.")
+    }
+}
+
+test "a timed quiz submits itself at zero, its page open or not" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(test_settings()), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        let at = "/api/package/v1/quizzes/invitations/t"
+        let me: bd.QuizSource = .Invitation { token: "t" }
+        // The platform's clock says one second is already past the end.
+        http.ClientStubCtrl.on_get(at, 200, INVITE.replace("STARTED", "2025-12-31T23:58:59.000Z").replace("DEADLINE", "2025-12-31T23:59:59.000Z"))
+        http.ClientStubCtrl.on_post("$at/draft", 200, "{}")
+        http.ClientStubCtrl.on_post("$at/submit", 200, "{\"scorePercent\":0,\"timedOut\":true,\"results\":[]}")
+        let run = between(open_quiz(me, .None, "").body.into_str(), "name=\"_run\" value=\"")
+        submit_late_quizzes()
+        submit_late_quizzes()
+        let submits: u64 = 0
+        for r in http.ClientStubCtrl.requests() { if r.url.ends_with("/submit") { submits += 1 } }
+        assert submits == 1
+        let r = quiz_timer(run)
+        assert r.headers.contains("#bd-quiz-$run")
+    }
+}
+
+test "a run is held by one request at a time" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), bd.SiteLive(bd.Settings {}), DeskLive(js.obj(), js.obj()), std.sys.Clock.Live, std.sys.Random.Live } {
+        let run = new_run(.Sample, js.obj(), js.obj(), js.none(), .None)
+        Desk.keep_run(run, 5)
+        assert Desk.take_run(run.id, 6) is .Yours { run: _ }
+        assert Desk.take_run(run.id, 7) is .Taken { run: _ }
+        Desk.give_run(run, 8)
+        assert Desk.take_run(run.id, 9) is .Yours { run: _ }
+        assert Desk.take_run("other", 9) is .Gone
+        assert Desk.see_run(run.id, 4 * 3_600_000_000_000).is_none()
+    }
+}

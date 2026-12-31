@@ -38,10 +38,15 @@ const handler =
 		? createAuthHandler({
 				baseUrl: normalizeBaseUrl(rawBaseUrl),
 				apiKey,
+				// For the logo in the header (`branding`).
+				siteId: process.env.VITE_BD_SITE_ID ?? process.env.BD_SITE_ID,
 				...(callbackUrl ? { callbackUrl } : {}),
 				basePath: "/api/bd-auth",
 				defaultReturnTo: "/my-account",
 				signOutReturnTo: "/",
+				// BD_OAUTH_PROVIDERS: the "Continue with …" buttons (google,apple,discord).
+				// Unset or empty: email and password only.
+				oauthProviders: process.env.BD_OAUTH_PROVIDERS ?? "",
 				cookieName: "bd_session",
 			})
 		: null;

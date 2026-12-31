@@ -1,0 +1,642 @@
+/// The formula language of calculation fields and business functions: a port
+/// of forms-core's `formula.ts`.
+///
+/// Values are numbers, text, true and false, and objects (`addr.city`). A
+/// formula that divides by zero gives an error with a message, never a trap,
+/// and the messages are the platform's own, so the same formula reports the
+/// same problem everywhere.
+namespace forms
+
+pub struct FormulaError { message: str }
+
+/// One node of a parsed formula. `kids` are what it works on.
+pub enum Node {
+    Value { v: js.Val },
+    Var { name: str },
+    Member { key: str, kids: Vec<Node> },
+    Unary { op: str, kids: Vec<Node> },
+    Binary { op: str, kids: Vec<Node> },
+    Call { name: str, kids: Vec<Node> },
+}
+
+/// A business function other formulas can call: its first output.
+pub struct UserFn { name: str, params: Vec<str>, node: Node }
+
+/// Reads `src` and works it out over `vars`, an object.
+pub fn run(src: str, vars: js.Ref, fns: [UserFn]) -> Result<js.Val, FormulaError> needs { std.sys.Clock } {
+    match try parse_formula(src) {
+        .Err(e) => .Err(e)
+        .Ok(node) => try eval(node, vars, fns, [])
+    }
+}
+
+/// The functions a form's formulas can call, by upper-case slug. One whose own
+/// formula doesn't read is left out.
+pub fn user_functions(defs: [(str, js.Ref)]) -> Vec<UserFn> {
+    let out: Vec<UserFn> = []
+    for d in defs {
+        let first = d.1.k("outputs").at(0)
+        if !first.k("formula").is_str() { continue }
+        let .Ok(node) = try parse_formula(first.k("formula").s()) else { continue }
+        let params: Vec<str> = []
+        for p in d.1.k("inputs").items() { params.push(p.k("key").s()) }
+        out.push(UserFn { name: d.0.clone(), params, node })
+    }
+    out
+}
+
+priv fn oops(message: str) -> FormulaError { FormulaError { message: message.clone() } }
+
+// ── reading ──────────────────────────────────────────────────────────────
+
+priv enum Token { Num(f64), Str(str), Ident(str), Op(str), Open, Close, Comma, Dot }
+
+/// Brackets deeper than this are refused, so a formula can't use up the stack.
+priv const DEEPEST: u64 = 100
+
+priv struct Reader { tokens: Vec<Token>, at: u64, depth: u64 }
+
+priv fn word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' }
+
+priv fn tokenize(s: str) -> Vec<Token> fails { FormulaError } {
+    let out: Vec<Token> = []
+    let i: u64 = 0
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        let next: u8 = if i + 1 < n { s.byte(i + 1) } else { 0 }
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { i += 1; continue }
+        if b == '"' {
+            let text = ""
+            let from = i + 1
+            i += 1
+            while i < n && s.byte(i) != '"' {
+                if s.byte(i) == '\\' && i + 1 < n {
+                    text.push(s.get_view(from, i) ?? "")
+                    from = i + 1
+                    i += 1
+                }
+                i += 1
+            }
+            if i >= n { fail oops("Unterminated string literal.") }
+            text.push(s.get_view(from, i) ?? "")
+            out.push(.Str(text))
+            i += 1
+            continue
+        }
+        if js.digit(b) || (b == '.' && js.digit(next)) {
+            let from = i
+            while i < n && (js.digit(s.byte(i)) || s.byte(i) == '.') { i += 1 }
+            if i + 1 < n && (s.byte(i) == 'e' || s.byte(i) == 'E') {
+                i += 1
+                if s.byte(i) == '+' || s.byte(i) == '-' { i += 1 }
+                while i < n && js.digit(s.byte(i)) { i += 1 }
+            }
+            let raw = (s.get_view(from, i) ?? "").to_owned()
+            let v = js.parse_number(raw)
+            if v.is_nan() { fail oops("Invalid number \"$raw\".") }
+            out.push(.Num(v))
+            continue
+        }
+        if word_byte(b) {
+            let from = i
+            while i < n && (word_byte(s.byte(i)) || js.digit(s.byte(i))) { i += 1 }
+            out.push(.Ident((s.get_view(from, i) ?? "").to_owned()))
+            continue
+        }
+        if b == '(' { out.push(.Open); i += 1; continue }
+        if b == ')' { out.push(.Close); i += 1; continue }
+        if b == ',' { out.push(.Comma); i += 1; continue }
+        if b == '.' { out.push(.Dot); i += 1; continue }
+        let two = (s.get_view(i, i + 2) ?? "").to_owned()
+        if ["<=", ">=", "<>", "==", "!=", "&&", "||"].any({ o => o == two }) { out.push(.Op(two)); i += 2; continue }
+        if "+-*/%^&<>=!".contains((s.get_view(i, i + 1) ?? "?").to_owned()) { out.push(.Op((s.get_view(i, i + 1) ?? "").to_owned())); i += 1; continue }
+        let end = i + 1
+        while end < n && s.get_view(i, end).is_none() { end += 1 }
+        fail oops("Unexpected character \"${s.get_view(i, end) ?? ""}\".")
+    }
+    out
+}
+
+pub fn parse_formula(src: str) -> Node fails { FormulaError } {
+    let r = Reader { tokens: tokenize(src)?, at: 0, depth: 0 }
+    let node = r.any_of()?
+    if r.at < r.tokens.len() { fail oops("Unexpected trailing input.") }
+    node
+}
+
+priv fn Reader.op(r: Reader) -> str { if r.at < r.tokens.len() { if r.tokens[r.at] is .Op(o) { return o.clone() } }; "" }
+priv fn Reader.word(r: Reader) -> str { if r.at < r.tokens.len() { if r.tokens[r.at] is .Ident(w) { return w.upper() } }; "" }
+priv fn Reader.opens(r: Reader) -> bool { r.at < r.tokens.len() && r.tokens[r.at] is .Open }
+priv fn Reader.closes(r: Reader) -> bool { r.at < r.tokens.len() && r.tokens[r.at] is .Close }
+
+priv fn pair(op: str, move a: Node, move b: Node) -> Node { .Binary { op: op.clone(), kids: [move a, move b] } }
+
+priv fn Reader.any_of(mut r: Reader) -> Node fails { FormulaError } {
+    r.depth += 1
+    if r.depth > DEEPEST { fail oops("Formula error.") }
+    let left = r.all_of()?
+    while r.op() == "||" || r.word() == "OR" { r.at += 1; left = pair("OR", move left, r.all_of()?) }
+    r.depth -= 1
+    left
+}
+
+priv fn Reader.all_of(mut r: Reader) -> Node fails { FormulaError } {
+    let left = r.negated()?
+    while r.op() == "&&" || r.word() == "AND" { r.at += 1; left = pair("AND", move left, r.negated()?) }
+    left
+}
+
+priv fn Reader.negated(mut r: Reader) -> Node fails { FormulaError } {
+    if r.op() != "!" && r.word() != "NOT" { return r.compared()? }
+    r.at += 1
+    r.depth += 1
+    if r.depth > DEEPEST { fail oops("Formula error.") }
+    let inner = r.negated()?
+    r.depth -= 1
+    .Unary { op: "NOT", kids: [move inner] }
+}
+
+priv fn Reader.compared(mut r: Reader) -> Node fails { FormulaError } {
+    let left = r.joined()?
+    while true {
+        let op = r.op()
+        if !["=", "==", "<>", "!=", "<", ">", "<=", ">="].any({ o => o == op }) { return left }
+        r.at += 1
+        left = pair(op, move left, r.joined()?)
+    }
+    left
+}
+
+priv fn Reader.joined(mut r: Reader) -> Node fails { FormulaError } {
+    let left = r.added()?
+    while r.op() == "&" { r.at += 1; left = pair("&", move left, r.added()?) }
+    left
+}
+
+priv fn Reader.added(mut r: Reader) -> Node fails { FormulaError } {
+    let left = r.multiplied()?
+    while r.op() == "+" || r.op() == "-" { let op = r.op(); r.at += 1; left = pair(op, move left, r.multiplied()?) }
+    left
+}
+
+priv fn Reader.multiplied(mut r: Reader) -> Node fails { FormulaError } {
+    let left = r.signed()?
+    while r.op() == "*" || r.op() == "/" || r.op() == "%" { let op = r.op(); r.at += 1; left = pair(op, move left, r.signed()?) }
+    left
+}
+
+priv fn Reader.signed(mut r: Reader) -> Node fails { FormulaError } {
+    let op = r.op()
+    if op == "-" || op == "+" {
+        r.at += 1
+        r.depth += 1
+        if r.depth > DEEPEST { fail oops("Formula error.") }
+        let inner = r.signed()?
+        r.depth -= 1
+        return .Unary { op, kids: [move inner] }
+    }
+    let base = r.member()?
+    if r.op() != "^" { return base }
+    r.at += 1
+    r.depth += 1
+    if r.depth > DEEPEST { fail oops("Formula error.") }
+    let up = r.signed()?
+    r.depth -= 1
+    pair("^", move base, move up)
+}
+
+priv fn Reader.member(mut r: Reader) -> Node fails { FormulaError } {
+    let node = r.atom()?
+    while r.at < r.tokens.len() && r.tokens[r.at] is .Dot {
+        r.at += 1
+        let key = ""
+        if r.at < r.tokens.len() { if r.tokens[r.at] is .Ident(w) { key = w.clone() } }
+        if key.len() == 0 { fail oops("Expected ident.") }
+        r.at += 1
+        node = .Member { key, kids: [move node] }
+    }
+    node
+}
+
+priv fn Reader.atom(mut r: Reader) -> Node fails { FormulaError } {
+    if r.at >= r.tokens.len() { fail oops("Unexpected end of formula.") }
+    let word: Option<str> = .None
+    let value: Option<js.Val> = .None
+    match r.tokens[r.at] {
+        .Num(n) => { value = .Some(.Num(n)) }
+        .Str(s) => { value = .Some(.Str(s.clone())) }
+        .Ident(w) => { word = .Some(w.clone()) }
+        .Open => { }
+        _ => fail oops("Unexpected token.")
+    }
+    r.at += 1
+    if value is .Some(v) { return .Value { v: v.clone() } }
+    let .Some(w) = word.clone() else {
+        let inner = r.any_of()?
+        if !r.closes() { fail oops("Expected rparen.") }
+        r.at += 1
+        return inner
+    }
+    let up = w.upper()
+    if up == "TRUE" { return .Value { v: .Bool(true) } }
+    if up == "FALSE" { return .Value { v: .Bool(false) } }
+    if !r.opens() { return .Var { name: w } }
+    r.at += 1
+    let args: Vec<Node> = []
+    if !r.closes() {
+        args.push(r.any_of()?)
+        while r.at < r.tokens.len() && r.tokens[r.at] is .Comma { r.at += 1; args.push(r.any_of()?) }
+    }
+    if !r.closes() { fail oops("Expected rparen.") }
+    r.at += 1
+    .Call { name: up, kids: args }
+}
+
+// ── reading values ───────────────────────────────────────────────────────
+
+priv fn to_num(v: js.Ref) -> f64 fails { FormulaError } {
+    if v.nil() { return 0.0 }
+    if v.num() is .Some(n) { return n }
+    if v.boolean() is .Some(b) { return if b { 1.0 } else { 0.0 } }
+    if !v.is_str() { fail oops("Cannot use an object as a number.") }
+    let n = js.parse_number(v.s())
+    if n.is_nan() { fail oops("\"${v.s()}\" is not a number.") }
+    n
+}
+
+priv fn to_bool(v: js.Ref) -> bool fails { FormulaError } {
+    if v.nil() { return false }
+    if v.boolean() is .Some(b) { return b }
+    if v.num() is .Some(n) { return n != 0.0 }
+    if !v.is_str() { fail oops("Cannot use an object as a boolean.") }
+    v.s().len() > 0 && v.s().lower() != "false"
+}
+
+priv fn to_str(v: js.Ref) -> str fails { FormulaError } {
+    if v.is_list() || v.is_obj() { fail oops("Cannot use an object as text.") }
+    js.string(v)
+}
+
+priv fn to_date(v: js.Ref) -> f64 needs { std.sys.Clock } fails { FormulaError } {
+    // Whole milliseconds, as `Date.getTime()`.
+    if parse_date(v) is .Some(ms) { return ms.round() }
+    fail oops("Invalid date.")
+}
+
+priv fn months_between(s: f64, e: f64) -> f64 {
+    let a = utc_parts(s)
+    let b = utc_parts(e)
+    let m = (b.0 - a.0) * 12 + (b.1 - a.1)
+    (if b.2 < a.2 { m - 1 } else { m }).to_f64()
+}
+
+priv fn years_between(s: f64, e: f64) -> f64 {
+    let a = utc_parts(s)
+    let b = utc_parts(e)
+    let y = b.0 - a.0
+    (if e < utc_ms(b.0, a.1, a.2, 0) { y - 1 } else { y }).to_f64()
+}
+
+/// What kind of file an address names, by its ending.
+pub fn file_type(url: str) -> str {
+    let path = url.clone()
+    for mark in ["?", "#"] { if (try path.split_once(mark)) is .Ok(p) { path = p.before.clone() } }
+    path = txt.trim(path)
+    let .Ok(dot) = try path.rfind(".") else { return "other" }
+    let ext = (path.get_view(dot + 1, path.len()) ?? "").to_owned().lower()
+    match ext {
+        "png" => "image", "jpg" => "image", "jpeg" => "image", "gif" => "image", "webp" => "image", "svg" => "image", "avif" => "image", "heic" => "image"
+        "mp4" => "video", "mov" => "video", "webm" => "video", "mkv" => "video", "avi" => "video"
+        "mp3" => "audio", "wav" => "audio", "m4a" => "audio", "flac" => "audio", "ogg" => "audio", "aac" => "audio"
+        "pdf" => "pdf"
+        "doc" => "doc", "docx" => "doc", "txt" => "doc", "rtf" => "doc", "md" => "doc", "pages" => "doc"
+        "xls" => "spreadsheet", "xlsx" => "spreadsheet", "csv" => "spreadsheet", "numbers" => "spreadsheet"
+        "zip" => "archive", "rar" => "archive", "7z" => "archive", "tar" => "archive", "gz" => "archive"
+        _ => "other"
+    }
+}
+
+/// One pass from left to right, the longest match first, so what was put in is
+/// never matched again.
+pub fn substitute_all(text: str, pairs: [(str, str)]) -> str {
+    let out = ""
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < text.len() {
+        let best: Option<u64> = .None
+        for j in 0..pairs.len() {
+            let find = pairs[j].0.clone()
+            if find.len() == 0 || text.get_view(i, i + find.len()) != .Some(find) { continue }
+            let longer = if best is .Some(b) { find.len() > pairs[b].0.len() } else { true }
+            if longer { best = .Some(j) }
+        }
+        if best is .Some(b) {
+            out.push(text.get_view(from, i) ?? "")
+            out.push(pairs[b].1)
+            i += pairs[b].0.len()
+            from = i
+        } else { i += 1 }
+    }
+    out.push(text.get_view(from, text.len()) ?? "")
+    out
+}
+
+/// "Café au lait!" as "cafe-au-lait".
+pub fn slugify(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let n: u32 = c
+        if n >= 0x300 && n <= 0x36F { continue }
+        let plain = if n < 128 { let one = ""; one.push_char(c); one.lower() } else { folded(n) }
+        for i in 0..plain.len() {
+            let b = plain.byte(i)
+            if (b >= 'a' && b <= 'z') || js.digit(b) { out.push(txt.ascii(b)) } else if out.len() > 0 && !out.ends_with("-") { out.push("-") }
+        }
+        if plain.len() == 0 && out.len() > 0 && !out.ends_with("-") { out.push("-") }
+    }
+    if out.ends_with("-") { let kept = out.get_view(0, out.len() - 1) ?? ""; return kept.to_owned() }
+    out
+}
+
+priv fn folded(n: u32) -> str {
+    for run in FOLD_RUNS.split(" ") {
+        let .Ok(p) = try run.split_once(":") else { continue }
+        let start: u32 = (std.num.parse_u64_radix(p.before, 16) catch { std.Malformed => 0, std.Overflow => 0 }).to_u32()
+        if n >= start && (n - start).to_u64() < p.after.len() {
+            let b = p.after.byte((n - start).to_u64())
+            if b == '.' { return "" }
+            let one = ""
+            one.push(txt.ascii(b))
+            return one
+        }
+    }
+    for item in FOLD_LONG.split(" ") {
+        let .Ok(p) = try item.split_once("=") else { continue }
+        if ((std.num.parse_u64_radix(p.before, 16) catch { std.Malformed => 0, std.Overflow => 0 }).to_u32()) == n { return p.after.clone() }
+    }
+    ""
+}
+
+priv fn distance(a: f64, b: f64, c: f64, d: f64, miles: bool) -> f64 {
+    let rad = std.f64.PI / 180.0
+    let x = std.f64.sin((c - a) * rad / 2.0)
+    let y = std.f64.sin((d - b) * rad / 2.0)
+    let h = x * x + std.f64.cos(a * rad) * std.f64.cos(c * rad) * y * y
+    let km = 12742.0 * std.f64.asin(std.num.min<f64>(1.0, h.sqrt()))
+    if miles { km * 0.621371 } else { km }
+}
+
+// ── working it out ───────────────────────────────────────────────────────
+
+priv fn eval(node: Node, vars: js.Ref, fns: [UserFn], stack: [str]) -> js.Val needs { std.sys.Clock } fails { FormulaError } {
+    match node {
+        .Value { v } => v.clone()
+        .Var { name } => {
+            if vars.k(name).nil() { fail oops("Variable \"$name\" has no value.") }
+            vars.k(name).own()
+        }
+        .Member { key, kids } => {
+            let o = eval(kids[0], vars, fns, stack)?
+            if !o.r().is_obj() { fail oops("Cannot read field \"$key\" of a non-object value.") }
+            if o.k(key).nil() { fail oops("Field \"$key\" has no value.") }
+            o.k(key).own()
+        }
+        .Unary { op, kids } => {
+            let v = eval(kids[0], vars, fns, stack)?
+            if op == "NOT" { return .Bool(!to_bool(v.r())?) }
+            let n = to_num(v.r())?
+            .Num(if op == "-" { -n } else { n })
+        }
+        .Binary { op, kids } => binary(op, kids[0], kids[1], vars, fns, stack)?
+        .Call { name, kids } => {
+            if arity(name) is .Some(range) {
+                let args: Vec<js.Val> = []
+                for k in kids { args.push(eval(k, vars, fns, stack)?) }
+                if args.len() < range.0 || args.len() > range.1 { fail oops("$name got the wrong number of arguments.") }
+                return builtin(name, args)?
+            }
+            for f in fns {
+                if f.name != name { continue }
+                for s in stack { if s == name { fail oops("Circular function reference: \"$name\".") } }
+                if kids.len() != f.params.len() { fail oops("$name expects ${f.params.len()} argument(s).") }
+                let scope = js.obj()
+                for i in 0..kids.len() { scope.set(f.params[i], eval(kids[i], vars, fns, stack)?) }
+                let deeper: Vec<str> = []
+                for s in stack { deeper.push(s.clone()) }
+                deeper.push(name.clone())
+                return eval(f.node, scope.r(), fns, deeper)?
+            }
+            fail oops("Unknown function \"$name\".")
+        }
+    }
+}
+
+priv fn binary(op: str, a: Node, b: Node, vars: js.Ref, fns: [UserFn], stack: [str]) -> js.Val needs { std.sys.Clock } fails { FormulaError } {
+    let lv = eval(a, vars, fns, stack)?
+    if op == "AND" && !to_bool(lv.r())? { return .Bool(false) }
+    if op == "OR" && to_bool(lv.r())? { return .Bool(true) }
+    let rv = eval(b, vars, fns, stack)?
+    let l = lv.r()
+    let r = rv.r()
+    match op {
+        "AND" => .Bool(to_bool(r)?)
+        "OR" => .Bool(to_bool(r)?)
+        "+" => .Num(to_num(l)? + to_num(r)?)
+        "-" => .Num(to_num(l)? - to_num(r)?)
+        "*" => .Num(to_num(l)? * to_num(r)?)
+        "/" => { let d = to_num(r)?; if d == 0.0 { fail oops("Division by zero.") }; .Num(to_num(l)? / d) }
+        "%" => { let d = to_num(r)?; if d == 0.0 { fail oops("Division by zero.") }; .Num(to_num(l)? % d) }
+        "^" => .Num(js.power(to_num(l)?, to_num(r)?))
+        "&" => { let s = to_str(l)?; s.push(to_str(r)?); .Str(s) }
+        "=" => .Bool(alike(l, r)?)
+        "==" => .Bool(alike(l, r)?)
+        "<>" => .Bool(!alike(l, r)?)
+        "!=" => .Bool(!alike(l, r)?)
+        "<" => .Bool(order(l, r)? < 0.0)
+        ">" => .Bool(order(l, r)? > 0.0)
+        "<=" => .Bool(order(l, r)? <= 0.0)
+        _ => .Bool(order(l, r)? >= 0.0)
+    }
+}
+
+/// Equal as numbers when either is one and both read as one, else as text.
+priv fn alike(l: js.Ref, r: js.Ref) -> bool fails { FormulaError } {
+    if l.num().is_some() || r.num().is_some() {
+        let a = js.number(l)
+        let b = js.number(r)
+        if !a.is_nan() && !b.is_nan() { return a == b }
+    }
+    to_str(l)? == to_str(r)?
+}
+
+priv fn order(l: js.Ref, r: js.Ref) -> f64 fails { FormulaError } {
+    if l.num().is_some() || r.num().is_some() { return to_num(l)? - to_num(r)? }
+    js.compare(to_str(l)?, to_str(r)?).to_f64()
+}
+
+/// How many arguments a function takes, or none for a name it isn't.
+priv fn arity(name: str) -> Option<(u64, u64)> {
+    let many: u64 = 1_000_000
+    let one: (u64, u64) = (1, 1)
+    let some: (u64, u64) = (1, many)
+    match name {
+        "SUM" => .Some(some), "PRODUCT" => .Some(some), "AVERAGE" => .Some(some), "MIN" => .Some(some), "MAX" => .Some(some)
+        "MEDIAN" => .Some(some), "COUNT" => .Some(some), "COUNTA" => .Some(some), "AND" => .Some(some), "OR" => .Some(some)
+        "XOR" => .Some(some), "CONCATENATE" => .Some(some)
+        "ABS" => .Some(one), "CEILING" => .Some(one), "FLOOR" => .Some(one), "INT" => .Some(one), "SQRT" => .Some(one)
+        "SIGN" => .Some(one), "EXP" => .Some(one), "LN" => .Some(one), "LOG10" => .Some(one), "NOT" => .Some(one)
+        "LEN" => .Some(one), "LOWER" => .Some(one), "UPPER" => .Some(one), "SLUGIFY" => .Some(one), "TRIM" => .Some(one)
+        "FILETYPE" => .Some(one), "YEAR" => .Some(one), "MONTH" => .Some(one), "DAY" => .Some(one)
+        "ROUND" => .Some((1, 2)), "ROUNDUP" => .Some((1, 2)), "ROUNDDOWN" => .Some((1, 2)), "LEFT" => .Some((1, 2)), "RIGHT" => .Some((1, 2))
+        "MOD" => .Some((2, 2)), "POWER" => .Some((2, 2)), "DAYS" => .Some((2, 2)), "MINUTES" => .Some((2, 2)), "WEEKS" => .Some((2, 2))
+        "MONTHS" => .Some((2, 2)), "YEARS" => .Some((2, 2)), "IF" => .Some((2, 3)), "HOURS" => .Some((2, 3))
+        "TRUE" => .Some((0, 0)), "FALSE" => .Some((0, 0)), "TODAY" => .Some((0, 0)), "NOW" => .Some((0, 0))
+        "IFS" => .Some((2, many)), "CHOOSE" => .Some((2, many)), "SWITCH" => .Some((3, many)), "SUBSTITUTE" => .Some((3, many))
+        "MID" => .Some((3, 3)), "DATEDIFF" => .Some((3, 3)), "DISTANCE" => .Some((4, 5))
+        _ => .None
+    }
+}
+
+priv fn numbers(a: [js.Val]) -> Vec<f64> fails { FormulaError } {
+    let out: Vec<f64> = []
+    for v in a { out.push(to_num(v.r())?) }
+    out
+}
+
+priv fn number_at(a: [js.Val], i: u64, fallback: f64) -> f64 fails { FormulaError } {
+    if i < a.len() { to_num(a[i].r())? } else { fallback }
+}
+
+priv fn total(ns: [f64]) -> f64 { let t = 0.0; for n in ns { t += n }; t }
+
+/// `Math.min` and `Math.max`: NaN wins.
+fn extreme(ns: [f64], most: bool) -> f64 {
+    let best = if most { -std.f64.INFINITY } else { std.f64.INFINITY }
+    for n in ns {
+        if n.is_nan() { return n }
+        if (most && n > best) || (!most && n < best) { best = n }
+    }
+    best
+}
+
+priv fn builtin(name: str, a: [js.Val]) -> js.Val needs { std.sys.Clock } fails { FormulaError } {
+    match name {
+        "SUM" => .Num(total(numbers(a)?))
+        "PRODUCT" => { let t = 1.0; for n in numbers(a)? { t = t * n }; .Num(t) }
+        "ABS" => .Num(to_num(a[0].r())?.abs())
+        "ROUND" => { let f = js.power(10.0, number_at(a, 1, 0.0)?); .Num(js.math_round(to_num(a[0].r())? * f) / f) }
+        "ROUNDUP" => { let f = js.power(10.0, number_at(a, 1, 0.0)?); .Num((to_num(a[0].r())? * f).ceil() / f) }
+        "ROUNDDOWN" => { let f = js.power(10.0, number_at(a, 1, 0.0)?); .Num((to_num(a[0].r())? * f).trunc() / f) }
+        "CEILING" => .Num(to_num(a[0].r())?.ceil())
+        "FLOOR" => .Num(to_num(a[0].r())?.floor())
+        "INT" => .Num(to_num(a[0].r())?.trunc())
+        "MOD" => { let n = to_num(a[0].r())?; .Num(n % to_num(a[1].r())?) }
+        "POWER" => { let n = to_num(a[0].r())?; .Num(js.power(n, to_num(a[1].r())?)) }
+        "SQRT" => .Num(to_num(a[0].r())?.sqrt())
+        "SIGN" => { let n = to_num(a[0].r())?; .Num(if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { n }) }
+        "EXP" => .Num(std.f64.exp(to_num(a[0].r())?))
+        "LN" => .Num(std.f64.ln(to_num(a[0].r())?))
+        "LOG10" => .Num(std.f64.log10(to_num(a[0].r())?))
+        "AVERAGE" => .Num(total(numbers(a)?) / a.len().to_f64())
+        "MIN" => .Num(extreme(numbers(a)?, false))
+        "MAX" => .Num(extreme(numbers(a)?, true))
+        "MEDIAN" => {
+            let ns = numbers(a)?
+            ns.sort_by({ x, y => if x < y { .Less } else if x > y { .Greater } else { .Equal } })
+            let m = ns.len() / 2
+            .Num(if ns.len() % 2 == 1 { ns[m] } else { (ns[m - 1] + ns[m]) / 2.0 })
+        }
+        "COUNT" => {
+            let n: f64 = 0.0
+            for v in a { if v.r().num().is_some() || (v.r().is_str() && txt.trim(v.r().s()).len() > 0 && !js.parse_number(v.r().s()).is_nan()) { n += 1.0 } }
+            .Num(n)
+        }
+        "COUNTA" => { let n: f64 = 0.0; for v in a { if !v.r().nil() && !(v.r().is_str() && v.r().s().len() == 0) { n += 1.0 } }; .Num(n) }
+        "IF" => if to_bool(a[0].r())? { a[1].clone() } else if a.len() > 2 { a[2].clone() } else { .Bool(false) }
+        "AND" => { for v in a { if !to_bool(v.r())? { return .Bool(false) } }; .Bool(true) }
+        "OR" => { for v in a { if to_bool(v.r())? { return .Bool(true) } }; .Bool(false) }
+        "NOT" => .Bool(!to_bool(a[0].r())?)
+        "XOR" => { let odd = false; for v in a { if to_bool(v.r())? { odd = !odd } }; .Bool(odd) }
+        "TRUE" => .Bool(true)
+        "FALSE" => .Bool(false)
+        "IFS" => {
+            let i: u64 = 0
+            while i + 1 < a.len() { if to_bool(a[i].r())? { return a[i + 1].clone() }; i += 2 }
+            fail oops("No IFS condition matched.")
+        }
+        "CHOOSE" => {
+            let i = to_num(a[0].r())?.trunc()
+            if !(i >= 0.0 && i < a.len().to_f64()) { fail oops("CHOOSE index out of range.") }
+            a[i.to_u64()].clone()
+        }
+        "SWITCH" => {
+            let i: u64 = 1
+            while i < a.len() {
+                if i + 1 == a.len() { return a[i].clone() }
+                if js.same(a[i].r(), a[0].r(), 0.0) { return a[i + 1].clone() }
+                i += 2
+            }
+            .Bool(false)
+        }
+        "CONCATENATE" => { let s = ""; for v in a { s.push(to_str(v.r())?) }; .Str(s) }
+        "LEN" => .Num(txt.utf16_len(to_str(a[0].r())?).to_f64())
+        "LOWER" => .Str(js.lower(to_str(a[0].r())?))
+        "UPPER" => .Str(js.upper(to_str(a[0].r())?))
+        "SUBSTITUTE" => {
+            let text = to_str(a[0].r())?
+            if a.len() % 2 == 0 { fail oops("SUBSTITUTE needs find/replace in pairs — it got an odd number of arguments after the text.") }
+            let swaps: Vec<(str, str)> = []
+            let i: u64 = 1
+            while i + 1 < a.len() { let find = to_str(a[i].r())?; swaps.push((find, to_str(a[i + 1].r())?)); i += 2 }
+            .Str(substitute_all(text, swaps))
+        }
+        "SLUGIFY" => .Str(slugify(to_str(a[0].r())?))
+        "TRIM" => .Str(txt.trim(to_str(a[0].r())?))
+        "LEFT" => { let s = to_str(a[0].r())?; .Str(js.slice(s, 0.0, .Some(number_at(a, 1, 1.0)?))) }
+        "RIGHT" => { let s = to_str(a[0].r())?; .Str(js.slice(s, -number_at(a, 1, 1.0)?, .None)) }
+        "MID" => {
+            let from = to_num(a[1].r())? - 1.0
+            let s = to_str(a[0].r())?
+            .Str(js.slice(s, from, .Some(from + to_num(a[2].r())?)))
+        }
+        "FILETYPE" => .Str(file_type(to_str(a[0].r())?))
+        "TODAY" => .Str(iso_day(now_ms()))
+        "NOW" => .Str(iso_string(now_ms()))
+        "YEAR" => .Num(utc_parts(to_date(a[0].r())?).0.to_f64())
+        "MONTH" => .Num(utc_parts(to_date(a[0].r())?).1.to_f64())
+        "DAY" => .Num(utc_parts(to_date(a[0].r())?).2.to_f64())
+        "DAYS" => { let d = to_date(a[0].r())?; .Num(js.math_round((d - to_date(a[1].r())?) / DAY_MS)) }
+        "MINUTES" => { let d = to_date(a[0].r())?; .Num(js.math_round((to_date(a[1].r())? - d) / 60000.0)) }
+        "HOURS" => {
+            let f = js.power(10.0, number_at(a, 2, 2.0)?)
+            let d = to_date(a[0].r())?
+            .Num(js.math_round((to_date(a[1].r())? - d) / 3600000.0 * f) / f)
+        }
+        "WEEKS" => { let d = to_date(a[0].r())?; .Num(((to_date(a[1].r())? - d) / 604800000.0).trunc()) }
+        "MONTHS" => { let d = to_date(a[0].r())?; .Num(months_between(d, to_date(a[1].r())?)) }
+        "YEARS" => { let d = to_date(a[0].r())?; .Num(years_between(d, to_date(a[1].r())?)) }
+        "DATEDIFF" => {
+            let unit = to_str(a[0].r())?.lower()
+            let s = to_date(a[1].r())?
+            let e = to_date(a[2].r())?
+            match unit {
+                "minutes" => .Num(js.math_round((e - s) / 60000.0))
+                "hours" => .Num(js.math_round((e - s) / 3600000.0 * 100.0) / 100.0)
+                "days" => .Num(js.math_round((e - s) / DAY_MS))
+                "weeks" => .Num(((e - s) / 604800000.0).trunc())
+                "months" => .Num(months_between(s, e))
+                "years" => .Num(years_between(s, e))
+                _ => fail oops("Unknown DATEDIFF unit \"$unit\".")
+            }
+        }
+        _ => {
+            let n = numbers(a[0..4])?
+            for x in n { if !x.is_finite() { return .Num(std.f64.NAN) } }
+            let miles = if a.len() > 4 { to_str(a[4].r())?.lower() == "mi" } else { false }
+            .Num(distance(n[0], n[1], n[2], n[3], miles))
+        }
+    }
+}
+
+pub fn now_ms() -> f64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_f64() }

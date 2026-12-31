@@ -25,7 +25,6 @@ import type {
 	StorefrontCategory, // [bd-line:store]
 	StorefrontProductCard, // [bd-line:store]
 	StorefrontSort, // [bd-line:store]
-	SubscriptionOffering, // [bd-line:subscriptions]
 } from "@businessdash/sdk/contracts";
 import {
 	llmsTxtHandler,
@@ -130,6 +129,8 @@ export type FormSchema = {
 export type HomeData = {
 	hero: HeroData;
 	about: string;
+	aboutHeading?: string;
+	servicesHeading?: string;
 	services: Service[];
 	gallery: GalleryItem[];
 	// [bd:booking]
@@ -283,19 +284,29 @@ export const getHomeData = createServerFn({ method: "GET" }).handler(
 
 		return {
 			hero: {
-				title: (heroSection?.title as string) ?? HERO_DEFAULTS.title,
-				tagline: (heroSection?.tagline as string) ?? HERO_DEFAULTS.tagline,
-				ctaLabel: (heroSection?.ctaLabel as string) ?? HERO_DEFAULTS.ctaLabel,
-				ctaHref: (heroSection?.ctaHref as string) ?? HERO_DEFAULTS.ctaHref,
+				title: (heroSection?.headline as string) ?? HERO_DEFAULTS.title,
+				tagline: (heroSection?.subheadline as string) ?? HERO_DEFAULTS.tagline,
+				ctaLabel: (heroSection?.ctaText as string) ?? HERO_DEFAULTS.ctaLabel,
+				ctaHref: (heroSection?.ctaLink as string) ?? HERO_DEFAULTS.ctaHref,
 			},
 			about:
 				typeof aboutSection?.body === "string"
 					? aboutSection.body
 					: ABOUT_FALLBACK,
+			aboutHeading: aboutSection?.heading as string | undefined,
+			servicesHeading: servicesSection?.heading as string | undefined,
 			services:
 				Array.isArray(servicesSection?.items) &&
-				(servicesSection.items as Service[]).length > 0
-					? (servicesSection.items as Service[])
+				servicesSection.items.length > 0
+					? (
+							servicesSection.items as { type: string; description: string }[]
+						).map(
+							(item, index): Service => ({
+								id: `service-${index}`,
+								title: item.type,
+								description: item.description,
+							}),
+						)
 					: SERVICES_FALLBACK,
 			gallery,
 			// [bd:booking]
@@ -373,13 +384,20 @@ export const submitContactForm = createServerFn({
 	method: "POST",
 	strict: SDK_OUTPUT,
 })
-	.validator((data: { slug: string; values: Record<string, unknown> }) => data)
+	.validator(
+		(data: {
+			slug: string;
+			values: Record<string, unknown>;
+			source?: string;
+		}) => data,
+	)
 	.handler(async ({ data }) => {
 		const bd = getBd();
 		if (!bd) throw new Error("BD not configured.");
 		return await bd.forms.submit(data.slug, data.values, {
 			submitterEmail: (data.values.email as string | undefined) ?? undefined,
 			submitterName: (data.values.name as string | undefined) ?? undefined,
+			source: data.source,
 		});
 	});
 
@@ -662,78 +680,6 @@ export const startCheckout = createServerFn({
 		},
 	);
 // [/bd:store]
-
-// [bd:subscriptions]
-/* ────────────────────────────────────────────────────────────────────
- * Subscriptions
- * ──────────────────────────────────────────────────────────────────── */
-
-export type SubscriptionsResult =
-	| { ok: true; items: SubscriptionOffering[]; signedIn: boolean }
-	| { ok: false; reason: "unconfigured" | "suspended" | "error" };
-
-export const getSubscriptions = createServerFn({ method: "GET" }).handler(
-	async (): Promise<SubscriptionsResult> => {
-		const bd = getBd();
-		if (!bd) return { ok: false, reason: "unconfigured" };
-		try {
-			const [res, session] = await Promise.all([
-				bd.subscriptions.list(),
-				readCustomerSession(),
-			]);
-			return { ok: true, items: res.items, signedIn: session !== null };
-		} catch (err) {
-			if (isSuspensionError(err)) return { ok: false, reason: "suspended" };
-			devwarn("subscriptions.list", err);
-			return { ok: false, reason: "error" };
-		}
-	},
-);
-
-/**
- * Start a Stripe-hosted subscription checkout for the signed-in customer;
- * returns the URL to redirect to. A plan is the customer's own, so a visitor
- * who isn't signed in gets the sign-in link instead.
- */
-export const startSubscriptionCheckout = createServerFn({ method: "POST" })
-	.validator((data: { id: string; origin: string }) => data)
-	.handler(
-		async ({
-			data,
-		}): Promise<
-			{ ok: true; url: string } | { ok: false; error: string; signIn?: string }
-		> => {
-			const cfg = bdRawConfig();
-			if (!cfg) return { ok: false, error: "Store isn't connected." };
-			const session = await readCustomerSession();
-			if (!session) {
-				return {
-					ok: false,
-					error: "Sign in to subscribe.",
-					signIn: "/my-account?next=/subscriptions",
-				};
-			}
-			try {
-				// The session rides as a header, so the checkout is the customer's own.
-				const client = createBdApiClient({
-					apiKey: cfg.apiKey,
-					baseUrl: cfg.baseUrl,
-					defaultHeaders: { "X-BD-Session-Token": session.token },
-				});
-				const res = await client.subscriptions.startCheckout(data.id, {
-					successUrl: `${data.origin}/subscriptions?session_id={CHECKOUT_SESSION_ID}`,
-					cancelUrl: `${data.origin}/subscriptions`,
-				});
-				return { ok: true, url: res.stripeUrl };
-			} catch (err) {
-				return {
-					ok: false,
-					error: err instanceof Error ? err.message : String(err),
-				};
-			}
-		},
-	);
-// [/bd:subscriptions]
 
 /* ────────────────────────────────────────────────────────────────────
  * Reviews page — the rating and star counts (off the bundle), the

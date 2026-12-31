@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BdAccessController;
 use App\Http\Controllers\BdAuthController;
 use App\Http\Controllers\BdCustomerAuthController;
 use App\Http\Controllers\BlogController;
@@ -63,6 +64,10 @@ Route::get('/subscriptions', [SubscriptionController::class, 'index'])->name('su
 Route::post('/subscriptions/{id}/checkout', [SubscriptionController::class, 'checkout'])
     ->name('subscriptions.checkout');
 
+// For paying customers only. `paywall` lets in any plan; name one with
+// `paywall:pro` (a plan's key or id). Put it on any route you sell access to.
+Route::view('/members', 'pages.members')->middleware('paywall')->name('members');
+
 // ── Custom database demo ───────────────────────────────────────────────────
 Route::get('/todos', [TodosController::class, 'index'])->name('todos');
 Route::post('/todos', [TodosController::class, 'store'])->name('todos.store');
@@ -75,12 +80,19 @@ Route::match(['get', 'post'], '/api/bd-auth/customer/{path}', BdCustomerAuthCont
     ->where('path', 'options|sign-in|sign-up|forgot-password|verify|id-token|oauth/[a-z]+')
     ->name('bd.auth.customer');
 
+// Beta sign-up and the business's logos as JSON, for the SDK's
+// createBetaSignup and <bd-logo>. Pages here use App\Bd\Access and <x-bd-logo>.
+Route::match(['get', 'post'], '/api/bd-auth/access/{program}', [BdAccessController::class, 'access'])
+    ->name('bd.auth.access');
+Route::get('/api/bd-auth/branding', [BdAccessController::class, 'branding'])->name('bd.auth.branding');
+
 Route::match(['get', 'post'], '/api/bd-auth/{action}', BdAuthController::class)
     ->where('action', 'sign-in|sign-up|callback|sign-out|delete-account')
     ->name('bd.auth');
 
 Route::get('/my-account', [PortalController::class, 'index'])->name('portal');
 Route::post('/my-account/review', [PortalController::class, 'submitReview'])->name('portal.review');
+Route::post('/my-account/plan', [PortalController::class, 'changePlan'])->name('portal.plan');
 
 // ── Forms and quizzes, drawn here by the forms engine (app/Bd/Forms) ──────
 // Any form from your dashboard; the home page's contact section is one. A
@@ -106,3 +118,7 @@ Route::get('/llms.txt', [SeoController::class, 'llmsTxt']);
 // Publish webhook. CSRF is exempted in bootstrap/app.php — this is a
 // server-to-server call authenticated by HMAC, not by session.
 Route::post('/api/bd/revalidate', WebhookController::class);
+
+// Any other address: resources/views/errors/404.blade.php, with the session
+// the page's header and forms need.
+Route::fallback(fn () => abort(404));

@@ -199,7 +199,8 @@ class OptionRow extends StatelessWidget {
             children: [
               for (final option in options)
                 ChoiceChip(
-                  label: Text(option.label),
+                  // A long name takes more lines instead of being cut.
+                  label: Text(option.label, softWrap: true, maxLines: 4),
                   selected: option.id == selected,
                   onSelected:
                       option.available ? (_) => onSelect(option.id) : null,
@@ -279,13 +280,15 @@ class AddToCartButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton(
         onPressed: adding || !price.ready ? null : onPressed,
-        child: Text(adding
-            ? 'Adding…'
-            : price.ready
-                ? 'Add to cart'
-                : hasOptions
-                    ? 'Choose options'
-                    : 'Unavailable'),
+        child: Text(
+            adding
+                ? 'Adding…'
+                : price.ready
+                    ? 'Add to cart'
+                    : hasOptions
+                        ? 'Choose options'
+                        : 'Unavailable',
+            textAlign: TextAlign.center),
       );
 }
 
@@ -464,8 +467,9 @@ class ProductReviews extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
       children: [
-        Row(
+        Wrap(
           spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('Reviews', style: theme.textTheme.titleMedium),
             StarRating(page.avgRating ?? 0),

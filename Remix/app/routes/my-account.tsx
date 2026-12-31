@@ -1,5 +1,6 @@
 import { BdSignIn } from "@businessdash/sdk/react";
-import { Form, useActionData, useLoaderData, useNavigation } from "react-router";
+import { useFetcher, useLoaderData } from "react-router";
+import { Form, useActionData } from "react-router"; // [bd-line:subscriptions]
 import type {
 	ActionFunctionArgs,
 	LoaderFunctionArgs,
@@ -7,6 +8,11 @@ import type {
 } from "react-router";
 
 import { SiteHeader } from "~/components/SiteHeader";
+import { jobGroups, jobLine, jobName, jobsNotice, REVIEW_FAILED, REVIEW_THANKS } from "~/lib/account-work";
+// [bd:subscriptions]
+import { MembersLink } from "~/components/plans/MembersLink";
+import { shortDate } from "~/lib/account-work";
+// [/bd:subscriptions]
 import {
 	getCustomerSession,
 	getCustomerWork,
@@ -55,22 +61,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 		// [bd:subscriptions]
 		plan,
 		// [/bd:subscriptions]
-		unlinked: work?.unlinked ?? true,
-		summary: work?.summary ?? null,
-		jobs: (work?.jobs ?? []).slice(0, 10).map((j) => {
-			const job = j as Record<string, unknown>;
-			return {
-				id: typeof job["id"] === "string" ? (job["id"] as string) : "",
-				title:
-					typeof job["title"] === "string"
-						? (job["title"] as string)
-						: typeof job["name"] === "string"
-							? (job["name"] as string)
-							: "Job",
-				status:
-					typeof job["status"] === "string" ? (job["status"] as string) : "",
-			};
-		}),
+		work,
 	};
 }
 
@@ -114,23 +105,22 @@ export async function action({ request }: ActionFunctionArgs) {
 		});
 		return {
 			status: "success" as const,
-			message: "Thanks! Your review will appear once approved.",
+			message: REVIEW_THANKS,
 			reviewStatus: res.status,
 		};
 	} catch {
 		return {
 			status: "error" as const,
-			message:
-				"We couldn't submit your review. You may need to sign in again.",
+			message: REVIEW_FAILED,
 		};
 	}
 }
 
 export default function MyAccount() {
 	const data = useLoaderData<typeof loader>();
-	const actionData = useActionData<typeof action>();
-	const nav = useNavigation();
-	const submitting = nav.state === "submitting";
+	const actionData = useActionData<typeof action>(); // [bd-line:subscriptions]
+	const work = data.signedIn ? data.work : null;
+	const notice = jobsNotice(work);
 
 	return (
 		<>
@@ -162,9 +152,11 @@ export default function MyAccount() {
 					) : (
 						<>
 							<div className="card">
-								<h3>
-									{data.user.firstName ?? ""} {data.user.lastName ?? ""}
-								</h3>
+								<p>
+									{data.user.firstName
+										? `Welcome back, ${data.user.firstName}.`
+										: "Your jobs, quotes, and invoices live here."}
+								</p>
 								<p className="muted">{data.user.email}</p>
 								<p>
 									<a className="muted" href="/api/bd-auth/sign-out">
@@ -177,37 +169,13 @@ export default function MyAccount() {
 								</p>
 							</div>
 
-							<h2 className="section__subtitle">Your work</h2>
-							{data.unlinked ? (
-								<p className="muted">
-									Your account isn't linked to a customer record yet. New jobs
-									and invoices will show here once it is.
-								</p>
-							) : (
-								<>
-									{data.summary ? (
-										<ul className="stat-row">
-											<li>Open jobs: {data.summary.openJobCount}</li>
-											<li>Pending quotes: {data.summary.pendingQuoteCount}</li>
-											<li>Unpaid invoices: {data.summary.unpaidInvoiceCount}</li>
-										</ul>
-									) : null}
-									{data.jobs.length > 0 ? (
-										<ul className="post-list">
-											{data.jobs.map((j) => (
-												<li key={j.id}>
-													<strong>{j.title}</strong>
-													{j.status ? (
-														<span className="muted"> · {j.status}</span>
-													) : null}
-												</li>
-											))}
-										</ul>
-									) : (
-										<p className="muted">No jobs yet.</p>
-									)}
-								</>
-							)}
+							{work && !work.unlinked ? (
+								<ul className="stat-row">
+									<li>Open jobs: {work.summary.openJobCount}</li>
+									<li>Pending quotes: {work.summary.pendingQuoteCount}</li>
+									<li>Unpaid invoices: {work.summary.unpaidInvoiceCount}</li>
+								</ul>
+							) : null}
 
 							{/* [bd:subscriptions] */}
 							<h2 className="section__subtitle">Your plan</h2>
@@ -222,55 +190,78 @@ export default function MyAccount() {
 							/>
 							{/* [/bd:subscriptions] */}
 
-							<h2 className="section__subtitle">Leave a review</h2>
-							{actionData?.status === "success" ? (
-								<p className="muted">{actionData.message}</p>
+							{notice ? (
+								<p className="bd-empty account__section">{notice}</p>
 							) : (
-								<Form method="post">
-									<label>
-										Rating
-										<select name="rating" defaultValue="5">
-											{[5, 4, 3, 2, 1].map((n) => (
-												<option value={n} key={n}>
-													{n} star{n === 1 ? "" : "s"}
-												</option>
-											))}
-										</select>
-									</label>
-									<label>
-										Title (optional)
-										<input name="title" />
-									</label>
-									<label>
-										Your review
-										<textarea name="body" rows={4} required />
-									</label>
-									{data.jobs.length > 0 ? (
-										<label>
-											About a job (optional)
-											<select name="jobId" defaultValue="">
-												<option value="">— none —</option>
-												{data.jobs.map((j) => (
-													<option value={j.id} key={j.id}>
-														{j.title}
-													</option>
-												))}
-											</select>
-										</label>
-									) : null}
-									<button className="bd-btn" type="submit" disabled={submitting}>
-										{submitting ? "Submitting…" : "Submit review"}
-									</button>
-									{actionData?.status === "error" ? (
-										<p className="error">{actionData.message}</p>
-									) : null}
-								</Form>
+								jobGroups(work?.jobs ?? []).map((group) => (
+				<section className="account__section" key={group.title}>
+					<h2 className="account__sectionTitle">{group.title}</h2>
+					<ul className="account__list">
+						{group.jobs.map((job) => (
+							<li className="bd-card account-job" key={job.id}>
+								<div className="account-job__head">
+									<div>
+										<h3>{jobName(job)}</h3>
+										<p className="account-job__meta">{jobLine(job)}</p>
+									</div>
+									<span className={`bd-badge ${group.completed ? "" : "bd-badge--active"}`}>
+										{group.completed ? "Completed" : "In progress"}
+									</span>
+								</div>
+								<details className="account-job__review">
+									<summary>★ Leave a review</summary>
+									<ReviewForm jobId={job.id} />
+								</details>
+							</li>
+						))}
+					</ul>
+				</section>
+			))
 							)}
 						</>
 					)}
 				</section>
 			</main>
 		</>
+	);
+}
+
+/** The review form in a job's card. Each has its own fetcher, so its own answer. */
+function ReviewForm({ jobId }: { jobId: string }) {
+	const fetcher = useFetcher<typeof action>();
+	const answer = fetcher.data;
+	const sending = fetcher.state !== "idle";
+	if (answer?.status === "success") {
+		return <p className="account-job__sent">{answer.message}</p>;
+	}
+	return (
+		<fetcher.Form className="account-job__form" method="post">
+			<input name="jobId" type="hidden" value={jobId} />
+			<label>
+				<span className="bd-label">Rating</span>
+				<select className="bd-select" name="rating">
+					{[5, 4, 3, 2, 1].map((n) => (
+						<option key={n} value={n}>
+							{"★".repeat(n)} ({n})
+						</option>
+					))}
+				</select>
+			</label>
+			<label>
+				<span className="bd-label">Title (optional)</span>
+				<input className="bd-input" maxLength={200} name="title" />
+			</label>
+			<label>
+				<span className="bd-label">Your review</span>
+				<textarea className="bd-textarea" maxLength={5000} name="body" required />
+			</label>
+			<button className="bd-btn" disabled={sending} type="submit">
+				{sending ? "Submitting…" : "Submit review"}
+			</button>
+			{answer?.status === "error" ? (
+				<p className="account-job__error">{answer.message}</p>
+			) : null}
+		</fetcher.Form>
 	);
 }
 
@@ -282,11 +273,6 @@ type PlanChange =
 	| { status: "plan"; cancelAtPeriodEnd: boolean; accessUntil: string | null }
 	| { status: "planError"; message: string };
 
-function formatDate(iso: string): string {
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-		new Date(iso),
-	);
-}
 
 /** The customer's plan, with Cancel, or Keep my plan while a cancel is pending. */
 function PlanCard({ plan, change }: { plan: Plan; change: PlanChange | null }) {
@@ -294,9 +280,7 @@ function PlanCard({ plan, change }: { plan: Plan; change: PlanChange | null }) {
 		return (
 			<div className="card">
 				<p className="muted">You don't have a plan yet.</p>
-				<a className="bd-btn" href="/store/subscriptions">
-					See plans
-				</a>
+				<MembersLink hasPlan={false} />
 			</div>
 		);
 	}
@@ -318,7 +302,7 @@ function PlanCard({ plan, change }: { plan: Plan; change: PlanChange | null }) {
 				<>
 					<p className="muted">
 						It won't renew. You keep everything
-						{until ? ` until ${formatDate(until)}` : ""}.
+						{until ? ` until ${shortDate(until)}` : ""}.
 					</p>
 					<Form method="post">
 						<input type="hidden" name="intent" value="resumePlan" />
@@ -330,7 +314,7 @@ function PlanCard({ plan, change }: { plan: Plan; change: PlanChange | null }) {
 			) : (
 				<>
 					<p className="muted">
-						{until ? `Renews ${formatDate(until)}.` : "Renews automatically."}
+						{until ? `Renews ${shortDate(until)}.` : "Renews automatically."}
 					</p>
 					<Form method="post">
 						<input type="hidden" name="intent" value="cancelPlan" />
@@ -340,6 +324,9 @@ function PlanCard({ plan, change }: { plan: Plan; change: PlanChange | null }) {
 					</Form>
 				</>
 			)}
+			<p style={{ marginTop: "1rem" }}>
+				<MembersLink hasPlan />
+			</p>
 			{change?.status === "planError" ? (
 				<p className="error">{change.message}</p>
 			) : null}

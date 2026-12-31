@@ -1,0 +1,18 @@
+<Application x:Class="BdStarter.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ThemeMode="System">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- Styles first: the screens use them. -->
+        <ResourceDictionary Source="Views/Styles.xaml" />
+        <ResourceDictionary Source="Views/Shop.xaml" />
+        <ResourceDictionary Source="Views/Blog.xaml" />
+        <ResourceDictionary Source="Views/Reviews.xaml" />
+        <ResourceDictionary Source="Views/Talk.xaml" />
+        <ResourceDictionary Source="Views/Account.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

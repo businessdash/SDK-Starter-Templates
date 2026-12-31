@@ -1,0 +1,304 @@
+/// A blog post's HTML, made safe to put on the page, and its reading time.
+///
+/// Why the body is rebuilt, not trusted: a post's `content` is HTML written in
+/// the Business Dash editor, and the API returns it as it was saved. Anyone
+/// who can write a post could otherwise put a script on this site. `safe`
+/// reads the HTML and writes out only the tags and attributes listed below,
+/// with every value escaped again; everything else becomes text. Nothing from
+/// the input reaches the page without being rebuilt.
+///
+/// The same rules as `safePostHtml` in the other starters. The tests replay
+/// the TypeScript's answers.
+namespace post_html
+
+priv const TAGS: [str; 45] = [
+    "a", "abbr", "b", "blockquote", "br", "caption", "code", "del", "div", "em",
+    "figcaption", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img",
+    "ins", "kbd", "li", "mark", "ol", "p", "pre", "s", "small", "span", "strong",
+    "sub", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul", "", "",
+]
+
+/// Tags whose whole content goes, not only the tag.
+priv const DROPPED: [str; 9] = ["script", "style", "iframe", "object", "embed", "template", "noscript", "textarea", "select"]
+
+priv fn one_of(list: [str], s: str) -> bool {
+    for x in list { if x.len() > 0 && x == s { return true } }
+    false
+}
+
+priv fn attribute_allowed(tag: str, key: str) -> bool {
+    if key == "title" || key == "id" || key == "class" { return true }
+    match tag {
+        "a" => key == "href"
+        "img" => key == "src" || key == "alt" || key == "width" || key == "height" || key == "loading"
+        "td" => key == "colspan" || key == "rowspan"
+        "th" => key == "colspan" || key == "rowspan" || key == "scope"
+        "ol" => key == "start"
+        _ => false
+    }
+}
+
+priv fn space(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+priv struct Tag { closing: bool, self_closed: bool, name: str, attrs: str, end: u64 }
+
+/// The tag starting at `lt`, or None when `<` is only a character there.
+priv fn tag_at(s: str, lt: u64) -> Option<Tag> {
+    let i = lt + 1
+    let closing = i < s.len() && s.byte(i) == '/'
+    if closing { i += 1 }
+    let from = i
+    if i >= s.len() || !std.text.is_ascii_alpha(s.byte(i)) { return .None }
+    while i < s.len() && std.text.is_ascii_alnum(s.byte(i)) { i += 1 }
+    if i < s.len() && s.byte(i) == '_' { return .None }
+    let name = s[from..i].clone().ascii_lower_str()
+    let attrs = i
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '>' {
+            return .Some(Tag { closing, self_closed: s.byte(i - 1) == '/', name, attrs: s[attrs..i].clone(), end: i + 1 })
+        }
+        if b == '"' || b == '\'' {
+            // A quoted value may hold `>`. With no closing quote it isn't a tag.
+            let close = s.find_byte_in(i + 1, s.len(), b)
+            if close >= s.len() { return .None }
+            i = close
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Make a post's HTML safe to render (see the note at the top).
+pub fn safe(html: str) -> str {
+    let out = ""
+    let open: Vec<str> = []
+    let dropping = ""
+    let i: u64 = 0
+    while i < html.len() {
+        let lt = html.find_byte_in(i, html.len(), '<')
+        if dropping.len() == 0 { out.push(escape_text(html[i..lt])) }
+        if lt >= html.len() { break }
+        if html.matches_at(lt, "<!--") {
+            let end: Option<u64> = try html.find_from("-->", lt + 4)
+            i = if end is .Some(at) { at + 3 } else { html.len() }
+            continue
+        }
+        let .Some(t) = tag_at(html, lt) else {
+            if dropping.len() == 0 { out.push("&lt;") }
+            i = lt + 1
+            continue
+        }
+        i = t.end
+        if dropping.len() > 0 {
+            if t.closing && t.name == dropping { dropping = "" }
+            continue
+        }
+        if one_of(DROPPED[0..9], t.name) {
+            if !t.closing && !t.self_closed { dropping = t.name.clone() }
+            continue
+        }
+        if !one_of(TAGS[0..45], t.name) { continue }
+        if t.closing {
+            if open.contains(t.name) {
+                // Close anything left open inside it, so the nesting stays whole.
+                while (try open.pop()) is .Ok(inner) {
+                    out.push("</${inner}>")
+                    if inner == t.name { break }
+                }
+            }
+            continue
+        }
+        out.push("<${t.name}${attributes(t.name, t.attrs)}>")
+        if t.name != "br" && t.name != "hr" && t.name != "img" { open.push(t.name.clone()) }
+    }
+    while (try open.pop()) is .Ok(name) { out.push("</${name}>") }
+    out
+}
+
+priv fn name_byte(b: u8) -> bool { !space(b) && b != '"' && b != '\'' && b != '>' && b != '/' && b != '=' }
+
+priv fn attributes(tag: str, raw: str) -> str {
+    let out = ""
+    let external = false
+    let lazy = false
+    let i: u64 = 0
+    while i < raw.len() {
+        if !name_byte(raw.byte(i)) { i += 1; continue }
+        let from = i
+        while i < raw.len() && name_byte(raw.byte(i)) { i += 1 }
+        let key = raw[from..i].clone().lower()
+        let value = ""
+        let j = i
+        while j < raw.len() && space(raw.byte(j)) { j += 1 }
+        if j < raw.len() && raw.byte(j) == '=' {
+            j += 1
+            while j < raw.len() && space(raw.byte(j)) { j += 1 }
+            if j < raw.len() {
+                let q = raw.byte(j)
+                if q == '"' || q == '\'' {
+                    let close = raw.find_byte_in(j + 1, raw.len(), q)
+                    if close < raw.len() { value = raw[j + 1..close].clone(); i = close + 1 }
+                } else {
+                    let start = j
+                    while j < raw.len() && !space(raw.byte(j)) && raw.byte(j) != '"' && raw.byte(j) != '\'' && raw.byte(j) != '>' { j += 1 }
+                    if j > start { value = raw[start..j].clone(); i = j }
+                }
+            }
+        }
+        if !attribute_allowed(tag, key) { continue }
+        if key == "href" || key == "src" {
+            let .Some(url) = safe_url(value) else { continue }
+            value = url.clone()
+            if key == "href" && (url.ascii_lower_str().starts_with("http:") || url.ascii_lower_str().starts_with("https:")) { external = true }
+        }
+        if key == "loading" { lazy = true }
+        out.push(" $key=\"${escape_attr(value)}\"")
+    }
+    if tag == "a" && external { out.push(" target=\"_blank\" rel=\"noopener noreferrer nofollow\"") }
+    if tag == "img" && !lazy { out.push(" loading=\"lazy\"") }
+    out
+}
+
+/// Whether the `&` at `at` already starts an entity (&amp; &#8217; &#x2019;).
+priv fn entity_at(s: str, at: u64) -> bool {
+    let i = at + 1
+    if i >= s.len() { return false }
+    let from = i
+    if s.byte(i) == '#' {
+        let hex = i + 1 < s.len() && s.byte(i + 1) == 'x'
+        i += if hex { 2 } else { 1 }
+        from = i
+        while i < s.len() && (if hex { std.text.is_ascii_hexdigit(s.byte(i)) } else { std.text.is_ascii_digit(s.byte(i)) }) { i += 1 }
+        let n = i - from
+        return n >= 1 && n <= (if hex { 6 } else { 7 }) && i < s.len() && s.byte(i) == ';'
+    }
+    if !std.text.is_ascii_alpha(s.byte(i)) { return false }
+    while i < s.len() && std.text.is_ascii_alnum(s.byte(i)) { i += 1 }
+    let n = i - from
+    n >= 2 && n <= 32 && i < s.len() && s.byte(i) == ';'
+}
+
+priv fn escape_text(s: str) -> str {
+    let out = std.text.Builder.with_capacity(s.len())
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let swap = match s.byte(i) {
+            '&' => if entity_at(s, i) { "" } else { "&amp;" }
+            '<' => "&lt;"
+            '>' => "&gt;"
+            _ => ""
+        }
+        if swap.len() == 0 { continue }
+        out.push_str(s[from..i])
+        out.push_str(swap)
+        from = i + 1
+    }
+    out.push_str(s[from..s.len()])
+    out.finish()
+}
+
+priv fn escape_attr(s: str) -> str { escape_text(s).replace("\"", "&quot;") }
+
+/// Numeric entities (the `;` is optional, as in a browser), then the few named
+/// ones that could hide a scheme.
+priv fn decode_entities(s: str) -> str {
+    let v = decode_numeric(decode_numeric(s, true), false)
+    v = replace_fold(v, "&colon;", ":")
+    v = replace_fold(v, "&tab;", "\t")
+    v = replace_fold(v, "&newline;", "\n")
+    replace_fold(v, "&amp;", "&")
+}
+
+priv fn replace_fold(s: str, from: str, to: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while (try s.find_fold_from(from, at)) is .Ok(hit) {
+        out.push(s[at..hit])
+        out.push(to)
+        at = hit + from.len()
+    }
+    out.push(s[at..s.len()])
+    out
+}
+
+priv fn decode_numeric(s: str, hex: bool) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) != '&' || !s.matches_at(i, "&#") { i += 1; continue }
+        let j = i + 2
+        if hex {
+            if j >= s.len() || (s.byte(j) != 'x' && s.byte(j) != 'X') { i += 1; continue }
+            j += 1
+        }
+        let digits = j
+        while j < s.len() && (if hex { std.text.is_ascii_hexdigit(s.byte(j)) } else { std.text.is_ascii_digit(s.byte(j)) }) { j += 1 }
+        if j == digits { i += 1; continue }
+        out.push(s[from..i])
+        out.push_scalar(code_point(s[digits..j], if hex { 16 } else { 10 }))
+        if j < s.len() && s.byte(j) == ';' { j += 1 }
+        i = j
+        from = j
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+/// A number too big to be a character, a surrogate or zero becomes U+FFFD, as
+/// it does in a browser.
+priv fn code_point(digits: str, radix: u8) -> u32 {
+    let at: u64 = 0
+    while at < digits.len() && digits.byte(at) == '0' { at += 1 }
+    if at == digits.len() || digits.len() - at > 8 { return 0xFFFD }
+    let n = std.num.parse_u64_radix(digits[at..digits.len()], radix) ?? 0
+    if n == 0 || n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF) { return 0xFFFD }
+    n.to_u32()
+}
+
+/// http(s), mailto, tel, a path on this site, or a #fragment.
+priv fn safe_url(raw: str) -> Option<str> {
+    // Browsers ignore control characters and spaces inside a scheme
+    // ("java\nscript:"), so they go before the check.
+    let v = ""
+    for c in decode_entities(raw).chars() {
+        if c <= 0x20 || (c >= 0x7F && c <= 0x9F) { continue }
+        v.push_char(c)
+    }
+    let low = v.ascii_lower_str()
+    let kept = raw.trim_bytes({ b => b == 32 || (b >= 9 && b <= 13 && b != 12) || b == 0 })
+    for ok in ["http:", "https:", "mailto:", "tel:"] { if low.starts_with(ok) { return .Some(kept) } }
+    if low.len() > 0 && std.text.is_ascii_alpha(low.byte(0)) {
+        for i in 0..low.len() {
+            let b = low.byte(i)
+            if b == ':' { return .None }
+            if !std.text.is_ascii_alnum(b) && b != '+' && b != '.' && b != '-' { break }
+        }
+    }
+    if v.starts_with("//") { return .None }
+    .Some(kept)
+}
+
+/// Minutes to read a post, at 230 words a minute; tags don't count.
+pub fn reading_minutes(html: str) -> i64 {
+    let text = ""
+    let at: u64 = 0
+    while at < html.len() {
+        let lt = html.find_byte_in(at, html.len(), '<')
+        text.push(html[at..lt])
+        if lt >= html.len() { break }
+        let gt = html.find_byte_in(lt, html.len(), '>')
+        if gt >= html.len() { text.push(html[lt..html.len()]); break }
+        text.push(" ")
+        at = gt + 1
+    }
+    let words: u64 = 0
+    let inside = false
+    for i in 0..text.len() {
+        let gap = space(text.byte(i))
+        if !gap && !inside { words += 1 }
+        inside = !gap
+    }
+    std.num.max<i64>(1, txt.round(words.to_f64() / 230.0))
+}

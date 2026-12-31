@@ -45,7 +45,7 @@
     @endunless
 
     <header class="site-header">
-        <a class="brand" href="{{ route('home') }}">{{ config('app.name') }}</a>
+        <a class="brand" href="{{ route('home') }}"><x-bd-logo>{{ config('app.name') }}</x-bd-logo></a>
         <nav>
             <a href="{{ route('store') }}">Store</a>
             <a href="{{ route('services') }}">Services</a>
@@ -84,7 +84,7 @@
     {{-- Records this page view and the time spent on it; it needs the publishable key. --}}
     @if (\App\Bd\Bd::configured() && config('bd.publishable_key'))
         <script type="module">
-            import { initBdAnalytics } from "https://esm.sh/@businessdash/sdk@1.0.1/analytics-core";
+            import { initBdAnalytics } from "https://esm.sh/@businessdash/sdk@1.2.0/analytics-core";
             initBdAnalytics({
                 siteId: @json(config('bd.site_id')),
                 baseUrl: @json(rtrim(config('bd.host'), '/') . '/api/package/v1'),

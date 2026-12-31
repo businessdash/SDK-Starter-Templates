@@ -27,10 +27,10 @@ export async function renderHero(): Promise<string> {
 			) {
 				const data = (raw as unknown as { data: Record<string, unknown> }).data;
 				hero = {
-					title: (data?.["title"] as string) ?? defaults.title,
-					tagline: (data?.["tagline"] as string) ?? defaults.tagline,
-					ctaLabel: (data?.["ctaLabel"] as string) ?? defaults.ctaLabel,
-					ctaHref: (data?.["ctaHref"] as string) ?? defaults.ctaHref,
+					title: (data?.["headline"] as string) ?? defaults.title,
+					tagline: (data?.["subheadline"] as string) ?? defaults.tagline,
+					ctaLabel: (data?.["ctaText"] as string) ?? defaults.ctaLabel,
+					ctaHref: (data?.["ctaLink"] as string) ?? defaults.ctaHref,
 				};
 			}
 		} catch {
